@@ -185,8 +185,10 @@ Public Class Settings
         New Setting("UiMusicStart", False),
         New Setting("UiMusicRandom", True),
         New Setting("UiMusicAuto", True),
-        New Setting("DstOAuthClientId", "", Source:=Sources.Normal, Encrypted:=True), '账号与 API 凭据：留空则用内置默认值
-        New Setting("DstCurseForgeKey", "", Source:=Sources.Normal, Encrypted:=True),
+        New Setting("DstOAuthClientId", "", Source:=Sources.Registry, Encrypted:=True), '凭据走加密注册表，留空则用内置值
+        New Setting("DstCurseForgeKey", "", Source:=Sources.Registry, Encrypted:=True),
+        New Setting("DstSyncedClientId", "", Source:=Sources.Registry, Encrypted:=True), '预设服务器下发的那份，优先级低于用户手填
+        New Setting("DstSyncedCurseForgeKey", "", Source:=Sources.Registry, Encrypted:=True),
          New Setting("DstBotApiUrl", ""),
         New Setting("DstBotGroupId", ""),
         New Setting("DstGroupId", ""),

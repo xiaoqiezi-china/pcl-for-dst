@@ -7,8 +7,10 @@ Imports System.Text
 ''' 而且要在启动器更新之后依然保留，所以它不进注册表、不参与版本覆盖。
 ''' </para>
 ''' <para>
-''' 凭据的优先级是：设置里手填 &gt; 这个文件 &gt; 编译期内置。
-''' 这样闭源发布版可以带一份初始数据，开源版留空即可。
+''' 这里只放「不敏感、需要用户手改」的配置（服务地址、模块下载地址等）。
+''' 微软 ClientId 与 CurseForge Key 是敏感凭据，走加密注册表，
+''' 见 <see cref="ModSecret"/>。旧版本曾把它们明文写在这个文件里，
+''' 启动时会被 <see cref="MigrateLegacyCredentials"/> 搬进注册表并抹掉。
 ''' </para>
 ''' </summary>
 Friend Module ModConfigFile
@@ -62,12 +64,6 @@ Friend Module ModConfigFile
             Sb.AppendLine("; DPCL 本地配置")
             Sb.AppendLine("; 改完重启启动器生效。更新启动器不会覆盖这个文件。")
             Sb.AppendLine()
-            Sb.AppendLine("[" & SectionCredential & "]")
-            Sb.AppendLine("; 微软登录的 ClientId，留空则用启动器内置值")
-            Sb.AppendLine("ClientId=")
-            Sb.AppendLine("; CurseForge 的 API Key，留空则用启动器内置值")
-            Sb.AppendLine("CurseForgeKey=")
-            Sb.AppendLine()
             Sb.AppendLine("[" & SectionCloud & "]")
             Sb.AppendLine("; 服务地址与凭证，留空则用启动器内置值")
             Sb.AppendLine("ApiBase=")
@@ -109,11 +105,15 @@ Friend Module ModConfigFile
         End Try
     End Sub
 
-    ''' <summary>把编译期内置值填进初始配置文本；开源版没有内置值，原样返回。</summary>
+    ''' <summary>
+    ''' 把编译期内置值填进初始配置文本；开源版没有内置值，原样返回。
+    ''' <para>
+    ''' 只填服务地址这类非敏感项。凭据留在程序里当兜底，不落盘——
+    ''' 写进明文文件就等于把内置 Key 公开了。
+    ''' </para>
+    ''' </summary>
     Private Function MergeBuiltinDefaults(Text As String) As String
         Dim Result As String = Text
-        Result = ReplaceValue(Result, SectionCredential, "ClientId", BuiltinOAuthClientId)
-        Result = ReplaceValue(Result, SectionCredential, "CurseForgeKey", BuiltinCurseForgeKey)
         Result = ReplaceValue(Result, SectionCloud, "ApiBase", DstBotPresetApi)
         Result = ReplaceValue(Result, SectionCloud, "ApiKey", DstBotPresetToken)
         Result = ReplaceValue(Result, SectionCloud, "PresetId", BuiltinPresetId)
@@ -122,6 +122,42 @@ Friend Module ModConfigFile
         Result = ReplaceValue(Result, SectionCloud, "Offline", If(DstBotPresetApi = "", "True", "False"))
         Return Result
     End Function
+
+    ''' <summary>
+    ''' 把旧版本明文写在 config.ini 里的凭据搬进注册表，然后从文件里抹掉。
+    ''' <para>
+    ''' 只在「注册表里还没有同步值」时搬，避免覆盖用户后来同步到的新凭据；
+    ''' 搬完把文件里那两行清空，免得明文一直躺在那儿。
+    ''' 这一步在 <see cref="EnsureExists"/> 之后调用，此时文件一定已经存在。
+    ''' </para>
+    ''' </summary>
+    Public Sub MigrateLegacyCredentials()
+        Try
+            If Not FileUtils.Exists(IniFullPath) Then Return
+            Dim LegacyId As String = Read(SectionCredential, "ClientId").Trim()
+            Dim LegacyCf As String = Read(SectionCredential, "CurseForgeKey").Trim()
+            If LegacyId = "" AndAlso LegacyCf = "" Then Return
+            '手填的那一项优先，没填才把旧值当同步值收下
+            If LegacyId <> "" Then
+                If Settings.Get(Of String)("DstOAuthClientId").Trim() = "" AndAlso
+                   Settings.Get(Of String)("DstSyncedClientId").Trim() = "" Then
+                    Settings.Set("DstSyncedClientId", LegacyId)
+                    Logger.Info("已把 config.ini 里的 ClientId 迁移到注册表")
+                End If
+                Write(SectionCredential, "ClientId", "")
+            End If
+            If LegacyCf <> "" Then
+                If Settings.Get(Of String)("DstCurseForgeKey").Trim() = "" AndAlso
+                   Settings.Get(Of String)("DstSyncedCurseForgeKey").Trim() = "" Then
+                    Settings.Set("DstSyncedCurseForgeKey", LegacyCf)
+                    Logger.Info("已把 config.ini 里的 CurseForgeKey 迁移到注册表")
+                End If
+                Write(SectionCredential, "CurseForgeKey", "")
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "迁移 config.ini 里的凭据到注册表失败")
+        End Try
+    End Sub
 
     ''' <summary>把某一行 Key= 补上值；值为空时不动。</summary>
     Private Function ReplaceValue(Text As String, Section As String, Key As String, Value As String) As String

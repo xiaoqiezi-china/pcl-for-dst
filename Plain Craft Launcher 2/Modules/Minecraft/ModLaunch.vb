@@ -605,6 +605,10 @@ NextInner:
             GoTo SkipLogin
         End If
         '尝试登录
+        '缓存还有效时上面已经直接返回了，走到这里一定要真的去微软换令牌，
+        '所以必须先有 ClientId——刷新登录那条路也会把它拼进请求里，
+        '缺了只会收到一个说不出所以然的 OAuth 错误。
+        If MsClientIdMissingPrompt() Then Throw New OperationCanceledException
         Dim OAuthTokens As (OAuthAccessToken As String, OAuthRefreshToken As String)
         If Input.OAuthRefreshToken = "" Then
             '无 RefreshToken
@@ -929,11 +933,7 @@ LoginFinish:
 
         '没有 ClientId 就别往下走：直接告诉用户缺什么、去哪里补。
         '不提醒的话，用户只会看到一串 OAuth 报错，以为是软件坏了。
-        If MsClientIdResolve() = "" Then
-            MyMsgBox("微软验证需要应用ID，您可以在设置-其他中填写，或设置-机器人选择一个预设服务器来自动获取云同步的应用ID。同步一次后clientID将缓存。",
-                     "缺少应用ID", IsWarn:=True)
-            Throw New OperationCanceledException
-        End If
+        If MsClientIdMissingPrompt() Then Throw New OperationCanceledException
 
         '初始请求
 Retry:

@@ -36,19 +36,24 @@ Friend Module ModSecret
     End Function
 #Region "账号与 API 凭据"
 
-    '凭据分两层：
-    '  1. 编译期内置值（Builtin*）：闭源版来自 ModSecret.Local.vb，开源版为空，也可用环境变量给；
-    '  2. 用户在「设置 → 其他 → 账号与 API」里填写的值：存在 PCL\Setup.ini，填了就以它为准。
-    '这样同一套代码既能做内置凭据的闭源版，也能做让用户自备凭据的开源版。
+    '凭据分三层，优先级从高到低：
+    '  1. 用户在「设置 → 其他 → 账号与 API」里手填的值（加密注册表）；
+    '  2. 预设服务器下发、同步下来的值（加密注册表）；
+    '  3. 编译期内置值（Builtin*，见下）。
+    '内置值只是兜底：让没配过任何东西的人也能直接正版登录、搜社区资源。
 
+    '这两个是公共凭据，本来就随发布版一起分发：
+    '微软那个是设备代码流的公共客户端（没有 client secret，拿到也只能走用户自己的账号授权）；
+    'CurseForge 那个是免费 API Key。写进程序里省得用户自己找。
+    '
+    '仍然支持 ModSecret.Local.vb 覆盖（该文件不提交）：想把凭据换成自己的，
+    '放一个同名文件即可，不必改这里的值。
 #If DST_LOCAL Then
-    '闭源版：凭据来自 ModSecret.Local.vb（该文件不进仓库）
     Public Const BuiltinOAuthClientId As String = ModSecretLocal.ClientId
     Public Const BuiltinCurseForgeKey As String = ModSecretLocal.CurseForgeKey
 #Else
-    '开源版：默认不带任何凭据，可由使用者在环境变量或设置里提供
-    Public ReadOnly BuiltinOAuthClientId As String = If(Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID"), "")
-    Public ReadOnly BuiltinCurseForgeKey As String = If(Environment.GetEnvironmentVariable("PCL_CURSEFORGE_API_KEY"), "")
+    Public Const BuiltinOAuthClientId As String = "fe72edc2-3a6f-4280-90e8-e2beb64ce7e1"
+    Public Const BuiltinCurseForgeKey As String = "$2a$10$SJlWkmyU0R80vyBKgvgPPObNN6t4vV/M09P/5KMEVZse33Xv5PKeC"
 #End If
 
     ''' <summary>设置里填写的 ClientId；空串表示「用内置默认值」。</summary>
@@ -57,16 +62,17 @@ Friend Module ModSecret
     End Function
 
     ''' <summary>
-    ''' 实际使用的微软登录 ClientId：用户填了就用用户的，没填就用内置的，都没有返回空串。
+    ''' 实际使用的微软登录 ClientId：
+    ''' 设置里手填 &gt; 预设服务器同步下来的 &gt; 编译期内置，都没有返回空串。
     ''' 空串时不应发起正版登录，调用方需引导用户去设置里填写。
     ''' </summary>
     Public Function MsClientIdResolve() As String
+        '手填的优先级最高：用户明确写过就用他写的
         Dim User As String = MsClientIdUserValue()
         If User <> "" Then Return User
-        '设置里没填就看配置文件：发布版会把初始值释放到 PCL\config.ini，
-        '这样更新启动器之后凭据还在（更新只覆盖程序，不动 PCL 目录）
-        Dim FromFile As String = ModConfigFile.Read(ModConfigFile.SectionCredential, "ClientId")
-        If FromFile <> "" Then Return FromFile
+        '其次是预设服务器下发的那份，存在注册表里，切换预设时会被覆盖
+        Dim Synced As String = If(Settings.Get(Of String)("DstSyncedClientId"), "").Trim()
+        If Synced <> "" Then Return Synced
         Return If(BuiltinOAuthClientId, "").Trim()
     End Function
 
@@ -76,14 +82,15 @@ Friend Module ModSecret
     End Function
 
     ''' <summary>
-    ''' 实际使用的 CurseForge API Key：用户填了就用用户的，没填就用内置的，都没有返回空串。
+    ''' 实际使用的 CurseForge API Key：
+    ''' 设置里手填 &gt; 预设服务器同步下来的 &gt; 编译期内置，都没有返回空串。
     ''' 空串时搜索社区资源会失败，调用方需引导用户去设置里填写。
     ''' </summary>
     Public Function CurseForgeKeyResolve() As String
         Dim User As String = CurseForgeKeyUserValue()
         If User <> "" Then Return User
-        Dim FromFile As String = ModConfigFile.Read(ModConfigFile.SectionCredential, "CurseForgeKey")
-        If FromFile <> "" Then Return FromFile
+        Dim Synced As String = If(Settings.Get(Of String)("DstSyncedCurseForgeKey"), "").Trim()
+        If Synced <> "" Then Return Synced
         Return If(BuiltinCurseForgeKey, "").Trim()
     End Function
 
@@ -94,12 +101,43 @@ Friend Module ModSecret
         End Get
     End Property
 
+    ''' <summary>
+    ''' 预设服务器同步下来的 ClientId；空串表示没同步过。
+    ''' 仅供界面说明「这个值是从哪来的」，不参与优先级判断。
+    ''' </summary>
+    Public ReadOnly Property SyncedClientId As String
+        Get
+            Return If(Settings.Get(Of String)("DstSyncedClientId"), "").Trim()
+        End Get
+    End Property
+
+    ''' <summary>预设服务器同步下来的 CurseForge Key；空串表示没同步过。</summary>
+    Public ReadOnly Property SyncedCurseForgeKey As String
+        Get
+            Return If(Settings.Get(Of String)("DstSyncedCurseForgeKey"), "").Trim()
+        End Get
+    End Property
+
     ''' <summary>当前是否已经具备可用的微软登录 ClientId。</summary>
     Public ReadOnly Property HasMsClientId As Boolean
         Get
             Return MsClientIdResolve() <> ""
         End Get
     End Property
+
+    ''' <summary>
+    ''' 缺 ClientId 时弹出拦截提示，返回是否应当中止登录。
+    ''' <para>
+    ''' 没有 ClientId 时微软那边只会回一串 OAuth 报错，用户看不出是缺凭据，
+    ''' 所以这里在发起请求前先拦住，把去哪里补说清楚。
+    ''' </para>
+    ''' </summary>
+    Public Function MsClientIdMissingPrompt() As Boolean
+        If HasMsClientId Then Return False
+        MyMsgBox("当前启动器未获取到clientID。请在设置->其他中填写。或在个性化->机器人中选择一个云服务器预设以自动同步。",
+                 "无法登入", "确定", IsWarn:=True)
+        Return True
+    End Function
 
 #End Region
     '用于匿名数据收集的腾讯云日志服务上报 URL，形如 https://{region}.cls.tencentcs.com/track?topic_id={topic_id}

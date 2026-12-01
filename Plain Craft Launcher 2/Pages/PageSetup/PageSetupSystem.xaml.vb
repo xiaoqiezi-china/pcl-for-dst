@@ -47,6 +47,10 @@ Public Class PageSetupSystem
     Private Function SecretStateText(Box As MyTextBox, Effective As String, Usage As String) As String
         Dim Name As String = If(Box Is TextMsClientId, "微软 ClientId", "CurseForge Key")
         If Box IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Box.Text) Then Return Name & "：已手动填写"
+        '没手填时要说清是「预设同步来的」还是「程序自带的」，
+        '否则用户切了预设也不知道生效了没有
+        Dim Synced As String = If(Box Is TextMsClientId, ModSecret.SyncedClientId, ModSecret.SyncedCurseForgeKey)
+        If Not String.IsNullOrWhiteSpace(Synced) Then Return Name & "：使用预设服务器同步值"
         If Not String.IsNullOrWhiteSpace(Effective) Then Return Name & "：使用启动器内置值"
         Return Name & "：未配置，" & Usage & "不可用"
     End Function

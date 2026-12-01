@@ -101,9 +101,10 @@ Friend Module DstUpdate
             Dim ClientId As String = PickVar(Vars, "clientid", "clientId", "dclclientid")
             Dim CfKey As String = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
             If ClientId = "" AndAlso CfKey = "" Then Return False
-            '写进配置而不是内存：下次启动 MsClientIdResolve 直接就能读到
-            If ClientId <> "" Then ModConfigFile.Write(ModConfigFile.SectionCredential, "ClientId", ClientId)
-            If CfKey <> "" Then ModConfigFile.Write(ModConfigFile.SectionCredential, "CurseForgeKey", CfKey)
+            '写进注册表（加密项）：下次启动 MsClientIdResolve 直接就能读到。
+            '这两个是敏感凭据，落成明文文件等于谁都能看，所以不放 config.ini。
+            If ClientId <> "" Then Settings.Set("DstSyncedClientId", ClientId)
+            If CfKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", CfKey)
             Logger.Info("已从预设服务器同步凭据")
             Return True
         Catch ex As Exception
@@ -239,10 +240,10 @@ Friend Module DstUpdate
                 '服务端把凭据也放在 getvar 里下发，这样更新启动器后不用重新要 Key
                 Info.ClientId = If(Vars Is Nothing, "", PickVar(Vars, "clientid", "clientId", "dclclientid"))
                 Info.CurseForgeKey = If(Vars Is Nothing, "", PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey"))
-                '服务端下发的凭据写进 config.ini：
+                '服务端下发的凭据写进注册表：
                 '优先于编译期内置，但低于用户在设置里手填的值（那一层由 MsClientIdResolve 处理）
-                If Info.ClientId <> "" Then ModConfigFile.Write(ModConfigFile.SectionCredential, "ClientId", Info.ClientId)
-                If Info.CurseForgeKey <> "" Then ModConfigFile.Write(ModConfigFile.SectionCredential, "CurseForgeKey", Info.CurseForgeKey)
+                If Info.ClientId <> "" Then Settings.Set("DstSyncedClientId", Info.ClientId)
+                If Info.CurseForgeKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", Info.CurseForgeKey)
                 If Info.RemoteVersion = "" Then
                     If Info.Err = "" Then Info.Err = "没有获取到版本号"
                 Else

@@ -128,6 +128,9 @@ Public Class Application
             MigrateAccountRegistry()
             '释放本地配置：只在新装时写一份，之后更新启动器不会碰它
             ModConfigFile.EnsureExists()
+            '旧版本把微软 ClientId 与 CurseForge Key 明文写在 config.ini 里，
+            '现在改存加密注册表；这里把残留的老值搬过去并抹掉
+            ModConfigFile.MigrateLegacyCredentials()
             '先把上次成功的预设备份读回来，这样没网也有预设可选
             ModPresetSource.LoadFromBackup()
             '提升主线程优先级

@@ -65,6 +65,9 @@ Public Class PageLoginMs
     End Function
 
     Private Sub BtnLogin_Click(sender As Object, e As EventArgs) Handles BtnLogin.Click
+        '没有 ClientId 就别发起请求：微软只会回一串 OAuth 报错，
+        '用户看不出是缺凭据，还以为是软件坏了。先弹窗说清楚去哪补。
+        If MsClientIdMissingPrompt() Then Return
         ComboAccounts.IsEnabled = False
         BtnLogin.IsEnabled = False
         BtnLogin.Text = "0%"
