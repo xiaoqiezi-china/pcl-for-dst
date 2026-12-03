@@ -5,19 +5,40 @@ Imports System.Threading
 Public Class DstServer
     Public Property InstanceId As String = ""
     Public Property Nickname As String = ""
+    ''' <summary>面板下发的地址，可能是玩家可见的域名/代理入口，未必能直连。</summary>
     Public Property Ip As String = ""
+    ''' <summary>
+    ''' 面板下发的真实探测地址。与 <see cref="Ip"/> 不同时，只有它才解析得出、连得上，
+    ''' 延迟与人数都必须按它来测。<see cref="Ip"/> 为空时退回 Ip。
+    ''' </summary>
+    Public Property RealIp As String = ""
+    ''' <summary>面板是否给出了在线状态。为 false 表示面板返回 null，只能靠本地探测判断。</summary>
+    Public Property OnlineKnown As Boolean = False
     Public Property IsOnline As Boolean
     Public Property Players As New List(Of String)
-    Public Property PlayerCount As Integer
-    Public Property MaxPlayerCount As Integer
+    ''' <summary>在线人数。-1 = 尚未探测或服务端没给。</summary>
+    Public Property PlayerCount As Integer = -1
+    ''' <summary>人数上限。-1 = 尚未探测或服务端没给。</summary>
+    Public Property MaxPlayerCount As Integer = -1
     Public Property Source As String = ""
     '非空表示该实例可以通过 /v2/api/download 拉到整合包
     Public Property DownloadIndex As String = ""
     ''' <summary>是否为用户自己添加的服务器（来自 DstCustomServer，不随机器人列表刷新）。</summary>
     Public Property IsCustom As Boolean = False
 
-    '==== 服务器列表探测状态（面板只探测一部分，其余由客户端用 SLPing 本地补全）====
-    ''' <summary>面板是否返回了人数。false = 需要本地探测。</summary>
+    ''' <summary>
+    ''' 探测、显示、复制一律用这个地址：有 realIP 就用它，否则用 ip。
+    ''' 面板的 ip 可能是只在特定网络里才解析的入口域名，直接探测必然超时。
+    ''' </summary>
+    Public ReadOnly Property ConnectAddress As String
+        Get
+            If RealIp <> "" Then Return RealIp
+            Return Ip
+        End Get
+    End Property
+
+    '==== 服务器列表探测状态（面板不再下发人数，全部由客户端用 SLPing 本地补全）====
+    ''' <summary>本地 SLP 是否成功返回过人数。</summary>
     Public Property ProbeDone As Boolean = False
     ''' <summary>本地 SLPing 的往返延迟（毫秒）。-1 = 尚未探测或失败。</summary>
     Public Property PingMs As Integer = -1
@@ -1359,27 +1380,54 @@ Friend Module DstBot
                 Dim Url As String = ApiBase & PathList & "?qqgroup=" & GroupNo
                 Dim Json As String = Request(Url, SkipRateWait)
                 RespLast = Json
+                '接口每次返回的是新的对象集合，但延迟与人数是本地花 UDP 包换来的。
+                '同一实例、同一连接地址就复用旧对象，探测结果与在途探测都原样留着；
+                '否则每次刷新（缓存 20 秒一过就会发生）都要把整张表重探一遍，
+                '芯片会周期性跳回转圈、人数也跟着空一下。
+                Dim Previous As New Dictionary(Of String, DstServer)
+                SyncLock ServerList
+                    For Each Old As DstServer In ServerList
+                        If Old.InstanceId <> "" Then Previous(Old.InstanceId) = Old
+                    Next
+                End SyncLock
                 Dim Parsed As New List(Of DstServer)
                 Dim Arr As JArray = JArray.Parse(Json)
                 For Each Item As JToken In Arr
+                    '面板只给"服务器开着没有"，人数与延迟全部交给本地 SLPing；
+                    'realIP 才是能直连的地址，ip 可能只是面板自己内网用的入口域名
+                    Dim OnlineToken = Item("isOnline")
                     Dim S As New DstServer With {
                         .InstanceId = If(Item("instance_id"), "").ToString(),
                         .Nickname = If(Item("nickname"), "").ToString(),
-                        .Ip = If(Item("ip"), "").ToString(),
-                        .IsOnline = If(Item("isOnline"), "").ToString().ToLower() = "true",
-                        .PlayerCount = CInt(Val(If(Item("player_count"), "0").ToString())),
-                        .MaxPlayerCount = CInt(Val(If(Item("max_player_count"), "0").ToString())),
+                        .Ip = If(Item("ip"), "").ToString().Trim(),
+                        .RealIp = If(Item("realIP"), "").ToString().Trim(),
                         .Source = If(Item("source"), "").ToString(),
                         .DownloadIndex = If(Item("download_index"), "").ToString().Trim()
                     }
-                    Dim PlayerArr = Item("player")
-                    If PlayerArr IsNot Nothing AndAlso PlayerArr.Type = JTokenType.Array Then
-                        For Each P As JToken In PlayerArr
-                            If P.Type = JTokenType.String Then S.Players.Add(P.ToString())
-                        Next
+                    If OnlineToken IsNot Nothing AndAlso OnlineToken.Type <> JTokenType.Null Then
+                        S.OnlineKnown = True
+                        S.IsOnline = OnlineToken.ToString().ToLower() = "true"
                     End If
+                    '没给 realIP 时退回 ip，避免界面与探测都要判空
+                    If S.RealIp = "" Then S.RealIp = S.Ip
+                    If S.Ip = "" Then S.Ip = S.RealIp
                     If S.Nickname = "" Then S.Nickname = S.Ip
-                    Parsed.Add(S)
+                    '同一实例、同一连接地址 → 直接沿用旧对象，只把面板字段刷新上去。
+                    '地址变了说明指向换了台服，旧数据不再成立，必须丢掉重测。
+                    Dim Old As DstServer = Nothing
+                    If S.InstanceId <> "" AndAlso Previous.TryGetValue(S.InstanceId, Old) AndAlso
+                       String.Equals(Old.ConnectAddress, S.ConnectAddress, StringComparison.OrdinalIgnoreCase) Then
+                        Old.Nickname = S.Nickname
+                        Old.Ip = S.Ip
+                        Old.RealIp = S.RealIp
+                        Old.Source = S.Source
+                        Old.DownloadIndex = S.DownloadIndex
+                        Old.OnlineKnown = S.OnlineKnown
+                        Old.IsOnline = S.IsOnline
+                        Parsed.Add(Old)
+                    Else
+                        Parsed.Add(S)
+                    End If
                 Next
                 SyncLock ServerList
                     ServerList = Parsed
@@ -1387,7 +1435,7 @@ Friend Module DstBot
                 UpdatedAt = Date.Now
                 ErrRaw = ""
                 StatusLast = If(Parsed.Count > 0, BotStatus.Online, BotStatus.Offline)
-                MsgLast = $"共 {Parsed.Count} 个服务器，{Parsed.Where(Function(X) X.IsOnline).Count()} 个在线"
+                MsgLast = $"共 {Parsed.Count} 个服务器，{Parsed.Where(Function(X) X.OnlineKnown AndAlso X.IsOnline).Count()} 个在线"
             Catch ex As Exception
                 ErrRaw = ex.Message
                 StatusLast = If(ex.Message.Contains("429") OrElse ex.Message.Contains("过于频繁"), BotStatus.RateLimited, BotStatus.CheckFailed)

@@ -330,9 +330,12 @@ Public Class PageLaunchRight
         End SyncLock
         Dim CustomList As List(Of DstServer) = CustomEntries.Select(Function(One) GetCustomServer(One)).ToList()
 
-        '在线优先，人数多的在前；自定义的排在机器人列表之后，方便区分
-        RemoteList = RemoteList.OrderByDescending(Function(S) IsAlive(S)).ThenByDescending(Function(S) S.PlayerCount).ToList()
-        CustomList = CustomList.OrderByDescending(Function(S) IsAlive(S)).ThenByDescending(Function(S) S.PlayerCount).ToList()
+        '在线优先，组内保持面板下发的原顺序；自定义的排在机器人列表之后，方便区分。
+        '这里不能再按人数排：面板已不下发人数，人数是本地逐台探测出来的，
+        '按它排会让列表在探测过程中反复跳动，用户想点的那一行会跑掉。
+        'OrderByDescending 本身是稳定排序，同组内原顺序不变。
+        RemoteList = RemoteList.OrderByDescending(Function(S) IsAlive(S)).ToList()
+        CustomList = CustomList.OrderByDescending(Function(S) IsAlive(S)).ToList()
 
         PanDstServers.Children.Clear()
         SyncLock ChipBindLock
@@ -412,7 +415,7 @@ Public Class PageLaunchRight
             .VerticalAlignment = VerticalAlignment.Center, .TextTrimming = TextTrimming.CharacterEllipsis
         }
         Dim IpLabel As New TextBlock With {
-            .Text = Server.Ip, .FontSize = 11.5, .Opacity = 0.55,
+            .Text = Server.ConnectAddress, .FontSize = 11.5, .Opacity = 0.55,
             .VerticalAlignment = VerticalAlignment.Center,
             .Margin = New Thickness(10, 1, 0, 0),
             .TextTrimming = TextTrimming.CharacterEllipsis,
@@ -427,10 +430,9 @@ Public Class PageLaunchRight
         Grid.SetColumn(NameRow, 1)
         Grid.Children.Add(NameRow)
 
-        '人数（稍后和延迟一起放进右列）
+        '人数（稍后和延迟一起放进右列）；具体数值由 UpdateServerTexts 在绑定时立即算一次
         Dim Count As New TextBlock With {
-            .Text = If(Server.ProbeDone OrElse Server.PlayerCount > 0,
-                       $"{Server.PlayerCount}/{Server.MaxPlayerCount}", "--/--"),
+            .Text = "--/--",
             .FontSize = 12.5,
             .HorizontalAlignment = HorizontalAlignment.Right, .VerticalAlignment = VerticalAlignment.Center,
             .Margin = New Thickness(8, 0, 0, 0),
@@ -541,8 +543,8 @@ Public Class PageLaunchRight
                     For Each One In DstCustomServer.All()
                         Targets.Add(GetCustomServer(One))
                     Next
-                    '关掉延迟显示后不必再测，省一轮无谓的 UDP 探测
-                    If Not Settings.Get(Of Boolean)("DstShowPing") Then Return
+                    '不能再按 DstShowPing 决定要不要测：面板已不再下发人数，
+                    '人数全靠这一轮 SLPing，关掉延迟显示只是不画那个芯片，探测本身必须照做
                     For Each S In Targets
                         If Not S.Probing Then StartProbeShared(S)
                     Next
@@ -558,35 +560,37 @@ Public Class PageLaunchRight
         If S.Probing Then Return
         S.Probing = True
         NotifyChip(S)
-        Dim HostPort = ParseHostPort(S.Ip)
         RunInThread(
         Sub()
-            Dim Result As DstPing.PingResult
-            If HostPort Is Nothing Then
-                Result = New DstPing.PingResult With {.Error = "地址无效"}
-            Else
-                Result = DstPing.Probe(HostPort(0), HostPort(1), 5000)
-            End If
-            RunInUi(
-            Sub()
-                S.Probing = False
-                If Result.PingMs >= 0 Then
-                    S.PingMs = Result.PingMs
-                    S.ProbeDone = True
-                    S.ProbeFailed = False
-                    If Result.OnlinePlayers >= 0 Then S.PlayerCount = Result.OnlinePlayers
-                    If Result.MaxPlayers >= 0 Then S.MaxPlayerCount = Result.MaxPlayers
-                    S.Players.Clear()
-                    For Each P In Result.Players
-                        S.Players.Add(P)
-                    Next
-                Else
-                    S.ProbeFailed = True
-                    S.PingMs = -1
-                End If
-                NotifyChip(S)
-            End Sub)
+            Dim Result As DstPing.PingResult = ProbeServer(S)
+            RunInUi(Sub() ApplyProbeResult(S, Result))
         End Sub)
+    End Sub
+
+    ''' <summary>
+    ''' 把一次探测结果写回服务器对象并重画芯片。必须在 UI 线程调用。
+    ''' <para>
+    ''' 探测失败时保留上一次成功的人数：服务器只是这一刻连不上，
+    ''' 把人数清空反而让用户以为数据丢了。芯片那边会同时显示“不可达”。
+    ''' </para>
+    ''' </summary>
+    Private Sub ApplyProbeResult(S As DstServer, Result As DstPing.PingResult)
+        S.Probing = False
+        If Result.PingMs >= 0 Then
+            S.PingMs = Result.PingMs
+            S.ProbeDone = True
+            S.ProbeFailed = False
+            If Result.OnlinePlayers >= 0 Then S.PlayerCount = Result.OnlinePlayers
+            If Result.MaxPlayers >= 0 Then S.MaxPlayerCount = Result.MaxPlayers
+            S.Players.Clear()
+            For Each P In Result.Players
+                S.Players.Add(P)
+            Next
+        Else
+            S.ProbeFailed = True
+            S.PingMs = -1
+        End If
+        NotifyChip(S)
     End Sub
 
 
@@ -640,20 +644,22 @@ Public Class PageLaunchRight
     End Sub
 
     ''' <summary>
-    ''' 服务器是否算“在线”：面板说在线，或本地 SLPing 探测通了。
+    ''' 服务器是否算“在线”：面板明确说在线，或本地 SLPing 探测通了。
     ''' 汇总行、状态点、卡片底色都用这一个判定，避免三处各说各话。
     ''' </summary>
     Private Function IsAlive(S As DstServer) As Boolean
-        Return S.IsOnline OrElse S.PingMs >= 0
+        '面板明确说在线才算面板数据可信；isOnline 为 null 时 OnlineKnown 为 false，
+        '此时只能靠本地 SLPing 的结果判定，不能因为默认值 false 就当成"没开"
+        Return (S.OnlineKnown AndAlso S.IsOnline) OrElse S.PingMs >= 0
     End Function
 
     ''' <summary>
     ''' 卡片第二行的玩家/状态文本。
     ''' <para>
     ''' 是否“开着”必须用 <see cref="IsAlive"/> 判定，不能只看 <see cref="DstServer.IsOnline"/>：
-    ''' 对于外部服务器（例如 Hypixel、各类第三方服），面板接口只统计在线人数，
-    ''' 并不返回服务器是否启动，isOnline 恒为 false。只看这个字段会把明明 54ms 能连上的
-    ''' 服务器标成“未启动”。本地 SLPing 通了，就说明它是开着的。
+    ''' 面板对第三方服只返回 isOnline=null（OnlineKnown 为 false），表示它自己也不知道。
+    ''' 只看这个字段会把明明 54ms 能连上的服务器标成“未启动”。
+    ''' 本地 SLPing 通了，就说明它是开着的。
     ''' </para>
     ''' </summary>
     Private Function GetPlayerText(S As DstServer) As String
@@ -689,13 +695,15 @@ Public Class PageLaunchRight
     End Sub
     ''' <summary>把探测到的人数与玩家列表写进卡片的两行文本。</summary>
     Private Sub UpdateServerTexts(S As DstServer, Count As TextBlock, Detail As TextBlock, Dot As Ellipse, Card As Border)
-        '人数
-        If S.ProbeDone AndAlso S.PlayerCount >= 0 Then
-            Count.Text = $"{S.PlayerCount}/{S.MaxPlayerCount}"
-        ElseIf S.PlayerCount > 0 OrElse S.MaxPlayerCount > 0 Then
+        '人数只来自本地 SLPing，没探测成功就显示占位符，不要用面板的过期数据充数。
+        '少数服务端不回 players 字段，这时连人数都没有，只能继续显示占位符；
+        '只缺上限的（不少代理服如此）就只显示在线人数，比 "--/--" 有信息量
+        If Not S.ProbeDone OrElse S.PlayerCount < 0 Then
+            Count.Text = "--/--"
+        ElseIf S.MaxPlayerCount >= 0 Then
             Count.Text = $"{S.PlayerCount}/{S.MaxPlayerCount}"
         Else
-            Count.Text = "--/--"
+            Count.Text = S.PlayerCount.ToString()
         End If
         'IP 与玩家
         Detail.Text = GetPlayerText(S)
@@ -783,10 +791,11 @@ Public Class PageLaunchRight
 
     ''' <summary>复制服务器 IP 到剪贴板。</summary>
     Private Sub CopyServerIp(Server As DstServer)
-        If Server.Ip = "" Then Return
+        Dim Address As String = Server.ConnectAddress
+        If Address = "" Then Return
         Try
-            My.Computer.Clipboard.SetText(Server.Ip)
-            Hint($"已复制 {Server.Ip}", HintType.Green)
+            My.Computer.Clipboard.SetText(Address)
+            Hint($"已复制 {Address}", HintType.Green)
         Catch ex As Exception
             Logger.Warn(ex, "复制服务器 IP 失败")
             Hint("复制失败：" & ex.Message, HintType.Red)
@@ -817,38 +826,26 @@ Public Class PageLaunchRight
         S.Probing = True
         S.ProbeFailed = False
         NotifyChip(S)
-        Dim HostPort = ParseHostPort(S.Ip)
         RunInThread(
         Sub()
-            Dim Result As DstPing.PingResult
-            If HostPort Is Nothing Then
-                Result = New DstPing.PingResult With {.Error = "地址无效"}
-            Else
-                Result = DstPing.Probe(HostPort(0), HostPort(1), 5000)
-            End If
+            Dim Result As DstPing.PingResult = ProbeServer(S)
             RunInUi(
             Sub()
-                S.Probing = False
-                If Result.PingMs >= 0 Then
-                    S.PingMs = Result.PingMs
-                    S.ProbeDone = True
-                    S.ProbeFailed = False
-                    If Result.OnlinePlayers >= 0 Then S.PlayerCount = Result.OnlinePlayers
-                    If Result.MaxPlayers >= 0 Then S.MaxPlayerCount = Result.MaxPlayers
-                    S.Players.Clear()
-                    For Each P In Result.Players
-                        S.Players.Add(P)
-                    Next
-                Else
-                    '探测失败：面板说在线但 ping 不通，标记失败但保留面板数据
-                    S.ProbeFailed = True
-                    S.PingMs = -1
-                End If
-                NotifyChip(S)
+                ApplyProbeResult(S, Result)
                 If OnDone IsNot Nothing Then OnDone()
             End Sub)
         End Sub)
     End Sub
+
+    ''' <summary>
+    ''' 对一台服务器发起一次 SLP。地址一律取 <see cref="DstServer.ConnectAddress"/>，
+    ''' 即面板的 realIP：面板下发的 ip 可能只是它自己内网用的入口域名，直连必超时。
+    ''' </summary>
+    Private Function ProbeServer(S As DstServer) As DstPing.PingResult
+        Dim Target = ParseHostPort(S.ConnectAddress)
+        If Target Is Nothing Then Return New DstPing.PingResult With {.Error = "地址无效"}
+        Return DstPing.Probe(Target(0), CInt(Target(1)), 5000)
+    End Function
 
     ''' <summary>把 "host:port" 拆成两段；不带端口默认 25565。</summary>
     Private Function ParseHostPort(Ip As String) As String()

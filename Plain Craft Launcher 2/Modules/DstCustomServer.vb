@@ -195,6 +195,7 @@ Public Module DstCustomServer
             .InstanceId = One.Id,
             .Nickname = One.Name,
             .Ip = One.Ip,
+            .RealIp = One.Ip,
             .Source = "自定义",
             .IsCustom = True
         }
