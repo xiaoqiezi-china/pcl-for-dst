@@ -411,6 +411,9 @@
     <Compile Include="Pages\PageInstance\PageInstanceFavorites.xaml.vb">
       <DependentUpon>PageInstanceFavorites.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\PageInstance\PageInstanceModpackVersion.xaml.vb">
+      <DependentUpon>PageInstanceModpackVersion.xaml</DependentUpon>
+    </Compile>
   <Compile Include="Pages\PageInstance\PageInstanceExport.xaml.vb">
       <DependentUpon>PageInstanceExport.xaml</DependentUpon>
     </Compile>
@@ -745,6 +748,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Pages\PageInstance\PageInstanceFavorites.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Pages\PageInstance\PageInstanceModpackVersion.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

@@ -1173,7 +1173,7 @@ Public Class PageInstanceSaveDetail
         If MyMsgBox("确定要删除" & Kind & "「" & ItemName & "」吗？" & vbCrLf & "此操作不可撤销。",
                     "删除" & Kind, "删除", "取消", IsWarn:=True) <> 1 Then Return
         'region 与 poi 目录可能有几百 MB，删除不能占着 UI 线程
-        DstDelete.DeleteAsync(Path, ToRecycleBin:=True,
+        DstDelete.DeleteAsync(Path, ToRecycleBin:=True, Caption:=ItemName,
             OnDone:=Sub(Ok As Boolean)
                         If Ok Then
                             Hint(Kind & "已删除", HintType.Green, False)

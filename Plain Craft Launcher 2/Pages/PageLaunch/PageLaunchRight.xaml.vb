@@ -492,7 +492,9 @@ Public Class PageLaunchRight
                 StartProbe(S, AddressOf RefreshServerList)
             End Sub
 
-        '右下角：能装整合包才标一绿色的“可安装”
+        '右下角：能装整合包才标一绿色的“可安装”。
+        '不要在卡片上加按钮：一行里已经有延迟、人数，再塞按钮会挤，
+        '「覆盖更新」放在右键菜单里就够了。
         If CanDownload Then
             Dim Tip As New TextBlock With {
                 .Text = "可安装", .FontSize = 11.5,
@@ -512,7 +514,7 @@ Public Class PageLaunchRight
         AddHandler Card.MouseEnter, Sub() Card.Background = New SolidColorBrush(HoverBack)
         AddHandler Card.MouseLeave, Sub() Card.Background = New SolidColorBrush(ServerBack(Server))
         Card.ToolTip = "右键操作"
-        '右键菜单：安装 / 另存为 / 复制 IP / 刷新
+        '右键菜单：安装 / 更新 / 另存为 / 复制 IP / 刷新
         Card.ContextMenu = BuildServerMenu(Server, CanDownload)
 
         '把芯片状态接进探测状态机（探测中 → 转圈；完成 → 毫秒数）
@@ -722,16 +724,19 @@ Public Class PageLaunchRight
     Private Function BuildServerMenu(Server As DstServer, CanDownload As Boolean) As ContextMenu
         Dim Menu As New ContextMenu
         Dim MInstall As New MyMenuItem With {.Header = "安装", .IsEnabled = CanDownload}
+        Dim MUpdate As New MyMenuItem With {.Header = "覆盖更新", .IsEnabled = CanDownload}
         Dim MSaveAs As New MyMenuItem With {.Header = "另存为", .IsEnabled = CanDownload}
         Dim MCopyIp As New MyMenuItem With {.Header = "复制 IP"}
         Dim MRefresh As New MyMenuItem With {.Header = "刷新"}
         Dim MPing As New MyMenuItem With {
             .Header = If(Settings.Get(Of Boolean)("DstShowPing"), "隐藏延迟", "显示延迟")}
         AddHandler MInstall.Click, Sub() DownloadInstancePack(Server)
+        AddHandler MUpdate.Click, Sub() StartServerPackUpdate(Server)
         AddHandler MSaveAs.Click, Sub() SaveInstancePackAs(Server)
         AddHandler MCopyIp.Click, Sub() CopyServerIp(Server)
         AddHandler MRefresh.Click, Sub() StartProbe(Server, AddressOf RefreshServerList)
         Menu.Items.Add(MInstall)
+        Menu.Items.Add(MUpdate)
         Menu.Items.Add(MSaveAs)
         Menu.Items.Add(MCopyIp)
         Menu.Items.Add(MRefresh)
@@ -939,6 +944,84 @@ Public Class PageLaunchRight
                     If Button IsNot Nothing Then Button.IsEnabled = True
                     Hint("下载失败：" & FriendlyError(ex.Message), HintType.Red)
                 End Sub)
+            End Try
+        End Sub)
+    End Sub
+
+    ''' <summary>
+    ''' 用服务器上的整合包覆盖更新当前游戏版本。
+    ''' <para>
+    ''' 与「安装」的区别只在最后一步：安装是新建一个版本，更新是把下载到的包套到当前选中的版本上，
+    ''' 模组、配置、加载器一起换，存档等个人文件不参与。必须先确认，确认后先下载再进入更新。
+    ''' </para>
+    ''' </summary>
+    Private Sub StartServerPackUpdate(Server As DstServer)
+        If String.IsNullOrWhiteSpace(Server.DownloadIndex) Then
+            Hint("这个服务器没有可下载的整合包", HintType.Blue)
+            Return
+        End If
+        Dim Instance As McInstance = McInstanceSelected
+        If Instance Is Nothing Then
+            Hint("请先在左侧选择一个要更新的游戏版本", HintType.Red)
+            Return
+        End If
+        If McInstanceLock.IsLocked(Instance) Then
+            Hint("该版本正在被修改，请稍后再更新！", HintType.Red)
+            Return
+        End If
+        Dim ConfirmText As String = "是否使用服务器上安装包覆盖更新当前游戏版本，这会覆盖模组，配置，自定义设置，加载器。不会损坏存档，截图等个性化存档"
+        If MyMsgBox(ConfirmText, "覆盖更新", "更新", "取消", IsWarn:=True) <> 1 Then Return
+
+        RunInThread(
+        Sub()
+            Dim TempFile As String = PathTemp & "DstPack\" & Server.DownloadIndex & ".update.tmp"
+            Dim LocalFile As String = PathTemp & "DstPack\" & Server.DownloadIndex & ".update.zip"
+            Try
+                '1. 下载服务器上的整合包
+                Dim DownloadTask As New LoaderTask(Of Integer, String)("下载整合包 " & Server.Nickname,
+                Sub(Task As LoaderTask(Of Integer, String))
+                    DirectoryUtils.Create(PathUtils.RemoveLastPart(TempFile))
+                    Task.Progress = 0
+                    DstBot.DownloadToFile(
+                        DstUpdate.PathDownload & "?index=" & Uri.EscapeDataString(Server.DownloadIndex),
+                        TempFile,
+                        Sub(Received As Long, Total As Long)
+                            If Total > 0 Then Task.Progress = Math.Min(0.999, Received / Total)
+                        End Sub)
+                    Task.Progress = 1
+                    If Not FileUtils.Exists(TempFile) Then Throw New Exception("下载后未找到文件")
+                    Dim Size As Long = New IO.FileInfo(TempFile).Length
+                    If Size = 0 Then Throw New Exception("下载到的文件为空")
+                    Dim Kind As String = DstUpdate.SniffPackage(TempFile)
+                    If Kind <> "zip" AndAlso Kind <> "rar" Then
+                        Throw New Exception($"下载到的不是压缩包（{Size} 字节，类型：{Kind}）")
+                    End If
+                    '更新器按扩展名判断格式
+                    If FileUtils.Exists(LocalFile) Then FileUtils.Delete(LocalFile)
+                    IO.File.Move(TempFile, LocalFile)
+                    Task.Output = LocalFile
+                End Sub) With {.ProgressWeight = 10, .Block = True}
+
+                '2. 下载完成后才把包交给更新流程；StartApplyPack 自己会建立任务，
+                '所以这里只等下载结束，不要把它再塞进同一个 LoaderCombo 里。
+                Dim Combo As New LoaderCombo(Of String)("下载整合包 " & Server.Nickname,
+                    New List(Of LoaderBase) From {DownloadTask})
+                Combo.Start()
+                RunInUi(
+                Sub()
+                    LoaderTaskbarAdd(Combo)
+                    FrmMain.BtnExtraDownload.ShowRefresh()
+                    FrmMain.BtnExtraDownload.Ribble()
+                    FrmMain.PageChange(FormMain.PageType.TaskManager)
+                End Sub)
+                Combo.WaitForExit()
+                '确认已经弹过，这里是第二步：真正覆盖。
+                'StartApplyPack 内部会自建任务并接管版本锁，失败时它自己会弹错误提示
+                ModModpackUpdate.StartApplyPack(Instance, LocalFile, SkipConfirm:=True)
+            Catch ex As Exception
+                ex.ThrowIfCanceled()
+                Logger.Warn(ex, "用服务器整合包覆盖更新失败")
+                RunInUi(Sub() Hint("更新失败：" & FriendlyError(ex.Message), HintType.Red))
             End Try
         End Sub)
     End Sub

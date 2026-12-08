@@ -136,6 +136,33 @@ Public Module ModModpackUpdate
         Return GetUpdateResult(VersionFolder).State = PackUpdateStates.Outdated
     End Function
 
+    ''' <summary>
+    ''' 取某个整合包在同一个游戏版本下的全部版本文件，按发布时间从新到旧。
+    ''' <para>
+    ''' 面板与整合包安装页共用同一份文件列表缓存，来回切换不会重复请求。
+    ''' </para>
+    ''' </summary>
+    Public Function ListPackVersions(Source As ModpackSource) As List(Of ResourceVersion)
+        If Source Is Nothing OrElse String.IsNullOrWhiteSpace(Source.ProjectId) Then Return New List(Of ResourceVersion)
+        Dim Platform As ResourcePlatforms = PlatformOf(Source.Platform)
+        If Not Platform.Flags.IsSingle Then Throw New Exception("无法识别这个整合包的来源平台：" & Source.Platform)
+        Dim All As List(Of ResourceVersion) = ResourceVersion.FromProjectId(Source.ProjectId, Platform, LoadDependencies:=False)
+        '只留同一个游戏版本的，这里不做任何回退。
+        '整合包跳到别的 MC 版本就等于换了个包：切过去会得到一个加载器与模组全错位的版本，
+        '所以宁可列表是空的，也不能把跨版本的包摆出来让用户点。
+        Dim GameVersion As String = Source.GameVersion
+        Dim Matched As List(Of ResourceVersion)
+        If String.IsNullOrWhiteSpace(GameVersion) Then
+            Logger.Warn($"整合包 {Source.ProjectName} 没有记录游戏版本，无法筛选可切换的版本")
+            Matched = New List(Of ResourceVersion)
+        Else
+            Matched = All.Where(Function(V) V.GameVersions.Any(
+                Function(G) String.Equals(G, GameVersion, StringComparison.OrdinalIgnoreCase))).ToList
+        End If
+        If Not Matched.Any() Then Logger.Warn($"整合包 {Source.ProjectName} 没有匹配 {GameVersion} 的文件")
+        Return Matched.OrderByDescending(Function(V) V.ReleaseDate).ToList()
+    End Function
+
 #End Region
 
 #Region "检查"
@@ -281,7 +308,7 @@ Public Module ModModpackUpdate
     End Function
 
     ''' <summary>把平台名转成枚举，无法识别时返回一个多值标志（调用方应当放弃）。</summary>
-    Private Function PlatformOf(Name As String) As ResourcePlatforms
+    Public Function PlatformOf(Name As String) As ResourcePlatforms
         Select Case Name
             Case "CurseForge" : Return ResourcePlatforms.CurseForge
             Case "Modrinth" : Return ResourcePlatforms.Modrinth
@@ -303,75 +330,87 @@ Public Module ModModpackUpdate
 
 #Region "更新流程"
 
-    ''' <summary>执行一次整合包更新。会先确认，再建立任务。</summary>
+    ''' <summary>更新到最新版整合包。会先确认，再建立任务。</summary>
     Public Sub StartUpdate(Instance As McInstance)
-        Dim Source As ModpackSource = Instance.ModpackSource
-        If Source Is Nothing Then Return
-        Dim Latest As ResourceVersion = GetUpdateResult(Instance.PathVersion).Latest
-        If Latest Is Nothing Then
-            Hint("没有可用的整合包新版本，先检查一次更新", HintType.Red)
-            Return
+        If Instance Is Nothing Then Return
+        StartSwitch(Instance, GetUpdateResult(Instance.PathVersion).Latest)
+    End Sub
+
+    ''' <summary>
+    ''' 用一个本地的整合包文件覆盖当前版本。用于没有来源记录、或来源已失效的版本：
+    ''' 用户自己把更新包拖进来，走和在线切换完全相同的提交与回滚流程。
+    ''' </summary>
+    ''' <param name="PackFile">用户提供的整合包文件。</param>
+    ''' <param name="SkipConfirm">
+    ''' 为 True 时不再弹确认框，直接开始。给「调用方自己已经确认过」的场景用，
+    ''' 避免同一件事问两遍。
+    ''' </param>
+    Public Function StartApplyPack(Instance As McInstance, PackFile As String, Optional OnDone As Action = Nothing,
+                                   Optional SkipConfirm As Boolean = False) As Boolean
+        If Instance Is Nothing OrElse String.IsNullOrWhiteSpace(PackFile) Then Return False
+        If Not FileUtils.Exists(PackFile) Then
+            Hint("找不到这个整合包文件", HintType.Red)
+            Return False
         End If
         If McInstanceLock.IsLocked(Instance) Then
             Hint("该版本正在被修改，请稍后再更新！", HintType.Red)
-            Return
+            Return False
         End If
-        Dim ConfirmText As String =
-            "是否更新整合包？这可能导致您的游戏损坏，并且如果有不规范的模组将存档数据存储在了 config 目录这也会导致存档数据的丢失，" &
-            "您自行添加的游戏模组也会被覆盖，可以自行备份游戏文件。"
-        If MyMsgBox(ConfirmText, $"整合包最新版本:{VersionText(Latest)}", "确认", "取消", IsWarn:=True) <> 1 Then Return
+        If Not SkipConfirm Then
+            Dim ConfirmText As String =
+                $"是否用「{PathUtils.GetLastPart(PackFile)}」覆盖版本「{Instance.Name}」？" & vbCrLf & vbCrLf &
+                "存档不受影响。但整合包自带的模组与配置会被整体替换，你自己添加的模组也不会保留（不会为它们做备份）。" & vbCrLf &
+                "中途出错会自动回滚到当前版本。"
+            If MyMsgBox(ConfirmText, "用整合包更新", "更新", "取消", IsWarn:=True) <> 1 Then Return False
+        End If
 
         Dim VersionFolder As String = Instance.PathVersion
-        Dim GameVersion As String = Source.GameVersion
-        If String.IsNullOrWhiteSpace(GameVersion) Then GameVersion = Instance.Version.VanillaName
+        Dim OldSource As ModpackSource = Instance.ModpackSource
+        '解压后的清单会给出游戏版本；先用当前版本顶替，准备阶段再按清单校正
+        Dim GameVersion As String = If(OldSource IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(OldSource.GameVersion),
+                                       OldSource.GameVersion, Instance.Version.VanillaName)
 
-        '下载到的安装包放在任务临时目录，流程结束时连同解压目录一起清掉
         Dim WorkFolder As String = RequestTaskTempFolder()
-        Dim PackFile As String = WorkFolder & "update." & If(Source.Platform = "CurseForge", "zip", "mrpack")
-        Dim ExtractFolder As String = WorkFolder & "extract\"
-        '新模组先下到临时目录的 mods 子目录里，全部就绪后才动游戏目录
-        Dim StagingRoot As String = WorkFolder & "staging\"
-        '新版配置同样先解压到暂存区，最后统一覆盖
-        Dim OverrideStage As String = WorkFolder & "overrides\"
+        Dim LocalPack As String = WorkFolder & "manual." & If(PathUtils.GetExtension(PackFile) = "mrpack", "mrpack", "zip")
+        Dim ExtractFolder As String = WorkFolder & "extract"
+        Dim StagingRoot As String = WorkFolder & "staging"
+        Dim OverrideStage As String = WorkFolder & "overrides"
+        '记录本次实际用到的来源：清单里没写工程信息就留 Nothing，不臆造
+        Dim NewSource As ModpackSource = Nothing
 
         Dim Loaders As New List(Of LoaderBase)
-        '1. 下载新的安装包
-        Loaders.Add(New LoaderDownload("下载新的安装包",
-            {Latest.ToNetFile(PackFile, ResourceVersion.DownloadReason.Update, GameVersion, Latest.ModLoaders)}) With
-            {.ProgressWeight = Math.Max(3, Latest.Size / 1024 / 1024 / 6), .Block = True})
-        '2. 解压安装包，准备模组清单与配置暂存区（此时不动游戏文件）
-        Loaders.Add(New LoaderTask(Of Integer, List(Of NetFile))("解析新的安装包",
+        '1. 拷贝用户选的文件（不能动原文件，后面要解压、也可能被用户同时删除）
+        Loaders.Add(New LoaderTask(Of Integer, Integer)("读取整合包文件",
             Sub(Task)
-                Task.Output = PrepareUpdate(Task, PackFile, ExtractFolder, StagingRoot, OverrideStage, GameVersion)
+                DirectoryUtils.Create(WorkFolder)
+                FileUtils.Copy(PackFile, LocalPack)
+            End Sub) With {.ProgressWeight = 0.5, .Block = True})
+        '2. 解压、准备模组清单与配置暂存区（此时不动游戏文件）
+        Loaders.Add(New LoaderTask(Of Integer, List(Of NetFile))("解析整合包",
+            Sub(Task)
+                Task.Output = PrepareUpdate(Task, LocalPack, ExtractFolder, StagingRoot, OverrideStage, GameVersion)
             End Sub) With {.ProgressWeight = 3, .Block = True})
-        '3. 下载新的模组到暂存区
+        '3. 加载器换成暂不支持的种类时，必须在动游戏文件之前就停下
+        '输入输出都用 List(Of NetFile)：LoaderCombo 只认 LoaderTask 的 Output 作为下一个加载器的 Input，
+        '写成 Integer 会把它截断，导致后面的「下载新的模组」拿到 Nothing、一个文件都不下。
+        Loaders.Add(New LoaderTask(Of List(Of NetFile), List(Of NetFile))("检查模组加载器",
+            Sub(Task)
+                CheckLoaderSwitch(Instance, ExtractFolder)
+                Task.Output = Task.Input '原样透传给下游的下载加载器
+            End Sub) With {.ProgressWeight = 0.1, .Show = False})
+        '4. 下载模组到暂存区
         Loaders.Add(New LoaderDownload("下载新的模组", New List(Of NetFile)) With {.ProgressWeight = 6, .Block = True})
-        '4. 全部下载成功后，才替换模组与配置
-        Loaders.Add(New LoaderTask(Of Integer, Integer)("覆盖模组与配置",
+        '5. 全部就绪后才提交
+        Loaders.Add(New LoaderTask(Of Integer, Integer)("覆盖到当前版本",
             Sub(Task)
-                ApplyUpdate(Task, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder)
-            End Sub) With {.ProgressWeight = 3, .Block = True})
-        '5. 更新模组加载器（如果新版换了加载器版本）
-        Loaders.Add(New LoaderTask(Of Integer, Integer)("更新模组加载器",
-            Sub(Task)
-                UpdateModLoader(Instance, ExtractFolder, GameVersion, Task)
+                '清单里带了工程信息才记录来源：这样更新完就能认回自己是从哪下的
+                NewSource = ReadSourceFromPack(ExtractFolder, GameVersion)
+                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods", OverrideStage, ExtractFolder,
+                             GameVersion, NewSource, OldSource)
             End Sub) With {.ProgressWeight = 8, .Block = True})
-        '6. 收尾：写入新来源、清缓存
+        '6. 收尾：清理临时目录
         Loaders.Add(New LoaderTask(Of Integer, Integer)("整理整合包更新",
             Sub(Task)
-                Dim NewSource As New ModpackSource With {
-                    .Platform = Source.Platform,
-                    .ProjectId = Source.ProjectId,
-                    .ProjectName = Source.ProjectName,
-                    .VersionId = Latest.Id,
-                    .VersionName = VersionText(Latest),
-                    .GameVersion = GameVersion,
-                    .VersionDate = Latest.ReleaseDate,
-                    .Url = Source.Url}
-                WriteSource(VersionFolder, NewSource)
-                SetResult(VersionFolder, PackUpdateStates.Latest)
-                '来源变了，实例里缓存的旧值必须作废
-                Instance.InvalidateModpackSource()
                 Try
                     DirectoryUtils.Delete(WorkFolder)
                 Catch ex As Exception
@@ -382,14 +421,11 @@ Public Module ModModpackUpdate
         Dim LoaderName As String = $"整合包更新：{Instance.Name} "
         If LoaderTaskbar.Any(Function(L) L.Name = LoaderName) Then
             Hint("该整合包正在更新中！", HintType.Red)
-            Return
+            Return False
         End If
 
-        '不能用 McInstallState：它在失败时会删掉 Loader.Input，而这里 Input 就是版本文件夹本身，
-        '一旦下载失败就会连存档一起清掉。更新只允许清理自己的临时目录。
         Dim Combo As New LoaderCombo(Of String)(LoaderName, Loaders) With
             {.OnStateChanged = Sub(L) UpdateState(L, WorkFolder)}
-        '和「修改版本」一样先占住版本锁，避免更新过程中被别处并发改写
         Dim Worker As New RedoableWorker(Sub() Combo.WaitForExit(VersionFolder))
         If Not McInstanceLock.TryAcquire(Worker, VersionFolder) Then
             Hint("该版本正在被修改，请稍后再更新！", HintType.Red)
@@ -397,14 +433,189 @@ Public Module ModModpackUpdate
                 DirectoryUtils.Delete(WorkFolder)
             Catch
             End Try
-            Return
+            Return False
         End If
-        AddHandler Worker.Stopped, Sub() RunInUi(Sub() LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\"))
+        AddHandler Worker.Stopped,
+            Sub()
+                RunInUi(
+                Sub()
+                    LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions")
+                    If OnDone IsNot Nothing Then OnDone()
+                End Sub)
+            End Sub
         Worker.Start()
         LoaderTaskbarAdd(Combo)
         FrmMain.BtnExtraDownload.ShowRefresh()
         FrmMain.PageChange(FormMain.PageType.TaskManager)
-    End Sub
+        Return True
+    End Function
+
+    ''' <summary>
+    ''' 从用户提供的整合包里读出工程信息。读不到就返回 Nothing——
+    ''' 宁可让这个版本继续「未识别」，也不要把一个错误的工程 ID 记进去。
+    ''' </summary>
+    Private Function ReadSourceFromPack(ExtractFolder As String, GameVersion As String) As ModpackSource
+        Try
+            Dim Manifest As JObject = ReadPackManifest(FindPackRoot(ExtractFolder), ExtractFolder)
+            If Manifest Is Nothing Then Return Nothing
+            '只有 CurseForge 清单会在根上写 projectID / fileID
+            Dim ProjectId As String = If(Manifest("projectID"), "").ToString.Trim()
+            Dim FileId As String = If(Manifest("fileID"), "").ToString.Trim()
+            If ProjectId = "" Then Return Nothing
+            Dim Name As String = If(Manifest("name"), "").ToString.Trim()
+            If Name = "" Then Name = "整合包 " & ProjectId
+            Logger.Info($"整合包更新：从清单读到工程 {Name}（{ProjectId}），记录为 CurseForge 来源")
+            Return New ModpackSource With {
+                .Platform = ResourcePlatforms.CurseForge.ToString,
+                .ProjectId = ProjectId,
+                .ProjectName = Name,
+                .VersionId = If(FileId = "", "", FileId),
+                .VersionName = If(FileId = "", "手动更新", "file " & FileId),
+                .GameVersion = GameVersion,
+                .VersionDate = Date.Now,
+                .Url = $"https://www.curseforge.com/minecraft/modpacks/{ProjectId}"}
+        Catch ex As Exception
+            Logger.Warn(ex, "从整合包清单读取工程信息失败")
+            Return Nothing
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 把整合包切换到指定版本。会先确认，再建立任务。
+    ''' <para>
+    ''' 下载、解压、下载新模组全部在临时目录完成，在此之前不碰任何游戏文件；
+    ''' 真正提交时才替换 mods 并换加载器，任何一步失败都会回滚到切换前。
+    ''' 存档与个人文件全程不参与，也不会被备份。
+    ''' </para>
+    ''' </summary>
+    Public Function StartSwitch(Instance As McInstance, Target As ResourceVersion, Optional OnDone As Action = Nothing) As Boolean
+        If Instance Is Nothing Then Return False
+        Dim Source As ModpackSource = Instance.ModpackSource
+        If Source Is Nothing Then Return False
+        If Target Is Nothing Then
+            Hint("没有可切换的整合包版本", HintType.Red)
+            Return False
+        End If
+        If McInstanceLock.IsLocked(Instance) Then
+            Hint("该版本正在被修改，请稍后再切换！", HintType.Red)
+            Return False
+        End If
+        Dim FromText As String = If(String.IsNullOrWhiteSpace(Source.VersionName), "未知版本", Source.VersionName)
+        Dim ToText As String = VersionText(Target)
+        If SameFile(Target.Id, Source.VersionId) Then
+            Hint($"当前已经是 {ToText} 了", HintType.Blue)
+            Return False
+        End If
+        Dim ConfirmText As String =
+            $"是否把「{Instance.Name}」切换到整合包版本 {ToText}？" & vbCrLf &
+            $"当前版本：{FromText}" & vbCrLf & vbCrLf &
+            "存档不受影响。但整合包自带的模组与配置会被新版本整体替换，你自己添加的模组也不会保留（不会为它们做备份）。" & vbCrLf &
+            "切换中途出错会自动回滚到当前版本。"
+        If MyMsgBox(ConfirmText, "切换整合包版本", "切换", "取消", IsWarn:=True) <> 1 Then Return False
+
+        Dim VersionFolder As String = Instance.PathVersion
+        Dim GameVersion As String = Source.GameVersion
+        If String.IsNullOrWhiteSpace(GameVersion) Then GameVersion = Instance.Version.VanillaName
+
+        '安装包、解压目录、模组暂存区、配置暂存区全在任务临时目录，流程结束时清掉
+        Dim WorkFolder As String = RequestTaskTempFolder()
+        Dim PackFile As String = WorkFolder & "switch." & If(Source.Platform = "CurseForge", "zip", "mrpack")
+        Dim ExtractFolder As String = WorkFolder & "extract\"
+        Dim StagingRoot As String = WorkFolder & "staging\"
+        Dim OverrideStage As String = WorkFolder & "overrides\"
+
+        Dim NewSource As New ModpackSource With {
+            .Platform = Source.Platform,
+            .ProjectId = Source.ProjectId,
+            .ProjectName = Source.ProjectName,
+            .VersionId = Target.Id,
+            .VersionName = ToText,
+            .GameVersion = GameVersion,
+            .VersionDate = Target.ReleaseDate,
+            .Url = Source.Url}
+
+        Dim Loaders As New List(Of LoaderBase)
+        '1. 下载目标版本的安装包
+        Loaders.Add(New LoaderDownload("下载整合包 " & ToText,
+            {Target.ToNetFile(PackFile, ResourceVersion.DownloadReason.Update, GameVersion, Target.ModLoaders)}) With
+            {.ProgressWeight = Math.Max(3, Target.Size / 1024 / 1024 / 6), .Block = True})
+        '2. 解压安装包，准备模组清单与配置暂存区（此时不动游戏文件）
+        Loaders.Add(New LoaderTask(Of Integer, List(Of NetFile))("解析新的安装包",
+            Sub(Task)
+                Task.Output = PrepareUpdate(Task, PackFile, ExtractFolder, StagingRoot, OverrideStage, GameVersion)
+            End Sub) With {.ProgressWeight = 3, .Block = True})
+        '3. 加载器换成暂不支持的种类时，必须在动游戏文件之前就停下
+        '输入输出都用 List(Of NetFile)：LoaderCombo 只认 LoaderTask 的 Output 作为下一个加载器的 Input，
+        '写成 Integer 会把它截断，导致后面的「下载新的模组」拿到 Nothing、一个文件都不下。
+        Loaders.Add(New LoaderTask(Of List(Of NetFile), List(Of NetFile))("检查模组加载器",
+            Sub(Task)
+                CheckLoaderSwitch(Instance, ExtractFolder)
+                Task.Output = Task.Input '原样透传给下游的下载加载器
+            End Sub) With {.ProgressWeight = 0.1, .Show = False})
+        '4. 下载新的模组到暂存区
+        Loaders.Add(New LoaderDownload("下载新的模组", New List(Of NetFile)) With {.ProgressWeight = 6, .Block = True})
+        '5. 全部就绪后才提交：换模组、覆盖配置、换加载器、写来源
+        Loaders.Add(New LoaderTask(Of Integer, Integer)("切换到新版本",
+            Sub(Task)
+                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder, GameVersion, NewSource, Source)
+            End Sub) With {.ProgressWeight = 8, .Block = True})
+        '6. 收尾：清理临时目录
+        Loaders.Add(New LoaderTask(Of Integer, Integer)("整理整合包切换",
+            Sub(Task)
+                Try
+                    DirectoryUtils.Delete(WorkFolder)
+                Catch ex As Exception
+                    Logger.Warn(ex, "清理整合包切换临时文件失败")
+                End Try
+            End Sub) With {.ProgressWeight = 0.1, .Show = False})
+
+        Dim LoaderName As String = $"整合包切换：{Instance.Name} "
+        If LoaderTaskbar.Any(Function(L) L.Name = LoaderName) Then
+            Hint("该整合包正在切换中！", HintType.Red)
+            Return False
+        End If
+
+        '不能用 McInstallState：它在失败时会删掉 Loader.Input，而这里 Input 就是版本文件夹本身，
+        '一旦失败就会连存档一起清掉。这里只允许清理自己的临时目录。
+        Dim Combo As New LoaderCombo(Of String)(LoaderName, Loaders) With
+            {.OnStateChanged = Sub(L) UpdateState(L, WorkFolder)}
+        Dim Worker As New RedoableWorker(Sub() Combo.WaitForExit(VersionFolder))
+        If Not McInstanceLock.TryAcquire(Worker, VersionFolder) Then
+            Hint("该版本正在被修改，请稍后再切换！", HintType.Red)
+            Try
+                DirectoryUtils.Delete(WorkFolder)
+            Catch
+            End Try
+            Return False
+        End If
+        AddHandler Worker.Stopped,
+            Sub()
+                RunInUi(
+                Sub()
+                    '来源刚被改写，但内存里有两层旧值必须一起作废：
+                    '1) Provider 自己缓存的 config.json（跨实例共享同一个 Provider，只在构造时读过一次文件）
+                    '2) McInstance 里缓存的 ModpackSource
+                    '只换实例不清 Provider 的话，新实例读出来仍然是旧来源，
+                    '界面就会一直把「当前」标在切换前的那一行，必须重启才正常。
+                    Try
+                        GetProvider(VersionFolder).DiscardCache()
+                    Catch ex As Exception
+                        Logger.Warn(ex, "丢弃整合包来源缓存失败")
+                    End Try
+                    If PageInstanceLeft.Instance IsNot Nothing AndAlso
+                       PathUtils.IsSame(PageInstanceLeft.Instance.PathVersion, VersionFolder) Then
+                        PageInstanceLeft.Instance = New McInstance(VersionFolder).Load()
+                    End If
+                    LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\")
+                    If OnDone IsNot Nothing Then OnDone()
+                End Sub)
+            End Sub
+        Worker.Start()
+        LoaderTaskbarAdd(Combo)
+        FrmMain.BtnExtraDownload.ShowRefresh()
+        FrmMain.PageChange(FormMain.PageType.TaskManager)
+        Return True
+    End Function
 
     ''' <summary>
     ''' 更新任务的状态回调。
@@ -491,8 +702,8 @@ Public Module ModModpackUpdate
         '按新清单生成模组下载信息，目标全在暂存区
         Dim Files As New List(Of NetFile)
         Dim Manifest As JObject = ReadPackManifest(BaseFolder, ExtractFolder)
-        If Manifest Is Nothing Then Return Files
-        If Manifest("files") Is Nothing Then Return Files
+        If Manifest Is Nothing Then Throw New Exception("解压后的整合包里找不到 manifest.json 或 modrinth.index.json，无法确定模组清单")
+        If Manifest("files") Is Nothing Then Throw New Exception("整合包清单里没有 files 项，无法确定要下载哪些模组")
         Dim TargetVersion As New McVersion(GameVersion)
         For Each Loader In InstanceModLoaders(Manifest)
             If Loader.Key = ModLoaders.None Then Continue For
@@ -533,65 +744,267 @@ Public Module ModModpackUpdate
                 End Try
             Next
         End If
-        Logger.Info($"整合包更新：新清单共 {Files.Count} 个模组待下载")
+        '清单声明了多少个模组，就必须生成多少条下载项。
+        '少了说明查询/解析环节出了问题，此时继续下去会把整包换成残缺版本，
+        '所以在这里直接失败，让整个更新流程停在中途、不碰游戏目录。
+        Dim IsCurseForgePack As Boolean = MeaningItIsCurseForge(Manifest)
+        Dim DeclaredMods As Integer = 0
+        For Each Entry In Manifest("files")
+            If Entry("required") IsNot Nothing AndAlso Not Entry("required").ToObject(Of Boolean) Then Continue For
+            If IsCurseForgePack Then
+                If If(Entry("fileID"), "").ToString <> "" Then DeclaredMods += 1
+            Else
+                Dim Rel As String = If(Entry("path"), "").ToString.Replace("\", "/")
+                If Rel.StartsWithF("mods/", True) Then DeclaredMods += 1
+            End If
+        Next
+        Logger.Info($"整合包更新：清单声明 {DeclaredMods} 个模组，生成 {Files.Count} 条下载项，暂存 {StagedFiles} 个配置")
+        If DeclaredMods > 0 AndAlso Files.Count < DeclaredMods Then
+            Throw New Exception($"整合包清单有 {DeclaredMods} 个模组，但只解析出 {Files.Count} 条下载信息。" &
+                                "继续更新会把当前版本换成残缺的整合包，已中止。请检查日志后重试。")
+        End If
         Return Files
     End Function
 
     ''' <summary>
-    ''' 全部下载完成后才动游戏目录：替换 mods、覆盖配置、重建版本隔离设置。
+    ''' 提交一次整合包版本切换。全部危险操作都在这里，失败时整体回滚。
+    ''' <para>
+    ''' 顺序是「先换加载器，再用改名换掉 mods，最后覆盖配置与来源」。
+    ''' 回滚所需的材料只有三样，而且都不落盘：版本 JSON 的原文、安装清单对象，
+    ''' 以及还没被删掉的 mods.old。mods 是改名而不是复制，所以不需要为它准备备份。
+    ''' 存档目录（saves）与个人文件全程不参与，也不做任何备份。
+    ''' </para>
     ''' </summary>
-    Private Sub ApplyUpdate(Task As LoaderTask(Of Integer, Integer), VersionFolder As String,
-                            StagingMods As String, OverrideStage As String, ExtractFolder As String)
+    Private Sub CommitSwitch(Task As LoaderTask(Of Integer, Integer), Instance As McInstance, VersionFolder As String,
+                             StagingMods As String, OverrideStage As String, ExtractFolder As String,
+                             GameVersion As String, NewSource As ModpackSource, OldSource As ModpackSource)
         VersionFolder = PathUtils.AddSlashSuffix(VersionFolder)
         Dim C As CancellationToken = Task.CreateCancellationToken()
-        '1. 换掉模组：把新的整个搬过去，旧的整体删掉
         Dim ModsFolder As String = VersionFolder & "mods\"
         Dim NewMods As String = VersionFolder & "mods.new\"
         Dim OldMods As String = VersionFolder & "mods.old\"
-        DirectoryUtils.Delete(NewMods)
-        DirectoryUtils.Delete(OldMods)
-        If DirectoryUtils.Exists(StagingMods) Then DirectoryUtils.Copy(StagingMods, NewMods)
-        C.ThrowIfCancellationRequested()
-        Task.Progress = 0.3
-        '先改名腾位，再删除旧的：中途失败也不会出现「mods 已清空但新模组还没到位」
-        If DirectoryUtils.Exists(ModsFolder) Then DirectoryUtils.Move(ModsFolder, OldMods)
-        If DirectoryUtils.Exists(NewMods) Then DirectoryUtils.Move(NewMods, ModsFolder)
-        C.ThrowIfCancellationRequested()
-        Task.Progress = 0.6
-        '2. 覆盖配置
-        Dim Applied As Integer = 0
-        If DirectoryUtils.Exists(OverrideStage) Then
-            For Each SourceFile In DirectoryUtils.EnumerateFiles(OverrideStage, includeSubDirectories:=True).ToList()
-                Dim Relative As String = SourceFile.Substring(OverrideStage.Length)
-                If IsProtectedPath(Relative) Then Continue For
-                Dim TargetFile As String = VersionFolder & Relative
-                If Not PathUtils.IsParentOf(VersionFolder, TargetFile) Then Continue For
+        '游戏正在跑的时候换 mods，轻则文件占用失败，重则把正在读的 jar 抽走导致崩溃
+        For Each File In DirectoryUtils.EnumerateFiles(GetNativesFolder(Instance), includeSubDirectories:=True, searchPattern:="*.dll")
+            If Not FileUtils.IsAvailable(File) Then Throw New Exception($"Natives 文件正在被占用，请关闭游戏后再次尝试：{File}")
+        Next
+
+        '回滚用的两个内存快照：版本 JSON 原文与安装清单对象。
+        '它们只活在这一次切换里，不落盘、不占空间，也就谈不上「备份整合包」。
+        Dim MainJsonPath As String = Instance.GetJsonPath()
+        Dim OldJsonText As String = Nothing
+        Try
+            If FileUtils.Exists(MainJsonPath) Then OldJsonText = FileUtils.ReadAsString(MainJsonPath)
+        Catch ex As Exception
+            Logger.Warn(ex, "暂存版本 JSON 失败，本次切换将无法回滚加载器")
+        End Try
+        Dim OldManifest As McInstallManifest = Nothing
+        Try
+            OldManifest = Configs.McInstallManifest.Get(Instance.Config)
+        Catch ex As Exception
+            Logger.Warn(ex, "暂存安装清单失败")
+        End Try
+
+        Dim ModsSwapped As Boolean = False
+        Dim SourceWritten As Boolean = False
+        Try
+            '1. 换加载器（新版整合包可能换了 Fabric 版本）
+            UpdateModLoader(Instance, ExtractFolder, GameVersion, Task, ThrowOnUnsupported:=True)
+            C.ThrowIfCancellationRequested()
+            Task.Progress = 0.4
+
+            '2. 换掉模组前先对账：暂存区里的模组数必须和清单声明的对得上。
+            '下载阶段任何一环少给文件，到这一步都是「用残缺的 mods 换掉完整的 mods」，
+            '宁可在这里失败回滚，也不能让用户得到一个开不起来的整合包。
+            Dim StagedCount As Integer = 0
+            If DirectoryUtils.Exists(StagingMods) Then
+                StagedCount = DirectoryUtils.EnumerateFiles(StagingMods, includeSubDirectories:=True).Count
+            End If
+            If StagedCount = 0 Then
+                Throw New Exception("没有下载到任何模组文件，已中止更新以避免清空当前的 mods")
+            End If
+            Logger.Info($"整合包切换：暂存区实有 {StagedCount} 个模组文件")
+
+            '全程只有改名，任何一步失败都能把 mods.old 改回来
+            DirectoryUtils.Delete(NewMods)
+            DirectoryUtils.Delete(OldMods)
+            If DirectoryUtils.Exists(StagingMods) Then DirectoryUtils.Copy(StagingMods, NewMods)
+            C.ThrowIfCancellationRequested()
+            Task.Progress = 0.55
+            If DirectoryUtils.Exists(ModsFolder) Then DirectoryUtils.Move(ModsFolder, OldMods)
+            If DirectoryUtils.Exists(NewMods) Then DirectoryUtils.Move(NewMods, ModsFolder)
+            ModsSwapped = True
+            C.ThrowIfCancellationRequested()
+            Task.Progress = 0.7
+
+            '3. 覆盖配置。单个文件失败不算切换失败：新包里可能有只读或被占用的文件，
+            '为它整包回滚反而更糟，这里只记日志
+            Dim Applied As Integer = 0
+            If DirectoryUtils.Exists(OverrideStage) Then
+                For Each SourceFile In DirectoryUtils.EnumerateFiles(OverrideStage, includeSubDirectories:=True).ToList()
+                    Dim Relative As String = SourceFile.Substring(OverrideStage.Length)
+                    If IsProtectedPath(Relative) Then Continue For
+                    Dim TargetFile As String = VersionFolder & Relative
+                    If Not PathUtils.IsParentOf(VersionFolder, TargetFile) Then Continue For
+                    Try
+                        DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
+                        FileUtils.Copy(SourceFile, TargetFile)
+                        Applied += 1
+                    Catch ex As Exception
+                        Logger.Warn(ex, $"覆盖配置失败：{TargetFile}")
+                    End Try
+                Next
+            End If
+            '4. 恢复版本隔离，避免整合包自带的 Setup.ini 把它关掉导致存档跑到公共目录
+            Dim VersionIni As String = VersionFolder & "PCL\Setup.ini"
+            Try
+                WriteIni(VersionIni, "VersionArgumentIndie", 1)
+                WriteIni(VersionIni, "VersionArgumentIndieV2", True)
+                IniClearCache(VersionIni)
+            Catch ex As Exception
+                Logger.Warn(ex, "恢复版本隔离设置失败")
+            End Try
+            Task.Progress = 0.85
+
+            '5. 写入新来源。到这一步才算切完了，之后不再有可失败的动作。
+            '手动更新包可能根本没有工程信息，那时保持「未识别」原样，不写空来源
+            If NewSource IsNot Nothing Then
+                WriteSource(VersionFolder, NewSource)
+                SourceWritten = True
+                'Provider 里缓存的仍是切换前的 config.json：不清掉的话，
+                '后续任何新建的 McInstance 读到的都还是旧来源
                 Try
-                    DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
-                    FileUtils.Copy(SourceFile, TargetFile)
-                    Applied += 1
+                    GetProvider(VersionFolder).DiscardCache()
                 Catch ex As Exception
-                    Logger.Warn(ex, $"覆盖配置失败：{TargetFile}")
+                    Logger.Warn(ex, "丢弃整合包来源缓存失败")
                 End Try
-            Next
+                Instance.InvalidateModpackSource()
+                SetResult(VersionFolder, PackUpdateStates.Unknown)
+            End If
+            Task.Progress = 0.95
+
+            '6. 旧模组彻底清掉（不回收到回收站：它就是被替换下来的那一份，没有保留价值）
+            Try
+                If DirectoryUtils.Exists(OldMods) Then DirectoryUtils.Delete(OldMods)
+            Catch ex As Exception
+                Logger.Warn(ex, $"清理旧模组失败，请手动删除：{OldMods}")
+            End Try
+            Logger.Info($"整合包切换：已覆盖 {Applied} 个配置文件，模组已替换为 {If(NewSource?.VersionName, "手动更新包")}")
+        Catch ex As Exception
+            Logger.Warn(ex, $"整合包切换失败，开始回滚（{Instance.Name}）")
+            RollbackSwitch(Instance, VersionFolder, ModsFolder, OldMods, ModsSwapped, MainJsonPath, OldJsonText,
+                           OldManifest, OldSource, SourceWritten, ex)
+        Finally
+            Try
+                DirectoryUtils.Delete(NewMods)
+            Catch ex As Exception
+                Logger.Warn(ex, "清理切换临时文件失败")
+            End Try
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 把切换失败时已改动的部分退回切换前的状态，异常继续向上抛。
+    ''' <para>
+    ''' 模组靠改名退回（旧目录还留着），加载器与安装清单靠内存快照退回。
+    ''' 全程不碰存档，也不需要事先为任何文件做备份。
+    ''' </para>
+    ''' </summary>
+    Private Sub RollbackSwitch(Instance As McInstance, VersionFolder As String, ModsFolder As String, OldMods As String,
+                               ModsSwapped As Boolean, MainJsonPath As String, OldJsonText As String,
+                               OldManifest As McInstallManifest, OldSource As ModpackSource,
+                               SourceWritten As Boolean, Original As Exception)
+        Dim Failures As New List(Of String)
+        '1. 模组退回：删掉已经落位的新模组，把 mods.old 改回 mods
+        If ModsSwapped Then
+            Try
+                If DirectoryUtils.Exists(ModsFolder) Then DirectoryUtils.Delete(ModsFolder)
+                If DirectoryUtils.Exists(OldMods) Then DirectoryUtils.Move(OldMods, ModsFolder)
+            Catch ex As Exception
+                Logger.Warn(ex, $"回滚模组失败（{VersionFolder}）")
+                Failures.Add("模组")
+            End Try
         End If
-        '3. 恢复版本隔离，避免整合包自带的 Setup.ini 把它关掉导致存档跑到公共目录
-        Dim VersionIni As String = VersionFolder & "PCL\Setup.ini"
+        '2. 加载器退回：版本 JSON 写回切换前的原文
+        If OldJsonText IsNot Nothing Then
+            Try
+                FileUtils.WriteAtomic(MainJsonPath, OldJsonText)
+            Catch ex As Exception
+                Logger.Warn(ex, $"回滚版本 JSON 失败（{MainJsonPath}）")
+                Failures.Add("加载器")
+            End Try
+        End If
+        '3. 安装清单退回：只回 JSON 不回清单的话，下次「修改」页会把加载器认成新的
+        If OldManifest IsNot Nothing Then
+            Try
+                Configs.McInstallManifest.Set(OldManifest, Instance.Config)
+                Instance.Config.Save()
+            Catch ex As Exception
+                Logger.Warn(ex, "回滚安装清单失败")
+                Failures.Add("安装清单")
+            End Try
+        End If
+        '4. 来源退回：不写回的话下次打开会以为已经是新版本
+        If SourceWritten Then
+            Try
+                WriteSource(VersionFolder, OldSource)
+                GetProvider(VersionFolder).DiscardCache()
+            Catch ex As Exception
+                Logger.Warn(ex, "回滚整合包来源失败")
+                Failures.Add("来源记录")
+            End Try
+        End If
         Try
-            WriteIni(VersionIni, "VersionArgumentIndie", 1)
-            WriteIni(VersionIni, "VersionArgumentIndieV2", True)
-            IniClearCache(VersionIni)
+            Instance.ResetSettingsCache()
         Catch ex As Exception
-            Logger.Warn(ex, "恢复版本隔离设置失败")
+            Logger.Warn(ex, "回滚后清理实例缓存失败")
         End Try
-        Task.Progress = 0.9
-        '4. 旧模组放到回收站，出问题还能捞回来
+        If Failures.Any() Then
+            Throw New Exception($"切换到新版本失败，且{Failures.Join("、")}回滚失败，请到版本设置里检查。原始错误：{Original.Message}", Original)
+        End If
+        Throw New Exception($"切换到新版本失败，已回滚到原来的版本。原始错误：{Original.Message}", Original)
+    End Sub
+
+    ''' <summary>
+    ''' 找出目标整合包与当前版本相比需要变更的模组加载器。读不到清单时返回空字典。
+    ''' </summary>
+    Private Function DiffLoaders(Instance As McInstance, TargetLoaders As Dictionary(Of ModLoaders, String),
+                                 ByRef Current As McComponents) As Dictionary(Of ModLoaders, String)
+        Dim Changed As New Dictionary(Of ModLoaders, String)
+        If Not TargetLoaders.Any() Then Return Changed
         Try
-            If DirectoryUtils.Exists(OldMods) Then DirectoryUtils.Delete(OldMods, toRecycleBin:=True)
+            Current = Configs.McInstallManifest.Get(Instance.Config)?.Components
         Catch ex As Exception
-            Logger.Warn(ex, "清理旧模组失败")
+            Logger.Warn(ex, "读取当前版本的组件信息失败")
         End Try
-        Logger.Info($"整合包更新：已覆盖 {Applied} 个配置文件，模组已替换")
+        If Current Is Nothing Then
+            Logger.Info("版本没有组件清单，跳过加载器切换")
+            Return Changed
+        End If
+        For Each Loader In TargetLoaders
+            Dim Old As String = Nothing
+            If Not Current.ModLoaderVersions.TryGetValue(Loader.Key, Old) Then Old = ""
+            If Not String.Equals(Old, Loader.Value, StringComparison.OrdinalIgnoreCase) Then Changed(Loader.Key) = Loader.Value
+        Next
+        Return Changed
+    End Function
+
+    ''' <summary>
+    ''' 提交之前先确认加载器能自动切过去。
+    ''' <para>
+    ''' Forge / NeoForge 的 profile 要靠各自的安装器生成，合并规则和 Fabric 不同，
+    ''' 目前只支持 Fabric。这种包必须在动游戏文件之前就拒绝，否则模组换完才发现加载器没换，
+    ''' 版本就变成了一个「新模组配旧加载器」的坏档。
+    ''' </para>
+    ''' </summary>
+    Private Sub CheckLoaderSwitch(Instance As McInstance, ExtractFolder As String)
+        Dim Manifest As JObject = ReadPackManifest(FindPackRoot(ExtractFolder), ExtractFolder)
+        If Manifest Is Nothing Then Return
+        Dim Current As McComponents = Nothing
+        Dim Changed As Dictionary(Of ModLoaders, String) = DiffLoaders(Instance, InstanceModLoaders(Manifest), Current)
+        If Not Changed.Any() Then Return
+        If Changed.Count = 1 AndAlso Changed.ContainsKey(ModLoaders.Fabric) Then Return
+        Throw New Exception("这个整合包版本更换了 " & Changed.Keys.Join("、") & " 加载器，目前只能自动切换 Fabric 加载器。" &
+                            "请先用「修改」页面手动改成对应的加载器，再切换整合包版本。")
     End Sub
 
     ''' <summary>
@@ -600,43 +1013,29 @@ Public Module ModModpackUpdate
     ''' 不复用「修改版本」的整套安装流程：那要先重新下载原版 JSON 与资源，
     ''' 只是换个加载器版本却要依赖 Mojang 元数据可达，代价和风险都不成比例。
     ''' 这里只取新加载器的 profile JSON，合并进现有版本 JSON，再补下新增的库文件。
+    ''' 目前只支持 Fabric；<paramref name="ThrowOnUnsupported"/> 为 True 时遇到其它加载器直接抛异常。
     ''' </para>
     ''' </summary>
     Private Sub UpdateModLoader(Instance As McInstance, ExtractFolder As String, GameVersion As String,
-                                Task As LoaderTask(Of Integer, Integer))
+                                Task As LoaderTask(Of Integer, Integer), Optional ThrowOnUnsupported As Boolean = False)
         Dim Manifest As JObject = ReadPackManifest(FindPackRoot(ExtractFolder), ExtractFolder)
         If Manifest Is Nothing Then Return
         Dim TargetLoaders As Dictionary(Of ModLoaders, String) = InstanceModLoaders(Manifest)
         If Not TargetLoaders.Any() Then Return
         Dim Current As McComponents = Nothing
-        Try
-            Current = Configs.McInstallManifest.Get(Instance.Config)?.Components
-        Catch ex As Exception
-            Logger.Warn(ex, "读取当前版本的组件信息失败")
-        End Try
-        If Current Is Nothing Then
-            Logger.Info("版本没有组件清单，跳过加载器更新")
-            Return
-        End If
-        '逐个比较，找出版本号不同的加载器
-        Dim Changed As New Dictionary(Of ModLoaders, String)
-        For Each Loader In TargetLoaders
-            Dim Old As String = Nothing
-            If Not Current.ModLoaderVersions.TryGetValue(Loader.Key, Old) Then Old = ""
-            If Not String.Equals(Old, Loader.Value, StringComparison.OrdinalIgnoreCase) Then Changed(Loader.Key) = Loader.Value
-        Next
+        Dim Changed As Dictionary(Of ModLoaders, String) = DiffLoaders(Instance, TargetLoaders, Current)
         If Not Changed.Any() Then
-            Logger.Info("整合包更新：模组加载器版本没有变化")
+            Logger.Info("整合包切换：模组加载器版本没有变化")
             Return
         End If
         For Each Loader In Changed
             Dim Old As String = Nothing
             If Not Current.ModLoaderVersions.TryGetValue(Loader.Key, Old) Then Old = "无"
-            Logger.Info($"整合包更新：模组加载器 {Loader.Key} 将由 {Old} 更新至 {Loader.Value}")
+            Logger.Info($"整合包切换：模组加载器 {Loader.Key} 将由 {Old} 更新至 {Loader.Value}")
         Next
         If Changed.Count <> 1 OrElse Not Changed.ContainsKey(ModLoaders.Fabric) Then
-            'Forge / NeoForge 的 profile 来自各自的安装器，合并规则也更复杂，暂时只记录不处理
-            Logger.Warn($"整合包更新：暂不支持自动切换加载器 {Changed.Keys.Join("、")}，请手动在版本设置中修改")
+            Logger.Warn($"整合包切换：暂不支持自动切换加载器 {Changed.Keys.Join("、")}")
+            If ThrowOnUnsupported Then Throw New Exception("暂不支持自动切换 " & Changed.Keys.Join("、") & " 加载器")
             Hint("整合包换了 " & Changed.Keys.Join("、") & " 加载器版本，已跳过自动切换，请到版本设置里手动修改", HintType.Red)
             Return
         End If
@@ -854,21 +1253,42 @@ Public Module ModModpackUpdate
                 Response = DlModRequest("https://api.curseforge.com/v1/mods/files", HttpMethod.Post,
                                         "{""fileIds"": [" & Batch.Join(",") & "]}", "application/json")
             Catch ex As Exception
-                Logger.Warn(ex, $"批量获取 CurseForge 文件信息失败（{Batch.Count} 项）")
-                Continue For
+                '这里绝不能继续：跳过这一批意味着后面会把「查不到的文件」当成「已删除」，
+                '最终 mods 目录只落下一小部分文件，把好好的整合包换成残缺的坏档。
+                '宁可整次更新失败并回滚，也不要静默地丢掉几百个模组。
+                Throw New Exception($"批量获取 CurseForge 文件信息失败（{Batch.Count} 项）", ex)
             End Try
-            If Response("data") Is Nothing Then Continue For
+            If Response("data") Is Nothing Then
+                Throw New Exception($"CurseForge 对 {Batch.Count} 个文件的查询没有返回任何数据")
+            End If
+            Dim ParsedIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             For Each ModJson As JObject In Response("data")
                 Try
                     Dim NetFileItem As NetFile = CurseForgeJsonToNetFile(ModJson, VersionFolder, GameVersion, TargetVersion)
-                    If NetFileItem IsNot Nothing Then Result.Add(NetFileItem)
+                    If NetFileItem Is Nothing Then
+                        '拿到元数据但没有下载地址（作者关闭了第三方下载）——这个确实装不了，记下来即可
+                        Logger.Warn($"整合包更新：文件 {If(ModJson("id"), "?")} 没有可用的下载地址，已跳过")
+                        Continue For
+                    End If
+                    Result.Add(NetFileItem)
+                    ParsedIds.Add(If(ModJson("id"), "").ToString)
                 Catch ex As Exception
-                    Logger.Warn(ex, "解析 CurseForge 模组信息失败")
+                    '解析失败同样意味着这个模组装不上，不能当作"没问题"混过去
+                    Logger.Warn(ex, $"解析 CurseForge 模组信息失败（{If(ModJson("id"), "?")}）")
                 End Try
             Next
         Next
+        '数量校验：允许少量文件真的被作者删了（CurseForge 会跳过这些 ID），
+        '但绝不能容忍大面积缺失——那说明是接口/鉴权出了问题，不是文件下架。
+        '之前这里只打一条日志就放行，结果是把 333 个模组的包换成了只剩二十几个的残包。
         Dim Missing As Integer = Distinct.Count - Result.Count
-        If Missing > 0 Then Logger.Warn($"整合包更新：有 {Missing} 个模组在 CurseForge 上已不可用，已跳过")
+        If Missing > 0 Then
+            Logger.Warn($"整合包更新：{Missing} / {Distinct.Count} 个模组没有取到下载信息（CurseForge 已跳过这些 fileID）")
+            If Missing * 10 > Distinct.Count Then
+                Throw New Exception($"有 {Missing} / {Distinct.Count} 个模组取不到下载信息，比例过高，可能是 CurseForge 接口异常或配额用尽。" &
+                                    "为避免把整合包换成残缺版本，本次更新已中止。")
+            End If
+        End If
         Return Result
     End Function
 

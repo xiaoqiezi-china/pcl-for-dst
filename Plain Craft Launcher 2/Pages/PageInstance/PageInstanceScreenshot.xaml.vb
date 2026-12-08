@@ -210,7 +210,7 @@ Public Class PageInstanceScreenshot
         If SelectedPaths.Count = 0 Then Return
         If MyMsgBox($"确定要删除选中的 {SelectedPaths.Count} 张截图吗？" & vbCrLf &
                     "此操作不可撤销。", "删除截图", "删除", "取消", IsWarn:=True) <> 1 Then Return
-        DstDelete.DeleteBatchAsync(SelectedPaths.ToList(),
+        DstDelete.DeleteBatchAsync(SelectedPaths.ToList(), Caption:="截图",
             OnDone:=Sub(Done As Integer, Failed As List(Of String))
                         For Each Shot In Failed
                             Logger.Warn($"删除截图失败：{Shot}")
@@ -384,7 +384,7 @@ Public Class PageInstanceScreenshot
         Dim Name As String = PathUtils.GetLastPart(Shot)
         If MyMsgBox("确定要删除截图「" & Name & "」吗？" & vbCrLf &
                     "此操作不可撤销。", "删除截图", "删除", "取消", IsWarn:=True) <> 1 Then Return
-        DstDelete.DeleteAsync(Shot,
+        DstDelete.DeleteAsync(Shot, Caption:=Name,
             OnDone:=Sub(Ok As Boolean)
                         If Ok Then
                             Hint("截图已删除", HintType.Green, False)

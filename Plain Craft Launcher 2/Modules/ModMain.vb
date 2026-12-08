@@ -468,6 +468,7 @@ EndHint:
     '版本设置页面声明
     Public FrmInstanceLeft As PageInstanceLeft
     Public FrmInstanceOverall As PageInstanceOverall
+    Public FrmInstanceModpackVersion As PageInstanceModpackVersion
     Public FrmInstanceMod As PageInstanceMod
     Public FrmInstanceModDisabled As PageInstanceModDisabled
     Public FrmInstanceSetup As PageInstanceSetup

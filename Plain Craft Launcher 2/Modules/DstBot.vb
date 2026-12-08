@@ -578,7 +578,7 @@ Friend Module DstBot
 
     ''' <summary>清空头像缓存。走后台删除，缓存多了同步删会让界面卡一下。</summary>
     Public Sub ClearAvatarCache(Optional ShowHint As Boolean = True, Optional OnDone As Action = Nothing)
-        DstDelete.DeleteAsync(AvatarCacheFolder,
+        DstDelete.DeleteAsync(AvatarCacheFolder, Caption:="头像缓存",
             OnDone:=Sub(Ok As Boolean)
                         If ShowHint Then
                             Hint(If(Ok, "头像缓存已清空", "清空头像缓存失败，详情见日志"),
@@ -829,7 +829,7 @@ Friend Module DstBot
 
     ''' <summary>清空全部聊天记录缓存。走后台删除，记录多了同步删会让界面卡一下。</summary>
     Public Sub ClearChatCache(Optional ShowHint As Boolean = True, Optional OnDone As Action = Nothing)
-        DstDelete.DeleteAsync(ChatCacheFolder,
+        DstDelete.DeleteAsync(ChatCacheFolder, Caption:="聊天记录缓存",
             OnDone:=Sub(Ok As Boolean)
                         If ShowHint Then
                             Hint(If(Ok, "聊天记录缓存已清空", "清空聊天记录缓存失败，详情见日志"),

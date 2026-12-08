@@ -42,8 +42,6 @@
                                                  Text="资源包" x:Name="BtnFilterResourcePack" />
                             <local:MyRadioButton Tag="8" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0"
                                                  Text="光影包" x:Name="BtnFilterShader" />
-                            <local:MyRadioButton Tag="128" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0"
-                                                 Text="游戏截图" x:Name="BtnFilterScreenshot" />
                         </StackPanel>
                         <StackPanel Margin="20,48,18,22" Name="PanList" VerticalAlignment="Top" />
                     </local:MyCard>

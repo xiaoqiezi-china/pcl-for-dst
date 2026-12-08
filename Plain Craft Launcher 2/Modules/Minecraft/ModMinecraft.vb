@@ -825,10 +825,9 @@ ExitDataLoad:
                 Logger.Error(ex, "加载版本图标失败", LogBehavior.Toast)
                 NewItem.Logo = "pack://application:,,,/images/Blocks/RedstoneBlock.png"
             End Try
-            '整合包标识：固定显示「整合包」，只有检测到新版本才换成「可更新」
-            If ModpackSource IsNot Nothing Then
-                NewItem.Badge = If(ModModpackUpdate.HasUpdate(PathVersion), "可更新", "整合包")
-            End If
+            '整合包标识：固定显示「整合包」。更新入口移到版本设置的整合包版本页，
+            '这里不再随检查结果变成「可更新」——版本列表是选版本的地方，不该兼职做更新提示。
+            If ModpackSource IsNot Nothing Then NewItem.Badge = "整合包"
             Return NewItem
         End Function
         ''' <summary>

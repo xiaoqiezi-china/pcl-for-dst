@@ -11,29 +11,32 @@ Public Module ModInstallDialog
         Hint("正在分析版本与前置……", HintType.Blue, False)
         RunInThread(
         Sub()
+            Dim PlanToken As New Object
             Dim Plan As ModInstallPlanner.Plan
             Try
                 '分析分两段：先扫本地 jar 读 modid（最慢），再逐个联网查项目与版本列表
                 Dim Total As Integer = References.Count
                 Dim Done As Integer = 0
-                ModProgressHint.Show("正在读取本地模组…")
+                ModProgressHint.Show("正在读取本地模组…", Owner:=PlanToken)
                 Plan = ModInstallPlanner.BuildPlan(References, Instance,
                     Sub(ProjectId)
                         '每处理完一项推进一格；总数会随前置被发现而增长，所以用「已处理 / 至少总数」估算
                         Done += 1
                         Dim ShownTotal As Integer = Math.Max(Total, Done)
-                        ModProgressHint.Show($"正在分析前置：{Done} / {ShownTotal}", If(ShownTotal = 0, 0, Done / ShownTotal))
+                        ModProgressHint.Show($"正在分析前置：{Done} / {ShownTotal}", If(ShownTotal = 0, 0, Done / ShownTotal),
+                                            ShowPercent:=False, Owner:=PlanToken)
                     End Sub,
                     Sub(Index, Count, FileName)
                         If Count = 0 Then Return
-                        ModProgressHint.Show($"正在读取本地模组：{Index} / {Count}", Index / Count)
+                        ModProgressHint.Show($"正在读取本地模组：{Index} / {Count}", Index / Count,
+                                            ShowPercent:=False, Owner:=PlanToken)
                     End Sub)
             Catch ex As Exception
                 Logger.Error(ex, "分析收藏夹安装计划失败")
                 RunInUi(Sub() Hint("分析失败：" & ex.Message, HintType.Red))
                 Return
             Finally
-                ModProgressHint.Hide()
+                ModProgressHint.Hide(PlanToken)
             End Try
             RunInUi(
             Sub()

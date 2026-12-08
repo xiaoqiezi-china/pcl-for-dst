@@ -41,17 +41,58 @@ Public Class MyHint
                 BorderBrush = New MyColor("#1172D4")
                 LabText.Foreground = New MyColor("#0F64B8")
                 BtnClose.Foreground = New MyColor("#0F64B8")
+                PbMain.Foreground = New MyColor("#1172D4")
             Case Themes.Red
                 Background = New MyColor("#ffdddf")
                 BorderBrush = New MyColor("#d82929")
                 LabText.Foreground = New MyColor("#bf0b0b")
                 BtnClose.Foreground = New MyColor("#bf0b0b")
+                PbMain.Foreground = New MyColor("#d82929")
             Case Themes.Yellow
                 Background = New MyColor("#ffebd7")
                 BorderBrush = New MyColor("#f57a00")
                 LabText.Foreground = New MyColor("#d86c00")
                 BtnClose.Foreground = New MyColor("#d86c00")
+                PbMain.Foreground = New MyColor("#f57a00")
         End Select
+        '进度条底色跟着主题走，避免默认灰底在彩色卡片上显得脏
+        PbMain.Background = New MyColor("#22000000")
+    End Sub
+
+    ''' <summary>
+    ''' 是否在文字下方显示进度条。默认关闭，现有提示条不受影响。
+    ''' </summary>
+    Public Property HasProgress As Boolean
+        Get
+            Return PbMain IsNot Nothing AndAlso PbMain.Visibility = Visibility.Visible
+        End Get
+        Set(value As Boolean)
+            If PbMain Is Nothing Then Return
+            PbMain.Visibility = If(value, Visibility.Visible, Visibility.Collapsed)
+            '文字下边距收紧一点，进度条才不会离文字太远
+            LabText.Padding = If(value, New Thickness(12, 9, 12, 4), New Thickness(12, 9, 12, 9))
+            If value Then UpdateProgress() Else PbMain.IsIndeterminate = False
+        End Set
+    End Property
+
+    ''' <summary>
+    ''' 进度值。0~1 显示确定进度，负数显示不确定进度（进度条自行来回滑动）。
+    ''' </summary>
+    Public Property Progress As Double
+        Get
+            Return _Progress
+        End Get
+        Set(value As Double)
+            _Progress = value
+            UpdateProgress()
+        End Set
+    End Property
+    Private _Progress As Double = -1
+
+    Private Sub UpdateProgress()
+        If PbMain Is Nothing Then Return
+        PbMain.IsIndeterminate = _Progress < 0
+        If _Progress >= 0 Then PbMain.Value = Math.Max(0, Math.Min(1, _Progress)) * 100
     End Sub
     <Obsolete("IsWarn 已过时。请换用 Theme 属性。")>
     Public Property IsWarn As Boolean

@@ -91,45 +91,9 @@ Public Class PageGroupStar
         If View Is Nothing Then
             View = New FavoriteListView(PanList)
             AddHandler View.SelectionChanged, Sub() RefreshSelectBar()
-            AddHandler View.ScreenshotInfoRequested, Sub(Entry) FavoriteListView.ShowScreenshotInfo(Entry)
-            AddHandler View.EntryActivated,
-                Sub(Entry)
-                    '截图没有资源详情页，双击直接看图
-                    If Entry.ResourceType = CInt(ResourceTypes.Screenshot) Then
-                        Dim Shot As String = Entry.Key.Replace("screenshot:", "")
-                        If Not FileUtils.Exists(Shot) Then
-                            Hint("原文件已不存在", HintType.Red)
-                            Return
-                        End If
-                        Try
-                            Dim Window As New WindowImagePreview(Shot)
-                            Window.ShowDialog()
-                        Catch ex As Exception
-                            Logger.Error(ex, "打开截图预览失败", LogBehavior.Alert)
-                        End Try
-                        Return
-                    End If
-                    OpenDetail(Entry)
-                End Sub
+            AddHandler View.EntryActivated, Sub(Entry) OpenDetail(Entry)
             AddHandler View.EntryRemoved,
                 Sub(Entry)
-                    '截图条目的删除按钮是「删掉这张图」，社区资源仍是「取消收藏」
-                    If Entry.ResourceType = CInt(ResourceTypes.Screenshot) Then
-                        Dim Shot As String = Entry.Key.Replace("screenshot:", "")
-                        If MyMsgBox("确定要删除这张截图吗？" & vbCrLf &
-                                    "文件会被永久删除，收藏记录也会一并移除。",
-                                    "删除截图", "删除", "取消", IsWarn:=True) <> 1 Then Return
-                        '先摘掉收藏记录再删文件：文件可能正被看图软件占用，
-                        '删失败也不该让条目一直卡在列表里点不掉
-                        ModFavorite.Remove(Entry)
-                        RefreshList()
-                        DstDelete.DeleteAsync(Shot,
-                            OnDone:=Sub(Ok As Boolean)
-                                        Hint(If(Ok, "截图已删除", "文件删除失败，已取消收藏，详情见日志"),
-                                             If(Ok, HintType.Green, HintType.Red), False)
-                                    End Sub)
-                        Return
-                    End If
                     ModFavorite.Remove(Entry)
                     RefreshList()
                     Hint("已取消收藏", HintType.Blue, False)
@@ -137,7 +101,7 @@ Public Class PageGroupStar
         End If
 
         '按 Tag 决定初始分类
-        Dim Tabs() As MyRadioButton = {BtnFilterMod, BtnFilterModPack, BtnFilterDataPack, BtnFilterResourcePack, BtnFilterShader, BtnFilterScreenshot}
+        Dim Tabs() As MyRadioButton = {BtnFilterMod, BtnFilterModPack, BtnFilterDataPack, BtnFilterResourcePack, BtnFilterShader}
         Dim Hit = Tabs.FirstOrDefault(Function(x) CInt(Val(x.Tag)) = CurrentType)
         If Hit IsNot Nothing Then Hit.SetChecked(True, False, False)
         CheckCloudSync.Checked = ModFavorite.SyncToCloud
@@ -147,7 +111,7 @@ Public Class PageGroupStar
     End Sub
 
     Private Sub Filter_Check(sender As Object, raiseByMouse As Boolean) Handles BtnFilterMod.Check, BtnFilterModPack.Check,
-            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check, BtnFilterScreenshot.Check
+            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check
         If Not raiseByMouse Then Return
         Dim NewType As Integer = CInt(Val(CType(sender, MyRadioButton).Tag))
         If NewType = CurrentType Then Return

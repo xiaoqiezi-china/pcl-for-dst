@@ -15,50 +15,13 @@ Public Class PageInstanceFavorites
         BtnSelectShare.Logo = Logo.IconButtonCard
         BtnSelectDelete.Logo = Logo.IconButtonCross
         BtnSelectCancel.Logo = Logo.IconButtonCross
-        BtnSelectAi.Logo = Logo.IconButtonInfo
 
         If View Is Nothing Then
             View = New FavoriteListView(PanList)
             AddHandler View.SelectionChanged, Sub() RefreshSelectBar()
-            AddHandler View.ScreenshotInfoRequested, Sub(Entry) FavoriteListView.ShowScreenshotInfo(Entry)
-            AddHandler View.EntryActivated,
-                Sub(Entry)
-                    '截图没有资源详情页，双击直接看图
-                    If Entry.ResourceType = CInt(ResourceTypes.Screenshot) Then
-                        Dim Shot As String = Entry.Key.Replace("screenshot:", "")
-                        If Not FileUtils.Exists(Shot) Then
-                            Hint("原文件已不存在", HintType.Red)
-                            Return
-                        End If
-                        Try
-                            Dim Window As New WindowImagePreview(Shot)
-                            Window.ShowDialog()
-                        Catch ex As Exception
-                            Logger.Error(ex, "打开截图预览失败", LogBehavior.Alert)
-                        End Try
-                        Return
-                    End If
-                    OpenDetail(Entry)
-                End Sub
+            AddHandler View.EntryActivated, Sub(Entry) OpenDetail(Entry)
             AddHandler View.EntryRemoved,
                 Sub(Entry)
-                    '截图条目的删除按钮是「删掉这张图」，社区资源仍是「取消收藏」
-                    If Entry.ResourceType = CInt(ResourceTypes.Screenshot) Then
-                        Dim Shot As String = Entry.Key.Replace("screenshot:", "")
-                        If MyMsgBox("确定要删除这张截图吗？" & vbCrLf &
-                                    "文件会被永久删除，收藏记录也会一并移除。",
-                                    "删除截图", "删除", "取消", IsWarn:=True) <> 1 Then Return
-                        '先摘掉收藏记录再删文件：文件可能正被看图软件占用，
-                        '删失败也不该让条目一直卡在列表里点不掉
-                        ModFavorite.Remove(Entry)
-                        RefreshList()
-                        DstDelete.DeleteAsync(Shot,
-                            OnDone:=Sub(Ok As Boolean)
-                                        Hint(If(Ok, "截图已删除", "文件删除失败，已取消收藏，详情见日志"),
-                                             If(Ok, HintType.Green, HintType.Red), False)
-                                    End Sub)
-                        Return
-                    End If
                     ModFavorite.Remove(Entry)
                     RefreshList()
                     Hint("已取消收藏", HintType.Blue, False)
@@ -72,7 +35,7 @@ Public Class PageInstanceFavorites
     End Sub
 
     Private Sub Filter_Check(sender As Object, raiseByMouse As Boolean) Handles BtnFilterMod.Check, BtnFilterModPack.Check,
-            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check, BtnFilterScreenshot.Check
+            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check
         If Not raiseByMouse Then Return
         Dim NewType As Integer = CInt(Val(CType(sender, MyRadioButton).Tag))
         If NewType = CurrentType Then Return
@@ -89,12 +52,6 @@ Public Class PageInstanceFavorites
     Public Sub RefreshList()
         If PanList Is Nothing OrElse View Is Nothing Then Return
         View.Reload(CType(CurrentType, ResourceTypes))
-        '截图分类没有资源详情页，那行说明换成收藏策略的提示
-        If LabListHint IsNot Nothing Then
-            LabListHint.Text = If(CurrentType = CInt(ResourceTypes.Screenshot),
-                "收藏时会按设置里的策略处理文件，可在「设置 → 其他 → 截图收藏」中更改。",
-                "左键点击勾选，右键或悬停后的「详情」按钮进入资源详情页。")
-        End If
         RefreshSelectBar()
     End Sub
 
@@ -116,9 +73,6 @@ Public Class PageInstanceFavorites
         If Selected Then LabSelect.Text = $"已选择 {Count} 项"
         '安装只对 Mod 有意义
         BtnSelectInstall.IsEnabled = Selected AndAlso CurrentType = CInt(ResourceTypes.Mod)
-        '发给 AI 只对游戏截图有意义：社区资源没有本地文件可递
-        BtnSelectAi.Visibility = If(CurrentType = CInt(ResourceTypes.Screenshot), Visibility.Visible, Visibility.Collapsed)
-        BtnSelectAi.IsEnabled = Selected
         '给底部操作条预留高度，避免盖住列表
         CardList.Margin = New Thickness(0, 0, 0, If(Selected, 95, 15))
 
@@ -148,27 +102,6 @@ Public Class PageInstanceFavorites
     End Sub
     ''' <summary>多选条当前是否处于显示状态。</summary>
     Private SelectBarShown As Boolean = False
-
-    ''' <summary>
-    ''' 把选中的游戏截图交给 Deepseek CE。
-    ''' <para>
-    ''' 只递文件本身：用户想的是「让 AI 看看这几张图」，
-    ''' 不需要额外文字，也不该顺手改掉客户端的搜索/思考开关。
-    ''' </para>
-    ''' </summary>
-    Private Sub BtnSelectAi_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectAi.Click
-        Dim Files As New List(Of String)
-        For Each Entry In GetSelectedEntries()
-            If Entry.ResourceType <> CInt(ResourceTypes.Screenshot) Then Continue For
-            Dim Shot As String = Entry.Key.Replace("screenshot:", "")
-            If FileUtils.Exists(Shot) Then Files.Add(Shot)
-        Next
-        If Files.Count = 0 Then
-            Hint("选中的截图文件都找不到了", HintType.Red)
-            Return
-        End If
-        DstAi.AskFilesOnly(Files)
-    End Sub
 
     Private Sub BtnSelectCancel_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectCancel.Click
         View?.ClearSelection()

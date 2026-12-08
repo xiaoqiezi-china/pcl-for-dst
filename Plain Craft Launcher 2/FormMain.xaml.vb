@@ -723,6 +723,8 @@ Public Class FormMain
     End Sub
     Private Sub FrmMain_Drop(sender As Object, e As DragEventArgs) Handles Me.Drop
         Try
+            '页面自己处理过的拖放（例如整合包版本页）不要再按整包安装走一遍
+            If e.Handled Then Return
             ShowWindowToTop()
             If e.Data.GetDataPresent(DataFormats.Text) Then
                 '获取文本
@@ -1046,6 +1048,7 @@ Public Class FormMain
         InstanceShaderPack = 8
         InstanceFavorites = 9
         InstanceScreenshot = 10
+        InstanceModpackVersion = 11
     End Enum
     ''' <summary>
     ''' 获取次级页面的名称。若并非次级页面则返回空字符串，故可以以此判断是否为次级页面。

@@ -686,7 +686,7 @@ Install:
         '删除放到后台：走回收站时 Shell 还要逐个处理，Mod 一多界面就卡住了。
         '删完统一重扫一次列表，按磁盘上的实际结果校正界面
         DstDelete.DeleteBatchAsync(ModList.Select(Function(m) m.File.FullName).ToList(),
-            ToRecycleBin:=Not IsShiftPressed,
+            ToRecycleBin:=Not IsShiftPressed, Caption:="Mod",
             OnDone:=Sub(Done As Integer, Failed As List(Of String))
                         For Each Path In Failed
                             Logger.Warn($"删除 Mod 失败（{Path}），可能正被游戏占用")

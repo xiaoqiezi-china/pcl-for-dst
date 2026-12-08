@@ -340,7 +340,7 @@ Public Class PageInstanceOverall
                 Case 1
                     PageInstanceLeft.Instance.ResetSettingsCache()
                     '版本目录可能有好几个 G，删除期间不能占着 UI 线程
-                    DstDelete.DeleteAsync(PageInstanceLeft.Instance.PathVersion, ToRecycleBin:=Not IsShiftPressed,
+                    DstDelete.DeleteAsync(PageInstanceLeft.Instance.PathVersion, ToRecycleBin:=Not IsShiftPressed, Caption:="版本",
                         OnDone:=Sub(Ok As Boolean)
                                     If Ok Then
                                         Hint("已删除版本 " & PageInstanceLeft.Instance.Name & "！", HintType.Green)

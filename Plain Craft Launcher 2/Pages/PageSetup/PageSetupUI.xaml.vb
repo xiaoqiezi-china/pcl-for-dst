@@ -175,7 +175,7 @@ Public Class PageSetupUI
     Private Sub BtnBackgroundClear_Click(sender As Object, e As EventArgs) Handles BtnBackgroundClear.Click
         If MyMsgBox("即将删除背景图片文件夹中的所有文件。" & vbCrLf & "此操作不可撤销，是否确定？", "警告",, "取消", IsWarn:=True) = 1 Then
             '图片可能很多、单张也很大，删除放到后台做
-            DstDelete.DeleteAsync(Paths.Base & "PCL\Pictures",
+            DstDelete.DeleteAsync(Paths.Base & "PCL\Pictures", Caption:="背景图片",
                 OnDone:=Sub(Ok As Boolean)
                             BackgroundRefresh(False, True)
                             Hint(If(Ok, "背景图片已清空！", "清空背景图片失败，详情见日志"),

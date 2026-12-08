@@ -155,7 +155,7 @@ Public Class PageInstanceSaves
         If Targets.Count = 0 Then Return
         If MyMsgBox($"确定删除这 {Targets.Count} 个存档吗？删除后无法恢复。", "删除存档", "删除", "取消", IsWarn:=True) <> 1 Then Return
         '存档目录动辄上千个区块文件，删除必须放到后台，否则整个窗口会僵住
-        DstDelete.DeleteBatchAsync(Targets, ToRecycleBin:=True,
+        DstDelete.DeleteBatchAsync(Targets, ToRecycleBin:=True, Caption:="存档",
             OnDone:=Sub(Done As Integer, Failed As List(Of String))
                         For Each SaveDir In Failed
                             Logger.Warn($"删除存档失败：{SaveDir}")
@@ -261,7 +261,7 @@ Public Class PageInstanceSaves
             Sub()
                 If MyMsgBox("确定要删除存档「" & Name & "」吗？" & vbCrLf &
                             "此操作不可撤销。", "删除存档", "删除", "取消", IsWarn:=True) <> 1 Then Return
-                DstDelete.DeleteAsync(SaveDir, ToRecycleBin:=True,
+                DstDelete.DeleteAsync(SaveDir, ToRecycleBin:=True, Caption:="存档",
                     OnDone:=Sub(Ok As Boolean)
                                 If Ok Then
                                     Hint("存档已删除", HintType.Green, False)
@@ -374,7 +374,7 @@ Public Class PageInstanceSaves
             Sub()
                 If MyMsgBox("确定要删除存档「" & PathUtils.GetLastPart(SaveDir) & "」吗？" & vbCrLf &
                             "此操作不可撤销。", "删除存档", "删除", "取消", IsWarn:=True) <> 1 Then Return
-                DstDelete.DeleteAsync(SaveDir, ToRecycleBin:=True,
+                DstDelete.DeleteAsync(SaveDir, ToRecycleBin:=True, Caption:="存档",
                     OnDone:=Sub(Ok As Boolean)
                                 If Ok Then
                                     Hint("存档已删除", HintType.Green, False)
