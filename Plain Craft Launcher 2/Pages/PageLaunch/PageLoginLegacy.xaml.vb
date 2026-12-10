@@ -8,6 +8,8 @@ Public Class PageLoginLegacy
     End Sub
     Private Sub PageLoginLegacy_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         Skin.Loader.Start()
+        '头像点击已改为进入「我的」，不再提示更换皮肤；同时避免切换页面时气泡闪到屏幕左上角
+        ToolTipService.SetIsEnabled(Skin, False)
     End Sub
 
     Public IsReloaded As Boolean = False
@@ -67,11 +69,8 @@ Public Class PageLoginLegacy
         RunInUi(Sub() PanMain.InvalidateMeasure(), True) '由于 WPF 的 Bug，它不一定会自动更新 HintChinese 的大小（#6627）
     End Sub
     Private Sub Skin_Click() Handles Skin.Click
-        If (Settings.Get(Of Boolean)("UiHiddenPageSetup") OrElse Settings.Get(Of Boolean)("UiHiddenSetupLaunch")) AndAlso Not PageSetupUI.HiddenForceShow Then
-            Hint("启动设置已被禁用！", HintType.Red)
-        Else
-            FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupLaunch) '切换到皮肤设置页面
-        End If
+        '头像改为进入「我的」页面，不再跳转皮肤设置
+        FrmMain.PageChange(FormMain.PageType.My)
     End Sub
 
 End Class

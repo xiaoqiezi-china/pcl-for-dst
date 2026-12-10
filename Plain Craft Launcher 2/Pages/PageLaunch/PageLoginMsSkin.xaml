@@ -13,6 +13,9 @@
             <RowDefinition Height="30" />
             <RowDefinition Height="19" />
         </Grid.RowDefinitions>
+        <!--头像点击进入「我的」。放在 PanData 内，鼠标悬停时仍能正常显示下边栏-->
+        <Border Grid.Row="0" Width="64" Height="64" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="Transparent" Cursor="Hand" MouseLeftButtonUp="BtnMy_Click" />
         <TextBlock Grid.Row="1" VerticalAlignment="Center" Name="TextName" Text="加载中" Margin="8,0" FontSize="17" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
         <Border Grid.Row="3" HorizontalAlignment="Center" x:Name="PanButtons" Opacity="0"
                 CornerRadius="5" Background="{DynamicResource ColorBrush8}" Padding="10,3,9,3">

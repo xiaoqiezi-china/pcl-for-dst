@@ -7,6 +7,11 @@ Imports System.Windows.Media.Imaging
 ''' </summary>
 Public Class PageLoginDstMode
 
+    '点击头像进入「我的」页面
+    Private Sub PanAvatar_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        FrmMain.PageChange(FormMain.PageType.My)
+    End Sub
+
     Public Sub New()
         InitializeComponent()
         '取消/退出用的叉号图标在这里挂，免得在 XAML 里贴路径

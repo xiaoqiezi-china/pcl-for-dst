@@ -1,0 +1,657 @@
+''' <summary>
+''' 版本游玩时长统计。
+''' <para>
+''' 每次启动都以实际启动的那个 Java 进程（PID）单独计时，因此同时打开多个版本也不会互相混淆。
+''' 统计数据集中存放在启动器目录的 PCL\PlayTimeStats.json 中，这样版本被删除后数据仍然保留。
+''' 旧版本按版本文件夹存放的 PCL\PlayTime.json 会被自动迁移到总表。
+''' </para>
+''' </summary>
+Public Module ModPlayTime
+
+    '旧版按版本存放的统计文件名
+    Private Const LegacyStatsFileName As String = "PlayTime.json"
+    '心跳写入间隔（秒）。启动器被关闭、下次打开时进程已经结束时，用它最后一次记录的时间作为结束时间。
+    Private Const HeartbeatSaveInterval As Integer = 30
+
+    Private ReadOnly StatsLock As New Object
+    Private ReadOnly RunningLock As New Object
+    ''' <summary>
+    ''' 旧版按版本统计是否已经扫描过。
+    ''' </summary>
+    Private LegacyMigrationDone As Boolean = False
+    ''' <summary>
+    ''' 正在跟踪的游玩会话，键为游戏进程的 PID。
+    ''' </summary>
+    Private ReadOnly Sessions As New Dictionary(Of Integer, PlayTimeSession)
+    Private HeartbeatThread As Thread
+    Private LastRunningSave As Date = Date.MinValue
+
+    ''' <summary>
+    ''' 一次游玩会话，对应一个具体的游戏进程。
+    ''' </summary>
+    Public Class PlayTimeSession
+        Public Pid As Integer
+        Public VersionPath As String
+        Public StartTime As Date
+        Public LastSeen As Date
+    End Class
+
+    ''' <summary>
+    ''' 某个版本的游玩时长汇总。
+    ''' </summary>
+    Public Class PlayTimeSummary
+        ''' <summary>
+        ''' 累计游玩时长。
+        ''' </summary>
+        Public Total As TimeSpan
+        ''' <summary>
+        ''' 累计启动次数。
+        ''' </summary>
+        Public LaunchCount As Integer
+        ''' <summary>
+        ''' 上一次的游玩时长。
+        ''' </summary>
+        Public Last As TimeSpan
+        ''' <summary>
+        ''' 当前是否有该版本的进程正在运行。
+        ''' </summary>
+        Public HasRunning As Boolean
+        ''' <summary>
+        ''' 当前这一局的已进行时长。
+        ''' </summary>
+        Public Running As TimeSpan
+    End Class
+
+    ''' <summary>
+    ''' 统计列表中的一条版本记录。
+    ''' </summary>
+    Public Class PlayTimeEntry
+        Public VersionPath As String
+        Public Name As String
+        ''' <summary>
+        ''' 记录时保存的版本图标，版本删除后仍然可用。
+        ''' </summary>
+        Public Logo As String
+        ''' <summary>
+        ''' 已结算的累计时长。
+        ''' </summary>
+        Public Total As TimeSpan
+        Public LaunchCount As Integer
+        ''' <summary>
+        ''' 上一次的游玩时长。
+        ''' </summary>
+        Public Last As TimeSpan
+        Public LastEnd As Date
+        ''' <summary>
+        ''' 对应的版本文件夹是否已不存在。
+        ''' </summary>
+        Public Deleted As Boolean
+        Public HasRunning As Boolean
+        Public Running As TimeSpan
+
+        ''' <summary>
+        ''' 包含当前正在进行的这一局的总时长。
+        ''' </summary>
+        Public ReadOnly Property TotalWithRunning As TimeSpan
+            Get
+                Return Total + If(HasRunning, Running, TimeSpan.Zero)
+            End Get
+        End Property
+    End Class
+
+#Region "开始与结束"
+
+    ''' <summary>
+    ''' 在游戏进程启动后调用，开始为该进程计时。
+    ''' </summary>
+    Public Sub PlayTimeStart(Instance As McInstance, GameProcess As Process)
+        Try
+            If Instance Is Nothing OrElse GameProcess Is Nothing Then Return
+            Dim StartTime As Date
+            Try
+                StartTime = GameProcess.StartTime
+            Catch
+                StartTime = Date.Now
+            End Try
+            Dim Session As New PlayTimeSession With {
+                .Pid = GameProcess.Id,
+                .VersionPath = Instance.PathVersion,
+                .StartTime = StartTime,
+                .LastSeen = Date.Now
+            }
+            SyncLock RunningLock
+                If Sessions.ContainsKey(Session.Pid) Then Return
+                Sessions(Session.Pid) = Session
+            End SyncLock
+            '启动次数在打开游戏时就算一次，不等到退出结算
+            PlayTimeRegisterLaunch(Session.VersionPath, Instance.Name, Instance.Logo)
+            Logger.Info($"开始统计游玩时长：PID {Session.Pid}（{Instance.Name}）")
+            PlayTimeSaveRunning()
+            PlayTimeEnsureHeartbeat()
+            '单独等待这个进程退出，避免和启动器自身的生命周期绑死
+            RunInNewThread(Sub() PlayTimeMonitor(Session, GameProcess), "PlayTime Monitor " & Session.Pid, ThreadPriority.BelowNormal)
+        Catch ex As Exception
+            Logger.Warn(ex, "开始统计游玩时长失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 等待指定进程退出并结算这次游玩。每个会话只会执行一次。
+    ''' </summary>
+    Private Sub PlayTimeMonitor(Session As PlayTimeSession, GameProcess As Process)
+        Dim EndTime As Date
+        Try
+            GameProcess.WaitForExit()
+            Try
+                EndTime = GameProcess.ExitTime
+            Catch
+                EndTime = Date.Now
+            End Try
+        Catch ex As Exception
+            Logger.Warn(ex, $"等待游戏进程退出失败（PID {Session.Pid}）")
+            EndTime = Date.Now
+        End Try
+        PlayTimeFinish(Session, EndTime)
+    End Sub
+
+    Private Sub PlayTimeFinish(Session As PlayTimeSession, EndTime As Date)
+        SyncLock RunningLock
+            If Not Sessions.ContainsKey(Session.Pid) Then Return
+            Sessions.Remove(Session.Pid)
+        End SyncLock
+        If EndTime < Session.StartTime Then EndTime = Session.StartTime
+        Try
+            PlayTimeAddSession(Session.VersionPath, Session.StartTime, EndTime)
+            Logger.Info($"游玩时长已记录：PID {Session.Pid}（{PlayTimeFormat(EndTime - Session.StartTime)}）")
+        Catch ex As Exception
+            Logger.Warn(ex, $"保存游玩时长失败（{Session.VersionPath}）")
+        End Try
+        PlayTimeSaveRunning()
+    End Sub
+
+#End Region
+
+#Region "启动器重启接续"
+
+    ''' <summary>
+    ''' 在启动器启动时调用：接续上次没有结算的会话，避免启动器关闭期间丢失计时。
+    ''' </summary>
+    Public Sub PlayTimeInitialize()
+        PlayTimeImportAllLegacy()
+        Try
+            Dim FilePath As String = PlayTimeRunningPath()
+            If Not FileUtils.Exists(FilePath) Then Return
+            Dim Arr As JArray = TryCast(FileUtils.ReadAsJson(FilePath), JArray)
+            If Arr Is Nothing Then
+                FileUtils.Delete(FilePath)
+                Return
+            End If
+            For Each Token As JObject In Arr.OfType(Of JObject)()
+                Try
+                    Dim Pid As Integer = PlayTimeGetInt(Token("Pid"), 0)
+                    Dim VersionPath As String = If(Token("VersionPath") Is Nothing, "", Token("VersionPath").ToString)
+                    Dim StartTime As Date = PlayTimeParseTime(If(Token("Start") Is Nothing, "", Token("Start").ToString))
+                    Dim LastSeen As Date = PlayTimeParseTime(If(Token("LastSeen") Is Nothing, "", Token("LastSeen").ToString))
+                    If Pid <= 0 OrElse String.IsNullOrEmpty(VersionPath) OrElse StartTime = Date.MinValue Then Continue For
+                    '进程还在，且启动时间对得上（防止 PID 被复用）则继续计时
+                    Dim GameProcess As Process = Nothing
+                    Try
+                        GameProcess = Process.GetProcessById(Pid)
+                        If Math.Abs((GameProcess.StartTime - StartTime).TotalSeconds) > 3 Then GameProcess = Nothing
+                    Catch
+                        GameProcess = Nothing
+                    End Try
+                    If GameProcess IsNot Nothing Then
+                        Dim Session As New PlayTimeSession With {
+                            .Pid = Pid,
+                            .VersionPath = VersionPath,
+                            .StartTime = StartTime,
+                            .LastSeen = Date.Now
+                        }
+                        SyncLock RunningLock
+                            If Sessions.ContainsKey(Pid) Then Continue For
+                            Sessions(Pid) = Session
+                        End SyncLock
+                        Logger.Info($"接续统计游玩时长：PID {Pid}（{VersionPath}）")
+                        RunInNewThread(Sub() PlayTimeMonitor(Session, GameProcess), "PlayTime Monitor " & Pid, ThreadPriority.BelowNormal)
+                    Else
+                        '进程已经结束，只能拿最后一次心跳当作结束时间，误差不超过一个心跳周期
+                        If LastSeen = Date.MinValue OrElse LastSeen < StartTime Then LastSeen = StartTime
+                        Logger.Info($"结算上次未记录的游玩会话：PID {Pid}（{VersionPath}）")
+                        PlayTimeAddSession(VersionPath, StartTime, LastSeen)
+                    End If
+                Catch ex As Exception
+                    Logger.Warn(ex, "接续游玩会话失败")
+                End Try
+            Next
+            PlayTimeSaveRunning()
+            SyncLock RunningLock
+                If Sessions.Count > 0 Then PlayTimeEnsureHeartbeat()
+            End SyncLock
+        Catch ex As Exception
+            Logger.Warn(ex, "初始化游玩时长统计失败")
+        End Try
+    End Sub
+
+#End Region
+
+#Region "心跳与运行中会话"
+
+    Private Sub PlayTimeEnsureHeartbeat()
+        SyncLock RunningLock
+            If HeartbeatThread IsNot Nothing Then Return
+            HeartbeatThread = RunInNewThread(AddressOf PlayTimeHeartbeatLoop, "PlayTime Heartbeat", ThreadPriority.BelowNormal)
+        End SyncLock
+    End Sub
+
+    Private Sub PlayTimeHeartbeatLoop()
+        Do
+            Thread.Sleep(5000)
+            Dim ShouldSave As Boolean = False
+            Dim ExitNow As Boolean = False
+            SyncLock RunningLock
+                If Sessions.Count = 0 Then
+                    HeartbeatThread = Nothing
+                    ExitNow = True
+                Else
+                    For Each Session In Sessions.Values
+                        Session.LastSeen = Date.Now
+                    Next
+                    ShouldSave = (Date.Now - LastRunningSave).TotalSeconds >= HeartbeatSaveInterval
+                End If
+            End SyncLock
+            If ExitNow Then
+                PlayTimeSaveRunning()
+                Return
+            End If
+            If ShouldSave Then PlayTimeSaveRunning()
+        Loop
+    End Sub
+
+    Private Function PlayTimeRunningPath() As String
+        Return Paths.Base & "PCL\PlayTimeRunning.json"
+    End Function
+
+    ''' <summary>
+    ''' 把当前仍在运行的会话写入启动器目录，供下次启动接续。
+    ''' </summary>
+    Private Sub PlayTimeSaveRunning()
+        Try
+            Dim Arr As New JArray
+            SyncLock RunningLock
+                For Each Session In Sessions.Values
+                    Arr.Add(New JObject From {
+                        {"Pid", Session.Pid},
+                        {"VersionPath", Session.VersionPath},
+                        {"Start", PlayTimeToTimeString(Session.StartTime)},
+                        {"LastSeen", PlayTimeToTimeString(Session.LastSeen)}
+                    })
+                Next
+                LastRunningSave = Date.Now
+            End SyncLock
+            Dim FilePath As String = PlayTimeRunningPath()
+            If Arr.Count = 0 Then
+                FileUtils.Delete(FilePath)
+            Else
+                FileUtils.WriteAtomic(FilePath, Arr.ToString(Formatting.None))
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "保存正在运行的游玩会话失败")
+        End Try
+    End Sub
+
+#End Region
+
+#Region "统计读写"
+
+    Private Function PlayTimeStatsPathGlobal() As String
+        Return Paths.Base & "PCL\PlayTimeStats.json"
+    End Function
+
+    Private Function PlayTimeKey(VersionPath As String) As String
+        Try
+            Return PathUtils.ForCompare(VersionPath).ToLowerInvariant()
+        Catch
+            Return VersionPath.ToLowerInvariant()
+        End Try
+    End Function
+
+    '以下读写统计总表的方法必须在持有 StatsLock 时调用
+    Private Function PlayTimeLoadStats() As JObject
+        Try
+            Dim FilePath As String = PlayTimeStatsPathGlobal()
+            If FileUtils.Exists(FilePath) Then
+                Dim Stats As JObject = TryCast(FileUtils.ReadAsJson(FilePath), JObject)
+                If Stats IsNot Nothing Then
+                    If TryCast(Stats("Versions"), JObject) Is Nothing Then Stats("Versions") = New JObject()
+                    Return Stats
+                End If
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "读取游玩时长总表失败")
+        End Try
+        Return New JObject From {{"Versions", New JObject()}}
+    End Function
+
+    Private Sub PlayTimeSaveStats(Stats As JObject)
+        FileUtils.WriteAtomic(PlayTimeStatsPathGlobal(), Stats.ToString(Formatting.Indented))
+    End Sub
+
+    ''' <summary>
+    ''' 把记录的存储格式统一为按天累计。旧格式的 TotalSeconds 会折算到结束日期那一天。
+    ''' </summary>
+    Private Sub PlayTimeNormalizeEntry(Entry As JObject)
+        If Entry Is Nothing Then Return
+        If TryCast(Entry("Days"), JObject) IsNot Nothing Then Return
+        Dim Days As New JObject()
+        Dim LegacyTotal As Double = PlayTimeGetDouble(Entry("TotalSeconds"), 0)
+        If LegacyTotal > 0 Then
+            Dim EndTime As Date = PlayTimeParseTime(If(Entry("LastEndTime") Is Nothing, "", Entry("LastEndTime").ToString))
+            Dim Day As String = If(EndTime = Date.MinValue, Date.Now.ToString("yyyy'-'MM'-'dd"), EndTime.ToString("yyyy'-'MM'-'dd"))
+            Days(Day) = LegacyTotal
+        End If
+        Entry("Days") = Days
+        Entry.Remove("TotalSeconds")
+    End Sub
+
+    ''' <summary>
+    ''' 从按天记录中求某个版本的累计时长（秒）。
+    ''' </summary>
+    Private Function PlayTimeEntryTotal(Entry As JObject) As Double
+        If Entry Is Nothing Then Return 0
+        PlayTimeNormalizeEntry(Entry)
+        Dim Total As Double = 0
+        Dim Days As JObject = TryCast(Entry("Days"), JObject)
+        If Days IsNot Nothing Then
+            For Each Pair As KeyValuePair(Of String, JToken) In Days
+                Total += PlayTimeGetDouble(Pair.Value, 0)
+            Next
+        End If
+        Return Total
+    End Function
+
+    ''' <summary>
+    ''' 把一次游玩按自然日拆分后累加到按天记录中。
+    ''' </summary>
+    Private Sub PlayTimeAddToDays(Entry As JObject, StartTime As Date, EndTime As Date)
+        PlayTimeNormalizeEntry(Entry)
+        Dim Days As JObject = CType(Entry("Days"), JObject)
+        Dim Cursor As Date = StartTime
+        Do While Cursor < EndTime
+            Dim NextDay As Date = Cursor.Date.AddDays(1)
+            Dim PartEnd As Date = If(EndTime < NextDay, EndTime, NextDay)
+            Dim Key As String = Cursor.ToString("yyyy'-'MM'-'dd")
+            Days(Key) = PlayTimeGetDouble(Days(Key), 0) + (PartEnd - Cursor).TotalSeconds
+            Cursor = PartEnd
+        Loop
+    End Sub
+
+    ''' <summary>
+    ''' 取得某个版本的记录，没有则新建；必要时从旧版按版本存放的文件迁移。
+    ''' </summary>
+    Private Function PlayTimeEnsureEntry(Stats As JObject, VersionPath As String) As JObject
+        Dim Versions As JObject = CType(Stats("Versions"), JObject)
+        Dim Key As String = PlayTimeKey(VersionPath)
+        Dim Entry As JObject = TryCast(Versions(Key), JObject)
+        If Entry IsNot Nothing Then Return Entry
+        Entry = PlayTimeImportLegacy(VersionPath)
+        If Entry Is Nothing Then Entry = New JObject()
+        If Entry("Name") Is Nothing Then Entry("Name") = PathUtils.GetLastPart(VersionPath)
+        Entry("Path") = VersionPath
+        Versions(Key) = Entry
+        Return Entry
+    End Function
+
+    ''' <summary>
+    ''' 从旧版版本文件夹中的 PCL\PlayTime.json 读取统计。读取成功后删除旧文件，避免删除记录后又被重新导入。
+    ''' </summary>
+    Private Function PlayTimeImportLegacy(VersionPath As String) As JObject
+        Try
+            If String.IsNullOrEmpty(VersionPath) Then Return Nothing
+            Dim LegacyPath As String = PathUtils.AddSlashSuffix(VersionPath) & "PCL\" & LegacyStatsFileName
+            If Not FileUtils.Exists(LegacyPath) Then Return Nothing
+            Dim Old As JObject = TryCast(FileUtils.ReadAsJson(LegacyPath), JObject)
+            If Old Is Nothing Then Return Nothing
+            '旧格式只有总时长，折算到结束日期那一天
+            Dim Days As New JObject()
+            Dim LegacyTotal As Double = PlayTimeGetDouble(Old("TotalSeconds"), 0)
+            Dim LastEndTime As Date = PlayTimeParseTime(If(Old("LastEndTime") Is Nothing, "", Old("LastEndTime").ToString))
+            If LegacyTotal > 0 Then
+                Dim Day As String = If(LastEndTime = Date.MinValue, Date.Now.ToString("yyyy'-'MM'-'dd"), LastEndTime.ToString("yyyy'-'MM'-'dd"))
+                Days(Day) = LegacyTotal
+            End If
+            Dim Entry As New JObject From {
+                {"Days", Days},
+                {"LaunchCount", PlayTimeGetInt(Old("LaunchCount"), 0)},
+                {"LastSeconds", PlayTimeGetDouble(Old("LastSeconds"), 0)},
+                {"LastEndTime", If(Old("LastEndTime") Is Nothing, "", Old("LastEndTime").ToString)}
+            }
+            FileUtils.Delete(LegacyPath)
+            Logger.Info($"已迁移旧游玩时长记录：{VersionPath}")
+            Return Entry
+        Catch ex As Exception
+            Logger.Warn(ex, $"迁移旧游玩时长记录失败（{VersionPath}）")
+            Return Nothing
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 扫描当前 Minecraft 文件夹下的所有版本，把旧版的按版本统计迁移到总表。
+    ''' </summary>
+    Public Sub PlayTimeImportAllLegacy()
+        If LegacyMigrationDone Then Return
+        Try
+            If String.IsNullOrEmpty(McFolderSelected) Then Return
+            Dim VersionsFolder As String = McFolderSelected & "versions\"
+            If Not DirectoryUtils.Exists(VersionsFolder) Then Return
+            Dim Changed As Boolean = False
+            SyncLock StatsLock
+                Dim Stats As JObject = PlayTimeLoadStats()
+                Dim Versions As JObject = CType(Stats("Versions"), JObject)
+                For Each Dir As String In Directory.GetDirectories(PathUtils.ForApi(VersionsFolder))
+                    Dim VersionPath As String = PathUtils.AddSlashSuffix(PathUtils.RemoveExtendedPrefix(Dir))
+                    If Versions(PlayTimeKey(VersionPath)) IsNot Nothing Then Continue For
+                    Dim Entry As JObject = PlayTimeImportLegacy(VersionPath)
+                    If Entry Is Nothing Then Continue For
+                    Entry("Name") = PathUtils.GetLastPart(VersionPath)
+                    Entry("Path") = VersionPath
+                    Versions(PlayTimeKey(VersionPath)) = Entry
+                    Changed = True
+                Next
+                If Changed Then PlayTimeSaveStats(Stats)
+            End SyncLock
+            LegacyMigrationDone = True
+        Catch ex As Exception
+            Logger.Warn(ex, "扫描旧游玩时长记录失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 打开游戏时就把启动次数加一。
+    ''' </summary>
+    Private Sub PlayTimeRegisterLaunch(VersionPath As String, Name As String, Logo As String)
+        SyncLock StatsLock
+            Dim Stats As JObject = PlayTimeLoadStats()
+            Dim Entry As JObject = PlayTimeEnsureEntry(Stats, VersionPath)
+            If Not String.IsNullOrEmpty(Name) Then Entry("Name") = Name
+            If Not String.IsNullOrEmpty(Logo) Then Entry("Logo") = Logo
+            Entry("LaunchCount") = PlayTimeGetInt(Entry("LaunchCount"), 0) + 1
+            PlayTimeSaveStats(Stats)
+        End SyncLock
+    End Sub
+
+    Private Sub PlayTimeAddSession(VersionPath As String, StartTime As Date, EndTime As Date)
+        Dim Seconds As Double = Math.Max(0, (EndTime - StartTime).TotalSeconds)
+        SyncLock StatsLock
+            Dim Stats As JObject = PlayTimeLoadStats()
+            Dim Entry As JObject = PlayTimeEnsureEntry(Stats, VersionPath)
+            PlayTimeAddToDays(Entry, StartTime, EndTime)
+            Entry("LastSeconds") = CLng(Math.Round(Seconds))
+            Entry("LastEndTime") = PlayTimeToTimeString(EndTime)
+            PlayTimeSaveStats(Stats)
+        End SyncLock
+    End Sub
+
+    ''' <summary>
+    ''' 读取某个版本的游玩时长汇总。
+    ''' </summary>
+    Public Function PlayTimeGetSummary(VersionPath As String) As PlayTimeSummary
+        Dim Summary As New PlayTimeSummary
+        Try
+            SyncLock StatsLock
+                Dim Stats As JObject = PlayTimeLoadStats()
+                Dim Entry As JObject = TryCast(CType(Stats("Versions"), JObject)(PlayTimeKey(VersionPath)), JObject)
+                If Entry IsNot Nothing Then
+                    Summary.Total = TimeSpan.FromSeconds(PlayTimeEntryTotal(Entry))
+                    Summary.LaunchCount = PlayTimeGetInt(Entry("LaunchCount"), 0)
+                    Summary.Last = TimeSpan.FromSeconds(PlayTimeGetDouble(Entry("LastSeconds"), 0))
+                End If
+            End SyncLock
+        Catch ex As Exception
+            Logger.Warn(ex, $"读取游玩时长失败（{VersionPath}）")
+        End Try
+        '已经启动、但还没结算的会话（同一版本多开时累加）
+        SyncLock RunningLock
+            For Each Session In Sessions.Values
+                If PathUtils.IsSame(Session.VersionPath, VersionPath) Then
+                    Summary.HasRunning = True
+                    Summary.Running += Date.Now - Session.StartTime
+                End If
+            Next
+        End SyncLock
+        Return Summary
+    End Function
+
+    ''' <summary>
+    ''' 读取全部版本的游玩时长，包括已经删除的版本。
+    ''' </summary>
+    Public Function PlayTimeGetAll() As List(Of PlayTimeEntry)
+        Dim Result As New List(Of PlayTimeEntry)
+        Try
+            SyncLock StatsLock
+                Dim Stats As JObject = PlayTimeLoadStats()
+                For Each Pair As KeyValuePair(Of String, JToken) In CType(Stats("Versions"), JObject)
+                    Dim Entry As JObject = TryCast(Pair.Value, JObject)
+                    If Entry Is Nothing Then Continue For
+                    Dim Item As New PlayTimeEntry With {
+                        .VersionPath = If(Entry("Path") Is Nothing, "", Entry("Path").ToString),
+                        .Name = If(Entry("Name") Is Nothing, "", Entry("Name").ToString),
+                        .Logo = If(Entry("Logo") Is Nothing, "", Entry("Logo").ToString),
+                        .Total = TimeSpan.FromSeconds(PlayTimeEntryTotal(Entry)),
+                        .LaunchCount = PlayTimeGetInt(Entry("LaunchCount"), 0),
+                        .Last = TimeSpan.FromSeconds(PlayTimeGetDouble(Entry("LastSeconds"), 0))
+                    }
+                    If String.IsNullOrEmpty(Item.Name) Then
+                        Item.Name = If(String.IsNullOrEmpty(Item.VersionPath), Pair.Key, PathUtils.GetLastPart(Item.VersionPath))
+                    End If
+                    Item.Deleted = String.IsNullOrEmpty(Item.VersionPath) OrElse Not DirectoryUtils.Exists(Item.VersionPath)
+                    Result.Add(Item)
+                Next
+            End SyncLock
+        Catch ex As Exception
+            Logger.Warn(ex, "读取游玩时长列表失败")
+        End Try
+        '叠加正在进行的会话
+        SyncLock RunningLock
+            For Each Session In Sessions.Values
+                Dim Item As PlayTimeEntry = Nothing
+                For Each One As PlayTimeEntry In Result
+                    If PathUtils.IsSame(One.VersionPath, Session.VersionPath) Then Item = One : Exit For
+                Next
+                If Item Is Nothing Then
+                    Item = New PlayTimeEntry With {
+                        .VersionPath = Session.VersionPath,
+                        .Name = PathUtils.GetLastPart(Session.VersionPath),
+                        .Deleted = Not DirectoryUtils.Exists(Session.VersionPath)
+                    }
+                    Result.Add(Item)
+                End If
+                Item.HasRunning = True
+                Item.Running += Date.Now - Session.StartTime
+            Next
+        End SyncLock
+        Return Result
+    End Function
+
+    ''' <summary>
+    ''' 删除某个版本的游玩时长记录。只是清理统计信息，不影响版本本身。
+    ''' 若该版本正在游玩，删除后会立即按当前这一局重新建立记录，退出时照常结算。
+    ''' </summary>
+    Public Sub PlayTimeDelete(VersionPath As String)
+        Dim RunningCount As Integer = 0
+        SyncLock RunningLock
+            For Each Session In Sessions.Values
+                If PathUtils.IsSame(Session.VersionPath, VersionPath) Then RunningCount += 1
+            Next
+        End SyncLock
+        SyncLock StatsLock
+            Dim Stats As JObject = PlayTimeLoadStats()
+            Dim Versions As JObject = CType(Stats("Versions"), JObject)
+            Dim Key As String = PlayTimeKey(VersionPath)
+            Dim OldEntry As JObject = TryCast(Versions(Key), JObject)
+            Dim EntryName As String = If(OldEntry IsNot Nothing AndAlso OldEntry("Name") IsNot Nothing,
+                                         OldEntry("Name").ToString, PathUtils.GetLastPart(VersionPath))
+            Dim EntryLogo As String = If(OldEntry IsNot Nothing AndAlso OldEntry("Logo") IsNot Nothing,
+                                         OldEntry("Logo").ToString, "")
+            Versions.Remove(Key)
+            If RunningCount > 0 Then
+                '正在游玩的版本：删除后立即按当前正在运行的会话重新建立统计信息
+                Versions(Key) = New JObject From {
+                    {"Name", EntryName},
+                    {"Logo", EntryLogo},
+                    {"Path", VersionPath},
+                    {"Days", New JObject()},
+                    {"LaunchCount", RunningCount},
+                    {"LastSeconds", 0},
+                    {"LastEndTime", ""}
+                }
+            End If
+            PlayTimeSaveStats(Stats)
+        End SyncLock
+    End Sub
+
+    ''' <summary>
+    ''' 格式化游玩时长，例如 “3 小时 24 分钟”“42 秒”。
+    ''' </summary>
+    Public Function PlayTimeFormat(Span As TimeSpan) As String
+        If Span.TotalSeconds < 1 Then Return "0 秒"
+        If Span.TotalHours >= 1 Then
+            Return CInt(Math.Floor(Span.TotalHours)) & " 小时" & If(Span.Minutes > 0, " " & Span.Minutes & " 分钟", "")
+        ElseIf Span.TotalMinutes >= 1 Then
+            Return CInt(Math.Floor(Span.TotalMinutes)) & " 分钟" & If(Span.Seconds > 0 AndAlso Span.TotalMinutes < 10, " " & Span.Seconds & " 秒", "")
+        Else
+            Return CInt(Math.Floor(Span.TotalSeconds)) & " 秒"
+        End If
+    End Function
+
+    Private Function PlayTimeGetDouble(Token As JToken, DefaultValue As Double) As Double
+        If Token Is Nothing Then Return DefaultValue
+        Try
+            Return Token.Value(Of Double)()
+        Catch
+            Return DefaultValue
+        End Try
+    End Function
+
+    Private Function PlayTimeGetInt(Token As JToken, DefaultValue As Integer) As Integer
+        If Token Is Nothing Then Return DefaultValue
+        Try
+            Return Token.Value(Of Integer)()
+        Catch
+            Return DefaultValue
+        End Try
+    End Function
+
+    Private Function PlayTimeToTimeString(Time As Date) As String
+        Return Time.ToString("o", Globalization.CultureInfo.InvariantCulture)
+    End Function
+
+    Private Function PlayTimeParseTime(Text As String) As Date
+        Dim Result As Date
+        If Date.TryParse(Text, Globalization.CultureInfo.InvariantCulture, Globalization.DateTimeStyles.RoundtripKind, Result) Then Return Result
+        Return Date.MinValue
+    End Function
+
+#End Region
+
+End Module

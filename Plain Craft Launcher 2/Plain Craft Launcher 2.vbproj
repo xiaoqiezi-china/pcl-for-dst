@@ -288,6 +288,7 @@
     <Compile Include="Modules\ModMusic.vb" />
     <Compile Include="Modules\ModDevelop.vb" />
     <Compile Include="Modules\Minecraft\ModWatcher.vb" />
+    <Compile Include="Modules\Minecraft\ModPlayTime.vb" />
     <Compile Include="Modules\ModSecret.vb" />
     <Compile Include="Modules\ModTheme.vb" />
     <Compile Include="Modules\ModSecret.Local.vb" Condition="Exists('Modules\ModSecret.Local.vb')">
@@ -442,6 +443,12 @@
     <Compile Include="Modules\Minecraft\ModMinecraft.vb" />
   <Compile Include="Pages\PageOther\PageMusicSetup.xaml.vb">
     <DependentUpon>PageMusicSetup.xaml</DependentUpon>
+  </Compile>
+  <Compile Include="Pages\PageOther\PageMy.xaml.vb">
+    <DependentUpon>PageMy.xaml</DependentUpon>
+  </Compile>
+  <Compile Include="Pages\PageOther\PageMyLeft.xaml.vb">
+    <DependentUpon>PageMyLeft.xaml</DependentUpon>
   </Compile>
   <Compile Include="Pages\PageOther\PageOtherTest.xaml.vb">
       <DependentUpon>PageOtherTest.xaml</DependentUpon>
@@ -760,6 +767,14 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
   <Page Include="Pages\PageOther\PageMusicSetup.xaml">
+    <Generator>MSBuild:Compile</Generator>
+    <SubType>Designer</SubType>
+  </Page>
+  <Page Include="Pages\PageOther\PageMy.xaml">
+    <Generator>MSBuild:Compile</Generator>
+    <SubType>Designer</SubType>
+  </Page>
+  <Page Include="Pages\PageOther\PageMyLeft.xaml">
     <Generator>MSBuild:Compile</Generator>
     <SubType>Designer</SubType>
   </Page>

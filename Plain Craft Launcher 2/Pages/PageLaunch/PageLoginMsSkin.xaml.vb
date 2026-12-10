@@ -8,6 +8,11 @@ Public Class PageLoginMsSkin
         Skin.Loader.Start()
     End Sub
 
+    '点击头像进入「我的」页面
+    Private Sub BtnMy_Click(sender As Object, e As MouseButtonEventArgs)
+        FrmMain.PageChange(FormMain.PageType.My)
+    End Sub
+
     ''' <summary>
     ''' 刷新页面显示的所有信息。
     ''' </summary>

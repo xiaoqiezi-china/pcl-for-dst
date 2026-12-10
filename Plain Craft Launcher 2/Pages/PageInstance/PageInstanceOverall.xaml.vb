@@ -1,6 +1,9 @@
+Imports System.Windows.Threading
+
 Public Class PageInstanceOverall
 
     Private IsLoad As Boolean = False
+    Private PlayTimeTimer As DispatcherTimer
     Private Sub PageSetupLaunch_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
 
         '重复加载部分
@@ -9,11 +12,26 @@ Public Class PageInstanceOverall
         '更新设置
         Reload()
 
+        '游玩时长实时刷新
+        If PlayTimeTimer Is Nothing Then
+            PlayTimeTimer = New DispatcherTimer With {.Interval = TimeSpan.FromSeconds(1)}
+            AddHandler PlayTimeTimer.Tick, AddressOf PlayTimeTimer_Tick
+        End If
+        PlayTimeTimer.Start()
+
         '非重复加载部分
         If IsLoad Then Return
         IsLoad = True
         PanDisplay.TriggerForceResize()
 
+    End Sub
+
+    Private Sub PageInstanceOverall_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
+        If PlayTimeTimer IsNot Nothing Then PlayTimeTimer.Stop()
+    End Sub
+
+    Private Sub PlayTimeTimer_Tick(sender As Object, e As EventArgs)
+        RefreshPlayTime()
     End Sub
 
     Public InstanceHeaderItem As MyListItem
@@ -46,8 +64,43 @@ Public Class PageInstanceOverall
             Next
         End If
 
+        '刷新游玩时长
+        RefreshPlayTime()
+
         AniControlEnabled -= 1
     End Sub
+
+#Region "卡片：游玩时长"
+
+    ''' <summary>
+    ''' 刷新右上角的游玩时长显示。
+    ''' </summary>
+    Private Sub RefreshPlayTime()
+        If PageInstanceLeft.Instance Is Nothing Then Return
+        Dim Summary As ModPlayTime.PlayTimeSummary = PlayTimeGetSummary(PageInstanceLeft.Instance.PathVersion)
+        '累计时长把当前正在进行的一局也算进去
+        Dim DisplayTotal As TimeSpan = Summary.Total + If(Summary.HasRunning, Summary.Running, TimeSpan.Zero)
+        If Summary.HasRunning Then
+            LabPlayTimeTotal.Text = "本次已玩 " & PlayTimeFormat(Summary.Running)
+            LabPlayTimeDetail.Text = "累计 " & PlayTimeFormat(DisplayTotal)
+        ElseIf Summary.LaunchCount > 0 Then
+            LabPlayTimeTotal.Text = "上次 " & PlayTimeFormat(Summary.Last)
+            LabPlayTimeDetail.Text = "累计 " & PlayTimeFormat(DisplayTotal) & " · 共 " & Summary.LaunchCount & " 次"
+        Else
+            LabPlayTimeTotal.Text = "暂无游玩记录"
+            LabPlayTimeDetail.Text = ""
+        End If
+        Dim TipLines As New List(Of String) From {
+            $"累计游玩：{PlayTimeFormat(DisplayTotal)}",
+            $"启动次数：{Summary.LaunchCount} 次"
+        }
+        If Summary.LaunchCount > 0 Then TipLines.Add($"上次游玩：{PlayTimeFormat(Summary.Last)}")
+        If Summary.HasRunning Then TipLines.Add($"本次已进行：{PlayTimeFormat(Summary.Running)}")
+        Dim NewTip As String = String.Join(vbCrLf, TipLines)
+        If CStr(PanPlayTime.ToolTip) <> NewTip Then PanPlayTime.ToolTip = NewTip
+    End Sub
+
+#End Region
 
 #Region "卡片：个性化"
 

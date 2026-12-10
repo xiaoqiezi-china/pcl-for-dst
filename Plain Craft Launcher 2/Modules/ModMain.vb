@@ -454,6 +454,10 @@ EndHint:
     Public FrmOtherTest As PageOtherTest
     Public FrmMusicSetup As PageMusicSetup
 
+    '我的页面声明
+    Public FrmMyLeft As PageMyLeft
+    Public FrmMy As PageMy
+
     '登录页面声明
     Public FrmLoginLegacy As PageLoginLegacy
     Public FrmLoginNide As PageLoginNide

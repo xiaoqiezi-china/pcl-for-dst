@@ -1,0 +1,13 @@
+<local:MyPageLeft x:Class="PageMyLeft"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL" AnimatedControl="PanItem">
+    <StackPanel Margin="0,12,0,0" Name="PanItem">
+        <local:MyListItem x:Name="ItemAccount" IsScaleAnimationEnabled="False" Checked="True" Type="RadioBox" Tag="0"
+                          MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="账号" LogoScale="0.9"
+                          Logo="M660.338 528.065c63.61-46.825 105.131-121.964 105.131-206.83 0-141.7-115.29-256.987-256.997-256.987-141.706 0-256.998 115.288-256.998 256.987 0 85.901 42.52 161.887 107.456 208.562-152.1 59.92-260.185 207.961-260.185 381.077 0 21.276 17.253 38.53 38.53 38.53 21.278 0 38.53-17.254 38.53-38.53 0-183.426 149.232-332.671 332.667-332.671 1.589 0 3.113-0.207 4.694-0.244 0.8 0.056 1.553 0.244 2.362 0.244 183.434 0 332.664 149.245 332.664 332.671 0 21.276 17.255 38.53 38.533 38.53 21.277 0 38.53-17.254 38.53-38.53 0-174.885-110.354-324.13-264.917-382.809z m-331.803-206.83c0-99.22 80.72-179.927 179.935-179.927s179.937 80.708 179.937 179.927c0 99.203-80.721 179.91-179.937 179.91s-179.935-80.708-179.935-179.91z" />
+        <local:MyListItem x:Name="ItemStatistics" IsScaleAnimationEnabled="False" Type="RadioBox" Tag="1"
+                          MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="统计" LogoScale="0.9"
+                          Logo="M96 896 H928 V960 H96 Z M176 512 H320 V832 H176 Z M440 320 H584 V832 H440 Z M704 128 H848 V832 H704 Z" />
+    </StackPanel>
+</local:MyPageLeft>

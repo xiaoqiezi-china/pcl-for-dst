@@ -163,6 +163,7 @@ Public Class FormMain
             '启动加载器池
             Try
                 JavaInit() '延后到同意协议后再执行，避免在初次启动时进行进程操作
+                PlayTimeInitialize() '接续上次启动器关闭时仍在运行的游戏计时
                 Thread.Sleep(100)
                 DlClientListMojangLoader.Start(1) 'PCL 会同时根据这里的加载结果决定是否使用官方源进行下载
                 RunCountSub()
@@ -1011,6 +1012,10 @@ Public Class FormMain
         ''' 联机设置。这是一个副页面。
         ''' </summary>
         LinkSettings = 13
+        ''' <summary>
+        ''' 我的。这是一个副页面。
+        ''' </summary>
+        My = 14
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1071,6 +1076,8 @@ Public Class FormMain
                 Return "存档详情 - " & If(PageInstanceSaveDetail.TargetSave = "", "未知存档", PathUtils.GetLastPart(PageInstanceSaveDetail.TargetSave))
             Case PageType.LinkSettings
                 Return "联机设置"
+            Case PageType.My
+                Return "我的"
             Case Else
                 Return ""
         End Select
@@ -1369,6 +1376,11 @@ Public Class FormMain
                 Case PageType.LinkSettings '联机设置（副页面，没有左栏）
                     If FrmLinkSettings Is Nothing Then FrmLinkSettings = New PageLinkSettings
                     PageChangeAnim(New MyPageLeft, FrmLinkSettings)
+                Case PageType.My '我的（副页面，带左侧分类）
+                    If FrmMyLeft Is Nothing Then FrmMyLeft = New PageMyLeft
+                    If FrmMy Is Nothing Then FrmMy = New PageMy
+                    FrmMyLeft.ResetSection()
+                    PageChangeAnim(FrmMyLeft, FrmMy)
                 Case PageType.Setup '设置
                     If FrmSetupLeft Is Nothing Then FrmSetupLeft = New PageSetupLeft
                     PageChangeAnim(FrmSetupLeft, FrmSetupLeft.PageGet(SubType))

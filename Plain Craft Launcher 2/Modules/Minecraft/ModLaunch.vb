@@ -2290,6 +2290,9 @@ IgnoreCustomSkin:
         Loader.Output = GameProcess
         McLaunchProcess = GameProcess
 
+        '开始记录这个版本的游玩时长（以实际启动的游戏进程为准，多开时互不干扰）
+        PlayTimeStart(McInstanceSelected, GameProcess)
+
         '进程优先级处理
         Try
             GameProcess.PriorityBoostEnabled = True

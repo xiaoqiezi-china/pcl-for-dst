@@ -3,8 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:PCL"
              Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Stretch">
-    <Border x:Name="PanAvatar" Width="88" Height="88" CornerRadius="44" HorizontalAlignment="Center"
-            Background="{DynamicResource ColorBrush5}" ClipToBounds="True" />
+    <Border x:Name="PanAvatar" Width="88" Height="88" CornerRadius="44" HorizontalAlignment="Center" Cursor="Hand"
+            Background="{DynamicResource ColorBrush5}" ClipToBounds="True" MouseLeftButtonUp="PanAvatar_MouseLeftButtonUp" />
     <!-- 皮肤入口：与正版登录页那颗皮肤按钮同一套样式（同款圆角胶囊 + 图标按钮），
          只在已登录时出现；上传要 accessToken，没登录点了也只会 401 -->
     <Border x:Name="PanSkin" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,8,0,0"

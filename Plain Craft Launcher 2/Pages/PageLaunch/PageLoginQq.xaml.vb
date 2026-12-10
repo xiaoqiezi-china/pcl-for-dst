@@ -4,6 +4,11 @@
 ''' </summary>
 Public Class PageLoginQq
 
+    '点击头像进入「我的」页面
+    Private Sub PanQqAvatar_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        FrmMain.PageChange(FormMain.PageType.My)
+    End Sub
+
     Public Sub Reload(Optional KeepInput As Boolean = True)
         If Not DstBot.IsQqBound Then
             ShowEmpty()

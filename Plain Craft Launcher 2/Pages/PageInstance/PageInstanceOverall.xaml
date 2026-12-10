@@ -8,7 +8,20 @@
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,10">
             <local:MyCard Margin="0,15" Title="">
-                <Grid Margin="10,7" Name="PanDisplayItem" />
+                <Grid Margin="10,7">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Name="PanDisplayItem" />
+                    <StackPanel x:Name="PanPlayTime" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,12,0"
+                                HorizontalAlignment="Right">
+                        <TextBlock x:Name="LabPlayTimeTotal" HorizontalAlignment="Right" FontSize="13"
+                                   Foreground="{DynamicResource ColorBrush1}" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                        <TextBlock x:Name="LabPlayTimeDetail" HorizontalAlignment="Right" FontSize="11" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource ColorBrushGray3}" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                    </StackPanel>
+                </Grid>
             </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="个性化" x:Name="PanDisplay">
                 <StackPanel Margin="25,40,25,15">
