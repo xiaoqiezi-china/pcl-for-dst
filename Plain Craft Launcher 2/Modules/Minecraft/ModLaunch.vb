@@ -1786,7 +1786,9 @@ NextInstance:
                     Dim FileName As String = Entry.FullName
                     If PathUtils.GetExtension(FileName) = "dll" Then
                         '实际解压文件的步骤
-                        Dim FilePath As String = Target & FileName
+                        'LWJGL 3 等原生库 jar 内部是 windows/x64/org/... 的层级结构，
+                        '而 java.library.path 指向 natives 根目录，因此解压时摊平到根目录
+                        Dim FilePath As String = Target & PathUtils.GetLastPart(FileName.Replace("/", "\"))
                         ExistFiles.Add(FilePath)
                         Dim OriginalFile = FileUtils.GetInfo(FilePath)
                         If OriginalFile.Exists Then

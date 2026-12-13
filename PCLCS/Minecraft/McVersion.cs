@@ -36,6 +36,10 @@ public sealed class McVersion {
     public string? OptiFine;
     /// <summary> OptiFine 是否以 Mod 形式安装。</summary>
     public bool OptiFineAsMod;
+    /// <summary> Cleanroom 加载器版本，如 0.7.16-alpha；未安装时为 null。</summary>
+    public string? Cleanroom;
+    /// <summary> 是否安装了 Cleanroom 加载器（Minecraft 1.12.2 的社区维护加载器）。</summary>
+    public bool IsCleanroom => Cleanroom is not null;
     /// <summary> 版本的发布时间。</summary>
     public DateTime ReleaseTime = new(1970, 1, 1, 15, 0, 0);
     /// <summary> 是否为愚人节版本。</summary>
@@ -118,8 +122,19 @@ public sealed class McVersion {
         } catch {
         }
         bool reliable = true;
+        // Cleanroom：独立版本 JSON，没有 inheritsFrom / clientVersion，需要单独识别
+        if (jsonText.ContainsIgnoreCase("com.cleanroommc:cleanroom:") || jsonText.ContainsIgnoreCase("top.outlands.foundation")) {
+            Cleanroom = jsonText.RegexSeek(@"(?<=com\.cleanroommc:cleanroom:)[0-9][^"":/]*") ?? "未知版本";
+        }
         // 获取游戏版本
         string vanillaName = (GetVanillaName(instanceName, json, jarVersionJson, releaseTime, ref reliable) ?? "Unknown").Replace("_unobfuscated", "").Replace(" Unobfuscated", "");
+        if (Cleanroom is not null) {
+            // Cleanroom 只支持 Minecraft 1.12.2；其独立 JSON 会把资源索引版本误识别为 1.12，因此直接指定
+            vanillaName = "1.12.2";
+            reliable = true;
+            // Cleanroom 的 JSON 使用 1970 作为发布时间占位，改用 1.12.2 的发布时间以便版本排序
+            if (releaseTime.Year <= 2000) releaseTime = new DateTime(2017, 9, 18, 15, 0, 0);
+        }
         Reliable = reliable;
         VanillaName = vanillaName;
         ReleaseTime = releaseTime;

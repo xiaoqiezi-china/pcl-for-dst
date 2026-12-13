@@ -727,6 +727,7 @@ ExitDataLoad:
                     WriteIni(PathVersion & "PCL\Setup.ini", "VersionLiteLoader", Version.ModLoaders.HasFlagF(ModLoaders.LiteLoader))
                     WriteIni(PathVersion & "PCL\Setup.ini", "VersionForge", If(Version.ModLoaders.HasFlagF(ModLoaders.Forge), Version.ModLoaderVersions(ModLoaders.Forge), Nothing))
                     WriteIni(PathVersion & "PCL\Setup.ini", "VersionNeoForge", If(Version.ModLoaders.HasFlagF(ModLoaders.NeoForge), Version.ModLoaderVersions(ModLoaders.NeoForge), Nothing))
+                    WriteIni(PathVersion & "PCL\Setup.ini", "VersionCleanroom", Version.Cleanroom)
                     WriteIni(PathVersion & "PCL\Setup.ini", "VersionVanillaName", Version.VanillaName)
                     WriteIni(PathVersion & "PCL\Setup.ini", "VersionVanilla", Version.Vanilla.ToString)
                 End If
@@ -765,7 +766,9 @@ ExitDataLoad:
         Public Function VersionDisplayName() As String
             'Mod Loader 信息
             Dim ModLoaderInfo As String = ""
-            If Version.ModLoaders.HasFlagF(ModLoaders.Forge) Then ModLoaderInfo += ", Forge" & If(Version.ModLoaderVersions(ModLoaders.Forge) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Forge))
+            'Cleanroom 自带的 Forge 兼容层不需要单独显示，避免出现“Forge”空版本
+            If Version.ModLoaders.HasFlagF(ModLoaders.Forge) AndAlso Version.Cleanroom Is Nothing Then ModLoaderInfo += ", Forge" & If(Version.ModLoaderVersions(ModLoaders.Forge) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Forge))
+            If Version.Cleanroom IsNot Nothing Then ModLoaderInfo += ", Cleanroom" & If(Version.Cleanroom = "未知版本", "", " " & Version.Cleanroom)
             If Version.ModLoaders.HasFlagF(ModLoaders.NeoForge) Then ModLoaderInfo += ", NeoForge" & If(Version.ModLoaderVersions(ModLoaders.NeoForge) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.NeoForge))
             If Version.ModLoaders.HasFlagF(ModLoaders.Fabric) Then ModLoaderInfo += ", Fabric" & If(Version.ModLoaderVersions(ModLoaders.Fabric) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Fabric))
             If Version.HasOptiFine Then ModLoaderInfo += ", OptiFine" & If(Version.OptiFine = "未知版本", "", " " & Version.OptiFine.Replace("-", " ").Replace("_", " "))
@@ -1266,6 +1269,7 @@ OnLoaded:
                         Dim CachedVersion = ReadCachedInfo($"Version{Loader}")
                         If CachedVersion IsNot Nothing Then Version.ModLoaderVersions(Loader) = CachedVersion
                     Next
+                    Version.Cleanroom = ReadCachedInfo("VersionCleanroom")
                     If ReadIni(Instance.PathVersion & "PCL\Setup.ini", "VersionLiteLoader", False) Then Version.ModLoaderVersions(ModLoaders.LiteLoader) = "未知版本"
                 End If
                 Version.ReleaseTime = ReadIni(Instance.PathVersion & "PCL\Setup.ini", "ReleaseTime", New Date(1970, 1, 1, 15, 0, 0))
@@ -1709,7 +1713,9 @@ OnLoaded:
                     End If
                 End If
                 If Rule("os")("arch") IsNot Nothing Then '操作系统架构
-                    IsRightRule = IsRightRule AndAlso Rule("os")("arch").ToString <> "x86" AndAlso Not Rule("os")("arch").Contains("arm")
+                    '只支持 x64：排除 x86 与 arm32、arm64 等（LWJGL 3 会为每个架构各提供一份原生库，不能全部选中）
+                    Dim OsArch As String = Rule("os")("arch").ToString
+                    IsRightRule = IsRightRule AndAlso OsArch <> "x86" AndAlso Not OsArch.Contains("arm")
                 End If
             End If
             If Not IsNothing(Rule("features")) Then '标签
@@ -1994,6 +2000,9 @@ OnLoaded:
             Dim Urls As New List(Of String)
             If Token.Url Is Nothing AndAlso Token.Name = "net.minecraftforge:forge:universal" Then '特判修复 Forge 部分 universal 文件缺失 URL（#5455）
                 Token.Url = "https://maven.minecraftforge.net" & Token.LocalPath.Replace(CustomMcFolder & "libraries", "").Replace("\", "/")
+            End If
+            If String.IsNullOrEmpty(Token.Url) AndAlso Token.Name.StartsWithF("com.cleanroommc:cleanroom:") Then 'Cleanroom 主 Jar 在 JSON 中没有下载地址
+                Token.Url = "https://repo.cleanroommc.com/releases" & Token.LocalPath.Replace(CustomMcFolder & "libraries", "").Replace("\", "/")
             End If
             If Token.Url IsNot Nothing Then
                 '获取 URL 的真实地址

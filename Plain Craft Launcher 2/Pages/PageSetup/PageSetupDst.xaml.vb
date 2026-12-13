@@ -409,7 +409,8 @@ Public Class PageSetupDst
         Dim Size As Long = DstBot.ChatCacheSize()
         Dim Groups As Integer = DstBot.ChatCacheGroupCount()
         Dim AvatarSize As Long = DstBot.AvatarCacheSize()
-        LabCacheInfo.Text = $"聊天记录：{Groups} 个群 {FormatSize(Size)}　·　头像缓存 {FormatSize(AvatarSize)}"
+        Dim PlayTimeSize As Long = ModPlayTime.PlayTimeDataSize()
+        LabCacheInfo.Text = $"聊天记录：{Groups} 个群，{FormatSize(Size)}　·　头像缓存：{FormatSize(AvatarSize)}　·　游戏时长统计：{FormatSize(PlayTimeSize)}"
     End Sub
 
     Private Function FormatSize(Bytes As Long) As String
@@ -419,7 +420,7 @@ Public Class PageSetupDst
     End Function
 
     Private Sub BtnCacheClear_Click(sender As Object, e As EventArgs) Handles BtnCacheClear.Click
-        If DstBot.ChatCacheGroupCount() = 0 Then
+        If DstBot.ChatCacheGroupCount() = 0 AndAlso DstBot.AvatarCacheSize() = 0 Then
             Hint("没有可清理的缓存", HintType.Blue)
             Return
         End If
@@ -431,10 +432,32 @@ Public Class PageSetupDst
                     End Sub)
     End Sub
 
+    Private Sub BtnPlayTimeClear_Click(sender As Object, e As EventArgs) Handles BtnPlayTimeClear.Click
+        If ModPlayTime.PlayTimeDataSize() = 0 Then
+            Hint("没有可删除的游戏时长统计", HintType.Blue)
+            Return
+        End If
+        If MyMsgBox("确定删除全部游戏时长统计吗？删除后无法恢复。" & vbCrLf &
+                    "正在游玩的这一局不会中断，退出后仍会照常记录。",
+                    "删除时长统计", "删除", "取消", IsWarn:=True) <> 1 Then Return
+        ModPlayTime.PlayTimeClearAll()
+        RefreshCacheInfo()
+        Hint("已删除游戏时长统计", HintType.Green)
+    End Sub
+
     Private Sub BtnCacheFolder_Click(sender As Object, e As EventArgs) Handles BtnCacheFolder.Click
         Try
             DirectoryUtils.Create(DstBot.ChatCacheFolder)
             OpenExplorer(DstBot.ChatCacheFolder)
+        Catch ex As Exception
+            Hint("打开目录失败：" & ex.Message, HintType.Red)
+        End Try
+    End Sub
+
+    Private Sub BtnAppDataFolder_Click(sender As Object, e As EventArgs) Handles BtnAppDataFolder.Click
+        Try
+            DirectoryUtils.Create(ModPlayTime.PlayTimeDataFolderPath())
+            OpenExplorer(ModPlayTime.PlayTimeDataFolderPath())
         Catch ex As Exception
             Hint("打开目录失败：" & ex.Message, HintType.Red)
         End Try

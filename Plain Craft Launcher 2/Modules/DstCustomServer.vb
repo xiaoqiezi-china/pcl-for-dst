@@ -23,19 +23,23 @@ Public Module DstCustomServer
     Private Loaded As Boolean
 
     ''' <summary>
-    ''' 本地保存路径。放在 PCL 子文件夹里，与其他本地数据保持一致。
+    ''' 本地保存路径。放在 %AppData%\PCL 下，不随启动器移动位置而丢失。
     ''' </summary>
     Public ReadOnly Property SavePath As String
+        Get
+            Return Paths.AppDataThenName & "DstCustomServers.json"
+        End Get
+    End Property
+
+    ''' <summary>旧版路径：启动器目录 PCL\DstCustomServers.json。</summary>
+    Private ReadOnly Property LegacyPath As String
         Get
             Return Paths.Base & "PCL\DstCustomServers.json"
         End Get
     End Property
 
-    ''' <summary>
-    ''' 旧版把文件直接丢在启动器根目录（少了个反斜杠），升级后要把那一份搬过来。
-    ''' 只在正式路径不存在时才搬，搬完就把旧文件删掉，免得两份数据互相覆盖。
-    ''' </summary>
-    Private ReadOnly Property LegacyPath As String
+    ''' <summary>更旧的版本把文件直接丢在启动器根目录（少了个反斜杠）。</summary>
+    Private ReadOnly Property LegacyRootPath As String
         Get
             Return Paths.Base & "PCLDstCustomServers.json"
         End Get
@@ -45,10 +49,16 @@ Public Module DstCustomServer
     Private Function MigrateLegacy() As Boolean
         Try
             If FileUtils.Exists(SavePath) Then Return False
-            If Not FileUtils.Exists(LegacyPath) Then Return False
-            DirectoryUtils.Create(PathUtils.RemoveLastPart(SavePath))
-            IO.File.Move(LegacyPath, SavePath)
-            Logger.Info("已迁移旧版自定义服务器列表到 PCL\DstCustomServers.json")
+            Dim SourcePath As String = Nothing
+            If FileUtils.Exists(LegacyPath) Then
+                SourcePath = LegacyPath
+            ElseIf FileUtils.Exists(LegacyRootPath) Then
+                SourcePath = LegacyRootPath
+            End If
+            If SourcePath Is Nothing Then Return False
+            DirectoryUtils.Create(Paths.AppDataThenName)
+            FileUtils.Move(SourcePath, SavePath)
+            Logger.Info("已迁移旧版自定义服务器列表到 AppData")
             Return True
         Catch ex As Exception
             '迁移失败不该让整个列表消失：保留旧文件，让下面按旧路径读一次
@@ -62,6 +72,7 @@ Public Module DstCustomServer
         Get
             If FileUtils.Exists(SavePath) Then Return SavePath
             If FileUtils.Exists(LegacyPath) Then Return LegacyPath
+            If FileUtils.Exists(LegacyRootPath) Then Return LegacyRootPath
             Return SavePath
         End Get
     End Property

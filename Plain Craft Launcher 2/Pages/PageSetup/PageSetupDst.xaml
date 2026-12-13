@@ -143,13 +143,13 @@
             <!-- 本地数据 -->
             <local:MyCard Margin="0,0,0,15" Title="本地数据">
                 <StackPanel Margin="25,40,25,20">
-                    <Grid>
-                        <TextBlock x:Name="LabCacheInfo" VerticalAlignment="Center" Text="正在统计……" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <local:MyButton x:Name="BtnCacheFolder" Text="打开目录" Height="28" MinWidth="88" Margin="0,0,8,0" />
-                            <local:MyButton x:Name="BtnCacheClear" Text="清理缓存" Height="28" MinWidth="88" />
-                        </StackPanel>
-                    </Grid>
+                    <TextBlock x:Name="LabCacheInfo" Text="正在统计……" TextWrapping="Wrap" />
+                    <WrapPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <local:MyButton x:Name="BtnCacheFolder" Text="打开缓存目录" Height="28" MinWidth="104" Margin="0,0,8,8" />
+                        <local:MyButton x:Name="BtnAppDataFolder" Text="打开 AppData" Height="28" MinWidth="104" Margin="0,0,8,8" ToolTip="打开 %APPDATA%\PCL，游戏时长统计保存在这里" />
+                        <local:MyButton x:Name="BtnCacheClear" Text="清理缓存" Height="28" MinWidth="104" Margin="0,0,8,8" />
+                        <local:MyButton x:Name="BtnPlayTimeClear" Text="删除时长统计" Height="28" MinWidth="104" Margin="0,0,0,8" />
+                    </WrapPanel>
                 </StackPanel>
             </local:MyCard>
 

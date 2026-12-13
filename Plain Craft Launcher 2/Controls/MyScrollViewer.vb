@@ -6,6 +6,9 @@ Public Class MyScrollViewer
     Private RealOffset As Double
     Private Sub MyScrollViewer_PreviewMouseWheel(sender As Object, e As MouseWheelEventArgs) Handles Me.PreviewMouseWheel
         If e.Delta = 0 OrElse ActualHeight = 0 OrElse ScrollableHeight = 0 Then Return
+        '鼠标在内层可滚动区域上时，把滚轮让给内层，否则页面会先把滚动事件吃掉
+        Dim Inner As ScrollViewer = FindNearestScrollViewer(e.OriginalSource)
+        If Inner IsNot Nothing AndAlso Inner IsNot Me AndAlso Inner.ScrollableHeight > 0 Then Return
         Dim SourceType = e.Source.GetType
         If Content.TemplatedParent Is Nothing AndAlso (
                 (GetType(ComboBox).IsAssignableFrom(SourceType) AndAlso CType(e.Source, ComboBox).IsDropDownOpen) OrElse
@@ -27,6 +30,33 @@ Public Class MyScrollViewer
                 ScrollToVerticalOffset(RealOffset)
             End Sub, Delta * DeltaMult, 300,, New AniEaseOutFluent(6)))
     End Sub
+
+    ''' <summary>
+    ''' 从事件源向上查找最近的 ScrollViewer。
+    ''' </summary>
+    Private Shared Function FindNearestScrollViewer(Source As Object) As ScrollViewer
+        Dim Current As DependencyObject = TryCast(Source, DependencyObject)
+        Do While Current IsNot Nothing
+            Dim Viewer As ScrollViewer = TryCast(Current, ScrollViewer)
+            If Viewer IsNot Nothing Then Return Viewer
+            Dim VisualCurrent = TryCast(Current, Visual)
+            If VisualCurrent IsNot Nothing Then
+                Current = VisualTreeHelper.GetParent(VisualCurrent)
+            Else
+                Dim ContentCurrent = TryCast(Current, ContentElement)
+                If ContentCurrent IsNot Nothing Then
+                    Current = ContentOperations.GetParent(ContentCurrent)
+                    If Current Is Nothing Then
+                        Dim FrameworkContent = TryCast(ContentCurrent, FrameworkContentElement)
+                        If FrameworkContent IsNot Nothing Then Current = FrameworkContent.Parent
+                    End If
+                Else
+                    Current = Nothing
+                End If
+            End If
+        Loop
+        Return Nothing
+    End Function
     Private Sub MyScrollViewer_ScrollChanged(sender As Object, e As ScrollChangedEventArgs) Handles Me.ScrollChanged
         RealOffset = VerticalOffset
         If FrmMain IsNot Nothing AndAlso (e.VerticalChange OrElse e.ViewportHeightChange) Then FrmMain.BtnExtraBack.ShowRefresh()

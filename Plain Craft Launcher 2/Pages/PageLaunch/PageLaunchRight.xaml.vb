@@ -79,6 +79,11 @@ Public Class PageLaunchRight
         '「修改群聊」只对在线模式有意义：常规模式下根本拉不到群列表，
         '留个按不动的按钮只会让人以为坏了
         If BtnDstChangeGroup IsNot Nothing Then BtnDstChangeGroup.Visibility = Vis
+        '「为什么没有服务器？」只在常规模式下显示，且只提示一次
+        If BtnDstNoServerHelp IsNot Nothing Then
+            BtnDstNoServerHelp.Visibility =
+                If(Offline AndAlso Not Settings.Get(Of Boolean)("DstNoServerHelpShown"), Visibility.Visible, Visibility.Collapsed)
+        End If
         If CardDstReport IsNot Nothing Then CardDstReport.Visibility = Vis
         If CardDstBot IsNot Nothing Then CardDstBot.Visibility = Vis
         If Not Offline Then
@@ -206,6 +211,17 @@ Public Class PageLaunchRight
         Hint($"已添加服务器 {Added.Name}", HintType.Green)
     End Sub
 
+    ''' <summary>
+    ''' 常规模式下服务器列表为空时的引导：只提示一次，之后按钮永久隐藏。
+    ''' </summary>
+    Private Sub BtnDstNoServerHelp_Click(sender As Object, e As EventArgs) Handles BtnDstNoServerHelp.Click
+        Settings.Set("DstNoServerHelpShown", True)
+        BtnDstNoServerHelp.Visibility = Visibility.Collapsed
+        MyMsgBox("如果你是从服务器运营者里获得的启动器，并且想使用云服务，你应当前往设置->机器人中设置预设。" & vbCrLf &
+                 "通常，启动器会将已经知晓的服务器预设添加到预设清单里，如果没有，你也可以查看提供者是否有说明预设信息。" & vbCrLf &
+                 "选择后，如果仍没有，则可以前往 设置->个性化 处关闭常规模式。", "为什么没有服务器？")
+    End Sub
+
     ''' <summary>点刷新：绕过缓存、跳过本地限流等待，立刻把请求发出去。</summary>
     Private Sub BtnDstRefresh_Click(sender As Object, e As EventArgs) Handles BtnDstRefresh.Click
         If Not BtnDstRefresh.IsEnabled Then Return
@@ -258,17 +274,47 @@ Public Class PageLaunchRight
     End Sub
 
     Private Sub OnServersRefreshed()
-        RefreshServerList()
-        ScheduleProbeRefresh()
-        If DstBot.ErrLast <> "" Then
-            LabDstUpdate.Text = "刷新失败"
-            Hint("刷新失败：" & DstBot.ErrLast, HintType.Red)
-        ElseIf DstBot.UpdatedAt <> Date.MinValue Then
-            LabDstUpdate.Text = "更新于 " & DstBot.UpdatedAt.ToString("HH:mm:ss")
-            Hint("已刷新", HintType.Green, False)
-        End If
-        BtnDstRefresh.Text = "刷新"
-        BtnDstRefresh.IsEnabled = True
+        Try
+            '手动刷新必须把本地的延迟/人数一起作废重测：
+            '面板只下发在线状态，人数与延迟全是本地 SLPing 得来的，
+            '而 RefreshServers 为了不让芯片反复跳转圈会复用旧对象、保留 ProbeDone，
+            '所以不在这里清掉的话，点刷新后列表数据完全不变，看起来就是「刷新没生效」。
+            InvalidateProbes()
+            RefreshServerList()
+            ScheduleProbeRefresh()
+            If DstBot.ErrLast <> "" Then
+                LabDstUpdate.Text = "刷新失败"
+                Hint("刷新失败：" & DstBot.ErrLast, HintType.Red)
+            ElseIf DstBot.UpdatedAt <> Date.MinValue Then
+                LabDstUpdate.Text = "更新于 " & DstBot.UpdatedAt.ToString("HH:mm:ss")
+                Hint("已刷新", HintType.Green, False)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "刷新服务器列表后更新界面失败")
+            Hint("刷新失败：" & ex.Message, HintType.Red)
+        Finally
+            '无论界面更新是否出错都要恢复按钮，否则按钮会一直停留在禁用状态，之后点击全部无效
+            BtnDstRefresh.Text = "刷新"
+            BtnDstRefresh.IsEnabled = True
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 作废所有服务器的本地探测结果，让列表重建时重新发起 SLPing。
+    ''' 必须在 UI 线程调用。
+    ''' </summary>
+    Private Sub InvalidateProbes()
+        SyncLock DstBot.ServerList
+            For Each S In DstBot.ServerList
+                S.ProbeDone = False
+                S.ProbeFailed = False
+            Next
+        End SyncLock
+        For Each One In DstCustomServer.All()
+            Dim S As DstServer = GetCustomServer(One)
+            S.ProbeDone = False
+            S.ProbeFailed = False
+        Next
     End Sub
 
 #End Region

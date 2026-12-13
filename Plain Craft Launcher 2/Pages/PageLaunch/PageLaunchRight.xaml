@@ -24,6 +24,8 @@
                     <Grid Margin="0,12,0,0">
                         <!-- 刷新与「修改群聊」并排：换群是主页最高频的操作，不该逼用户绕去 设置 → 机器人 -->
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <local:MyButton x:Name="BtnDstNoServerHelp" Text="为什么没有服务器？" Height="32" Margin="0,0,10,0"
+                                            Visibility="Collapsed" ToolTip="常规模式下不会连接云服务" />
                             <local:MyButton x:Name="BtnDstRefresh" Text="刷新" Height="32" MinWidth="104" />
                             <local:MyButton x:Name="BtnDstChangeGroup" Text="修改群聊" Height="32" MinWidth="104" Margin="10,0,0,0"
                                             ColorType="Highlight" ToolTip="换一个 QQ 群，服务器列表与群公告会一起刷新" />

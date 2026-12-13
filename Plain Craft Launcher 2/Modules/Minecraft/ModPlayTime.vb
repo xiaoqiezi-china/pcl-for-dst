@@ -2,8 +2,8 @@
 ''' 版本游玩时长统计。
 ''' <para>
 ''' 每次启动都以实际启动的那个 Java 进程（PID）单独计时，因此同时打开多个版本也不会互相混淆。
-''' 统计数据集中存放在启动器目录的 PCL\PlayTimeStats.json 中，这样版本被删除后数据仍然保留。
-''' 旧版本按版本文件夹存放的 PCL\PlayTime.json 会被自动迁移到总表。
+''' 统计数据集中存放在 %AppData%\PCL\PlayTimeStats.json 中，这样版本被删除、启动器换目录后数据仍然保留。
+''' 旧版本按版本文件夹存放的 PCL\PlayTime.json，以及旧版存放在启动器目录 PCL\ 下的统计文件，都会被自动迁移。
 ''' </para>
 ''' </summary>
 Public Module ModPlayTime
@@ -177,6 +177,7 @@ Public Module ModPlayTime
     ''' 在启动器启动时调用：接续上次没有结算的会话，避免启动器关闭期间丢失计时。
     ''' </summary>
     Public Sub PlayTimeInitialize()
+        PlayTimeMigrateLegacyFiles()
         PlayTimeImportAllLegacy()
         Try
             Dim FilePath As String = PlayTimeRunningPath()
@@ -268,9 +269,84 @@ Public Module ModPlayTime
         Loop
     End Sub
 
-    Private Function PlayTimeRunningPath() As String
-        Return Paths.Base & "PCL\PlayTimeRunning.json"
+    ''' <summary>
+    ''' 游玩时长数据的存放目录（%AppData%\PCL\），以反斜杠结尾。
+    ''' 不放在启动器目录，避免启动器换位置后统计丢失，也避免多个启动器副本各存一份。
+    ''' </summary>
+    Private Function PlayTimeDataFolder() As String
+        Return Paths.AppDataThenName
     End Function
+
+    ''' <summary>
+    ''' 游玩时长数据的存放目录（%AppData%\PCL\），供设置页打开目录使用。
+    ''' </summary>
+    Public Function PlayTimeDataFolderPath() As String
+        Return PlayTimeDataFolder()
+    End Function
+
+    ''' <summary>
+    ''' 游玩时长数据占用（字节），用于设置页的本地数据统计。
+    ''' </summary>
+    Public Function PlayTimeDataSize() As Long
+        Try
+            Dim Total As Long = 0
+            For Each FilePath In {PlayTimeStatsPathGlobal(), PlayTimeRunningPath()}
+                If FileUtils.Exists(FilePath) Then Total += FileUtils.GetInfo(FilePath).Length
+            Next
+            Return Total
+        Catch ex As Exception
+            Return 0
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 清空全部游玩时长统计（不可恢复）。
+    ''' 正在运行的会话不会被中断，退出后仍会照常结算。
+    ''' </summary>
+    Public Sub PlayTimeClearAll()
+        Try
+            SyncLock StatsLock
+                FileUtils.Delete(PlayTimeStatsPathGlobal())
+            End SyncLock
+            Dim HasRunning As Boolean
+            SyncLock RunningLock
+                HasRunning = Sessions.Count > 0
+                If Not HasRunning Then FileUtils.Delete(PlayTimeRunningPath())
+            End SyncLock
+            '还有会话在跑的话，保留运行中记录，避免启动器重启后丢掉这一局
+            If HasRunning Then PlayTimeSaveRunning()
+            Logger.Info("已清空全部游玩时长统计")
+        Catch ex As Exception
+            Logger.Warn(ex, "清空游玩时长统计失败")
+        End Try
+    End Sub
+
+    Private Function PlayTimeRunningPath() As String
+        Return PlayTimeDataFolder() & "PlayTimeRunning.json"
+    End Function
+
+    ''' <summary>
+    ''' 把旧版存放在启动器目录 PCL\ 下的统计文件迁移到 AppData。
+    ''' 两边都存在时以 AppData 为准，并清理旧文件，避免下次启动重复判断。
+    ''' </summary>
+    Private Sub PlayTimeMigrateLegacyFiles()
+        Try
+            DirectoryUtils.Create(PlayTimeDataFolder())
+            For Each FileName In {"PlayTimeStats.json", "PlayTimeRunning.json"}
+                Dim OldPath As String = Paths.Base & "PCL\" & FileName
+                If Not FileUtils.Exists(OldPath) Then Continue For
+                Dim NewPath As String = PlayTimeDataFolder() & FileName
+                If FileUtils.Exists(NewPath) Then
+                    FileUtils.Delete(OldPath)
+                Else
+                    FileUtils.Move(OldPath, NewPath)
+                    Logger.Info($"已迁移游玩时长数据到 AppData：{FileName}")
+                End If
+            Next
+        Catch ex As Exception
+            Logger.Warn(ex, "迁移游玩时长数据到 AppData 失败")
+        End Try
+    End Sub
 
     ''' <summary>
     ''' 把当前仍在运行的会话写入启动器目录，供下次启动接续。
@@ -290,6 +366,7 @@ Public Module ModPlayTime
                 LastRunningSave = Date.Now
             End SyncLock
             Dim FilePath As String = PlayTimeRunningPath()
+            DirectoryUtils.Create(PlayTimeDataFolder())
             If Arr.Count = 0 Then
                 FileUtils.Delete(FilePath)
             Else
@@ -305,7 +382,7 @@ Public Module ModPlayTime
 #Region "统计读写"
 
     Private Function PlayTimeStatsPathGlobal() As String
-        Return Paths.Base & "PCL\PlayTimeStats.json"
+        Return PlayTimeDataFolder() & "PlayTimeStats.json"
     End Function
 
     Private Function PlayTimeKey(VersionPath As String) As String
@@ -334,6 +411,7 @@ Public Module ModPlayTime
     End Function
 
     Private Sub PlayTimeSaveStats(Stats As JObject)
+        DirectoryUtils.Create(PlayTimeDataFolder())
         FileUtils.WriteAtomic(PlayTimeStatsPathGlobal(), Stats.ToString(Formatting.Indented))
     End Sub
 

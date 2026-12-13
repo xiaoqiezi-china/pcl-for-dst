@@ -199,7 +199,8 @@ Public Module ModJava
         End If
 
         'Forge 检测（部分测试结果见 #8432）
-        If Instance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) Then
+        'Cleanroom 会被识别为 Forge 以便复用 Mod 管理，但它运行在现代 Java 上，不能套用 Forge ≤1.12 的 Java 8 限制
+        If Instance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) AndAlso Instance.Version.Cleanroom Is Nothing Then
             If Instance.Version.Vanilla >= New Version(6, 0, 1) AndAlso Instance.Version.Vanilla <= New Version(7, 0, 2) Then
                 '1.6.1 - 1.7.2：必须 Java 7
                 AddConstraint(ValueRange(Of Version).ClosedOpen(New Version(7, 0), New Version(8, 0)))
@@ -231,6 +232,15 @@ Public Module ModJava
                 '1.19.4~1.20.1，Forge 45.0.66 ~ 47.4.8：最高 Java 21
                 AddConstraint(ValueRange(Of Version).LessThan(New Version(22, 0)))
             End If
+        End If
+
+        'Cleanroom 检测（版本 JSON 的 javaVersion 已声明所需版本，此处仅在缺失时兜底）
+        If Instance.Version.Cleanroom IsNot Nothing Then
+            'Cleanroom 0.1 需要 Java 21，0.2+ 需要 Java 25
+            Dim CleanroomMajor As Integer = 25
+            If Instance.Version.Cleanroom <> "未知版本" AndAlso
+               McUtils.CompareVersion("0.2", Instance.Version.Cleanroom) > 0 Then CleanroomMajor = 21
+            AddConstraint(ValueRange(Of Version).AtLeast(New Version(CleanroomMajor, 0)))
         End If
 
         'NeoForge 检测

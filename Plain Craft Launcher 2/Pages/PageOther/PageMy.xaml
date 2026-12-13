@@ -43,6 +43,71 @@
                         <StackPanel x:Name="PanVersionPlayTime" Margin="20,46,18,18" />
                     </local:MyCard>
                 </StackPanel>
+                <StackPanel x:Name="PanWardrobe" Visibility="Collapsed">
+                    <local:MyCard Margin="0,15,0,15" Title="衣柜">
+                        <StackPanel Margin="25,44,25,20">
+                            <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="1*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="250" Height="300" CornerRadius="8" Background="{DynamicResource ColorBrush7}"
+                                    ClipToBounds="True">
+                                <Grid x:Name="PanWardrobePreview" Background="Transparent">
+                                    <local:MySkin3D x:Name="SkinPreview" />
+                                    <TextBlock x:Name="LabWardrobeEmpty" Text="还没有皮肤&#x000A;点击「导入皮肤」开始"
+                                               FontSize="12" Opacity="0.5" TextAlignment="Center"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <TextBlock Text="拖动旋转 · 滚轮缩放" FontSize="10.5" Opacity="0.4"
+                                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,8" />
+                                    <local:MyIconButton x:Name="BtnSkinLayers" Width="26" Height="26" LogoScale="1.1"
+                                                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6,6,0,0"
+                                                        Theme="Black" ToolTip="皮肤层"
+                                                        Logo="M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z" />
+                                </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="24,2,0,0">
+                                <TextBlock x:Name="LabWardrobeName" Text="还没有皮肤" FontSize="18" FontWeight="Bold"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="LabWardrobeInfo" Text="导入一张 64×64 的皮肤，就能在这里 3D 预览并应用到正版账号。"
+                                           FontSize="11.5" Opacity="0.55" Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="360"
+                                           HorizontalAlignment="Left" />
+                                <StackPanel Orientation="Horizontal" Margin="0,18,0,0" HorizontalAlignment="Left">
+                                    <local:MyIconTextButton x:Name="BtnWardrobeImport" Text="导入皮肤" LogoScale="0.95" />
+                                    <local:MyIconTextButton x:Name="BtnWardrobeApply" Text="应用到正版账号" LogoScale="0.95"
+                                                            Margin="8,0,0,0" />
+                                    <local:MyIconTextButton x:Name="BtnWardrobeDelete" Text="删除" LogoScale="0.9"
+                                                            Margin="8,0,0,0" />
+                                </StackPanel>
+                                <TextBlock Text="仅支持 64×64（或旧版 64×32）像素、24 KB 以内的皮肤；应用到正版账号需要先在启动页完成正版登录。"
+                                           FontSize="11" Opacity="0.45" TextWrapping="Wrap" MaxWidth="380" Margin="0,20,0,0"
+                                           HorizontalAlignment="Left" />
+                            </StackPanel>
+                            </Grid>
+                            <Border x:Name="PanWardrobeActionBar" Margin="0,16,0,0" Background="Transparent"
+                                    HorizontalAlignment="Left" MouseLeave="PanWardrobeActionBar_MouseLeave">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border x:Name="PanWardrobeActionLabel" Height="27" CornerRadius="13.5"
+                                            Background="{DynamicResource ColorBrush7}" Padding="12,0,12,0"
+                                            MouseEnter="PanWardrobeActionLabel_MouseEnter">
+                                        <TextBlock x:Name="LabWardrobeAction" Text="动作：站立" FontSize="12"
+                                                   VerticalAlignment="Center" Opacity="0.7" />
+                                    </Border>
+                                    <StackPanel x:Name="PanWardrobeActionList" Orientation="Horizontal"
+                                                Visibility="Collapsed" Margin="8,0,0,0">
+                                        <local:MyIconTextButton x:Name="BtnActionIdle" Text="站立" />
+                                        <local:MyIconTextButton x:Name="BtnActionWalk" Text="走路" Margin="6,0,0,0" />
+                                        <local:MyIconTextButton x:Name="BtnActionRun" Text="跑步" Margin="6,0,0,0" />
+                                        <local:MyIconTextButton x:Name="BtnActionWave" Text="挥手" Margin="6,0,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </local:MyCard>
+                    <local:MyCard Margin="0,0,0,15" Title="我的皮肤">
+                        <WrapPanel x:Name="PanWardrobeList" Margin="20,46,10,10" />
+                    </local:MyCard>
+                </StackPanel>
             </Grid>
         </local:MyScrollViewer>
 

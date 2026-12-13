@@ -8,6 +8,7 @@ Public Class PageDownloadInstall
         LoadFabricApi.State = DlFabricApiLoader
         LoadNeoForge.State = DlNeoForgeListLoader
         LoadOptiFabric.State = DlOptiFabricLoader
+        LoadCleanroom.State = DlCleanroomListLoader
 
         McDownloadForgeRecommendedRefresh()
     End Sub
@@ -34,6 +35,7 @@ Public Class PageDownloadInstall
         DlLiteLoaderListLoader.Start()
         DlFabricListLoader.Start()
         DlNeoForgeListLoader.Start()
+        DlCleanroomListLoader.Start()
 
         '重载预览
         TextSelectName.ValidateRules = New ObjectModel.Collection(Of Validate) From {New ValidateFolderName(McFolderSelected & "versions")}
@@ -60,7 +62,7 @@ Public Class PageDownloadInstall
 
         DisabledPageAnimControls.Remove(BtnStart)
         BtnStart.Show = True
-        For Each Card In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric}
+        For Each Card In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric, CardCleanroom}
             Card.IsSwapped = True
         Next
 
@@ -114,6 +116,7 @@ Public Class PageDownloadInstall
         Fabric_Loaded()
         FabricApi_Loaded()
         OptiFabric_Loaded()
+        Cleanroom_Loaded()
         ReloadSelected()
     End Sub
 
@@ -175,14 +178,19 @@ Public Class PageDownloadInstall
     Public SelectedFabric As String = Nothing
     Public SelectedFabricApi As ResourceVersion = Nothing
     Public SelectedOptiFabric As ResourceVersion = Nothing
+    Public SelectedCleanroom As String = Nothing
 
     ''' <summary>
     ''' 重载已选择的项目的显示。
     ''' </summary>
-    Public Overridable Sub ReloadSelected() Handles CardOptiFine.Swap, LoadOptiFine.StateChanged, CardForge.Swap, LoadForge.StateChanged, CardNeoForge.Swap, LoadNeoForge.StateChanged, CardFabric.Swap, LoadFabric.StateChanged, CardFabricApi.Swap, LoadFabricApi.StateChanged, CardOptiFabric.Swap, LoadOptiFabric.StateChanged, CardLiteLoader.Swap, LoadLiteLoader.StateChanged
+    Public Overridable Sub ReloadSelected() Handles CardOptiFine.Swap, LoadOptiFine.StateChanged, CardForge.Swap, LoadForge.StateChanged, CardNeoForge.Swap, LoadNeoForge.StateChanged, CardFabric.Swap, LoadFabric.StateChanged, CardFabricApi.Swap, LoadFabricApi.StateChanged, CardOptiFabric.Swap, LoadOptiFabric.StateChanged, CardLiteLoader.Swap, LoadLiteLoader.StateChanged, CardCleanroom.Swap, LoadCleanroom.StateChanged
         Static Ongoing As Boolean = False '#3742 中，LoadOptiFineGetError 会初始化 LoadOptiFine，触发事件 LoadOptiFine.StateChanged，导致再次调用 SelectReload
         If VanillaName Is Nothing OrElse Ongoing Then Return
         Ongoing = True
+        'Cleanroom 只支持 1.12.2，且与其他加载器互斥
+        If SelectedCleanroom IsNot Nothing AndAlso
+           (VanillaName <> "1.12.2" OrElse SelectedForge IsNot Nothing OrElse SelectedNeoForge IsNot Nothing OrElse
+            SelectedFabric IsNot Nothing OrElse SelectedLiteLoader IsNot Nothing OrElse SelectedOptiFine IsNot Nothing) Then SelectedCleanroom = Nothing
         '主预览
         SelectNameUpdate()
         ImgLogo.Source = GetSelectLogo()
@@ -222,6 +230,27 @@ Public Class PageDownloadInstall
                 ImgLiteLoader.Visibility = Visibility.Visible
                 LabLiteLoader.Text = SelectedLiteLoader.Inherit
                 LabLiteLoader.Foreground = ColorGray1
+            End If
+        End If
+        'Cleanroom
+        If Not IsCleanroomSupported() OrElse VanillaName <> "1.12.2" Then
+            CardCleanroom.Visibility = Visibility.Collapsed
+        Else
+            CardCleanroom.Visibility = Visibility.Visible
+            Dim CleanroomError As String = LoadCleanroomGetError()
+            CardCleanroom.MainSwap.Visibility = If(CleanroomError Is Nothing, Visibility.Visible, Visibility.Collapsed)
+            If CleanroomError IsNot Nothing Then CardCleanroom.IsSwapped = True
+            SetPanelVisibility(PanCleanroomInfo, CardCleanroom.IsSwapped)
+            If SelectedCleanroom Is Nothing Then
+                BtnCleanroomClear.Visibility = Visibility.Collapsed
+                ImgCleanroom.Visibility = Visibility.Collapsed
+                LabCleanroom.Text = If(CleanroomError, "可以添加")
+                LabCleanroom.Foreground = ColorGray4
+            Else
+                BtnCleanroomClear.Visibility = Visibility.Visible
+                ImgCleanroom.Visibility = Visibility.Visible
+                LabCleanroom.Text = SelectedCleanroom
+                LabCleanroom.Foreground = ColorGray1
             End If
         End If
         'Forge
@@ -370,8 +399,9 @@ Public Class PageDownloadInstall
         SelectedFabric = Nothing
         SelectedFabricApi = Nothing
         SelectedOptiFabric = Nothing
+        SelectedCleanroom = Nothing
         For Each ClearButton In {BtnOptiFineClear, BtnLiteLoaderClear, BtnForgeClear, BtnNeoForgeClear,
-                                 BtnFabricClear, BtnFabricApiClear, BtnOptiFabricClear}
+                                 BtnFabricClear, BtnFabricApiClear, BtnOptiFabricClear, BtnCleanroomClear}
             ClearButton.Visibility = Visibility.Collapsed
         Next
     End Sub
@@ -396,7 +426,9 @@ Public Class PageDownloadInstall
     ''' 获取版本图标。
     ''' </summary>
     Public Overridable Function GetSelectLogo() As String
-        If SelectedFabric IsNot Nothing Then
+        If SelectedCleanroom IsNot Nothing Then
+            Return "pack://application:,,,/images/Blocks/Anvil.png"
+        ElseIf SelectedFabric IsNot Nothing Then
             Return "pack://application:,,,/images/Blocks/Fabric.png"
         ElseIf SelectedForge IsNot Nothing Then
             Return "pack://application:,,,/images/Blocks/Anvil.png"
@@ -422,6 +454,7 @@ Public Class PageDownloadInstall
         If SelectedNeoForge IsNot Nothing Then Name += "-NeoForge_" & SelectedNeoForge.VersionName.BeforeFirst("+")
         If SelectedLiteLoader IsNot Nothing Then Name += "-LiteLoader"
         If SelectedOptiFine IsNot Nothing Then Name += "-OptiFine_" & SelectedOptiFine.DisplayName.Replace(VanillaName & " ", "").Replace(" ", "_")
+        If SelectedCleanroom IsNot Nothing Then Name += "-Cleanroom_" & SelectedCleanroom
         Return Name
     End Function
     Public IsSelectNameEdited As Boolean = False
@@ -716,6 +749,73 @@ Public Class PageDownloadInstall
     Private Sub LiteLoader_Clear(sender As Object, e As EventArgs) Handles BtnLiteLoaderClear.Click
         SelectedLiteLoader = Nothing
         CardLiteLoader.IsSwapped = True
+        ReloadSelected()
+    End Sub
+
+#End Region
+
+#Region "Cleanroom 列表"
+
+    ''' <summary>
+    ''' 本页是否支持安装 Cleanroom（版本修改页不支持）。
+    ''' </summary>
+    Protected Overridable Function IsCleanroomSupported() As Boolean
+        Return True
+    End Function
+
+    ''' <summary>
+    ''' 获取 Cleanroom 的加载异常信息。若正常则返回 Nothing。
+    ''' </summary>
+    Public Function LoadCleanroomGetError() As String
+        If Not IsCleanroomSupported() OrElse VanillaName <> "1.12.2" Then Return "无"
+        'Cleanroom 自带 Forge，需单独安装
+        If SelectedForge IsNot Nothing OrElse SelectedNeoForge IsNot Nothing OrElse SelectedFabric IsNot Nothing OrElse
+           SelectedLiteLoader IsNot Nothing OrElse SelectedOptiFine IsNot Nothing Then Return "与其他加载器不兼容"
+        If GetLoaderError(LoadCleanroom) IsNot Nothing Then Return GetLoaderError(LoadCleanroom)
+        Return Nothing
+    End Function
+
+    '限制展开
+    Private Sub CardCleanroom_PreviewSwap(sender As Object, e As RouteEventArgs) Handles CardCleanroom.PreviewSwap
+        If LoadCleanroomGetError() IsNot Nothing Then e.Handled = True
+    End Sub
+
+    ''' <summary>
+    ''' 尝试重新可视化 Cleanroom 版本列表。
+    ''' </summary>
+    Private Sub Cleanroom_Loaded() Handles LoadCleanroom.StateChanged
+        Try
+            If Not IsCleanroomSupported() OrElse VanillaName <> "1.12.2" Then Return
+            If DlCleanroomListLoader.State <> LoadState.Finished Then Return
+            Dim Versions = DlCleanroomListLoader.Output
+            If Versions Is Nothing OrElse Not Versions.Any() Then Return
+            PanCleanroom.Children.Clear()
+            For Each Version In Versions
+                Dim Item As New MyListItem With {
+                    .Title = "Cleanroom " & Version,
+                    .Height = 42,
+                    .Type = MyListItem.CheckType.Clickable,
+                    .Tag = Version,
+                    .Info = If(Version = Versions(0), "最新版本", ""),
+                    .Logo = PathImage & "Blocks/Anvil.png"
+                }
+                AddHandler Item.Click, AddressOf Cleanroom_Selected
+                PanCleanroom.Children.Add(Item)
+            Next
+        Catch ex As Exception
+            Logger.Error(ex, "可视化 Cleanroom 安装版本列表出错")
+        End Try
+    End Sub
+
+    '选择与清除
+    Private Sub Cleanroom_Selected(sender As MyListItem, e As EventArgs)
+        SelectedCleanroom = sender.Tag
+        CardCleanroom.IsSwapped = True
+        ReloadSelected()
+    End Sub
+    Private Sub Cleanroom_Clear(sender As Object, e As EventArgs) Handles BtnCleanroomClear.Click
+        SelectedCleanroom = Nothing
+        CardCleanroom.IsSwapped = True
         ReloadSelected()
     End Sub
 
@@ -1164,6 +1264,19 @@ Public Class PageDownloadInstall
     End Sub
 
     Public Overridable Sub StartInstall(Request As McInstallRequest)
+        'Cleanroom 使用独立的安装流程，不经过组件合并
+        If SelectedCleanroom IsNot Nothing Then
+            If (Settings.Get(Of Integer)("LaunchArgumentIndieV2") = 0 OrElse Settings.Get(Of Integer)("LaunchArgumentIndieV2") = 2) Then
+                If MyMsgBox("你尚未开启版本隔离，多个 MC 版本会共用同一个 Mod 文件夹。" & vbCrLf &
+                            "因此，游戏可能会因为读取到与当前版本不符的 Mod 而崩溃。" & vbCrLf &
+                            "推荐先在 设置 → 启动选项 → 默认版本隔离 中开启版本隔离！", "版本隔离提示", "取消下载", "继续") = 1 Then
+                    Return
+                End If
+            End If
+            StartCleanroomInstall(Request.NewInstanceName)
+            ExitSelectPage()
+            Return
+        End If
         '确认版本隔离
         If (SelectedForge IsNot Nothing OrElse SelectedNeoForge IsNot Nothing OrElse SelectedFabric IsNot Nothing) AndAlso
            (Settings.Get(Of Integer)("LaunchArgumentIndieV2") = 0 OrElse Settings.Get(Of Integer)("LaunchArgumentIndieV2") = 2) Then
@@ -1176,6 +1289,33 @@ Public Class PageDownloadInstall
         If Not McInstallStart(Request) Then Return
         '返回，这样在再次进入安装页面时这个版本就会显示文件夹已重复
         ExitSelectPage()
+    End Sub
+
+    ''' <summary>
+    ''' 开始安装 Cleanroom。
+    ''' </summary>
+    Private Sub StartCleanroomInstall(InstanceName As String)
+        Dim Loader As New LoaderCombo(Of String)(InstanceName & " 安装", McInstallCleanroomLoader(SelectedCleanroom, InstanceName)) With {
+            .OnStateChanged = AddressOf CleanroomInstallState}
+        Loader.Start(InstanceName)
+        LoaderTaskbarAdd(Loader)
+        FrmMain.BtnExtraDownload.ShowRefresh()
+        FrmMain.BtnExtraDownload.Ribble()
+    End Sub
+
+    Private Sub CleanroomInstallState(Loader As LoaderBase)
+        Select Case Loader.State
+            Case LoadState.Finished
+                WriteIni(McFolderSelected & "PCL.ini", "InstanceCache", "")
+                Hint(Loader.Name & "成功！", HintType.Green)
+            Case LoadState.Failed
+                MyMsgBox(Loader.Error.GetDisplay(True), Loader.Name & "失败", IsWarn:=True, AiEnabled:=True)
+            Case LoadState.Canceled
+                Hint(Loader.Name & "已取消！", HintType.Blue)
+            Case LoadState.Loading
+                Return
+        End Select
+        LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\")
     End Sub
 
 #End Region

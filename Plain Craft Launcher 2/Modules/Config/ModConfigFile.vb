@@ -26,8 +26,18 @@ Friend Module ModConfigFile
     ''' <summary>读过的键缓存，键为 节/键。</summary>
     Private ReadOnly Cache As New ConcurrentDictionary(Of String, String)
 
-    ''' <summary>配置文件完整路径。</summary>
+    ''' <summary>
+    ''' 配置文件完整路径。
+    ''' 放在 %AppData%\PCL 下，确保服务器预设等信息不随启动器移动位置而丢失。
+    ''' </summary>
     Public ReadOnly Property IniFullPath As String
+        Get
+            Return Paths.AppDataThenName & IniFileName
+        End Get
+    End Property
+
+    ''' <summary>旧版配置文件路径（启动器目录 PCL\config.ini）。</summary>
+    Private ReadOnly Property LegacyIniFullPath As String
         Get
             Return Paths.Base & "PCL\" & IniFileName
         End Get
@@ -58,8 +68,14 @@ Friend Module ModConfigFile
     ''' </summary>
     Public Sub EnsureExists()
         Try
+            '旧版放在启动器目录，升级后搬到 AppData；新路径已有文件时以新路径为准
+            If Not FileUtils.Exists(IniFullPath) AndAlso FileUtils.Exists(LegacyIniFullPath) Then
+                DirectoryUtils.Create(Paths.AppDataThenName)
+                FileUtils.Move(LegacyIniFullPath, IniFullPath)
+                Logger.Info($"已迁移配置文件到 AppData：{IniFullPath}")
+            End If
             If FileUtils.Exists(IniFullPath) Then Return
-            DirectoryUtils.Create(Paths.Base & "PCL\")
+            DirectoryUtils.Create(Paths.AppDataThenName)
             Dim Sb As New StringBuilder
             Sb.AppendLine("; DPCL 本地配置")
             Sb.AppendLine("; 改完重启启动器生效。更新启动器不会覆盖这个文件。")

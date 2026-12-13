@@ -1,4 +1,5 @@
 Imports System.Windows.Threading
+Imports System.Windows.Controls.Primitives
 
 ''' <summary>
 ''' 我的页面。左侧选择分类，右侧显示对应内容。
@@ -19,24 +20,44 @@ Public Class PageMy
     ''' </summary>
     Private ReadOnly SelectedPaths As New HashSet(Of String)
 
+    '衣柜
     ''' <summary>
-    ''' 切换到指定分类：0 账号、1 统计。
+    ''' 衣柜列表当前显示的数据。
+    ''' </summary>
+    Private WardrobeSkins As New List(Of ModWardrobe.WardrobeSkin)
+    Private WardrobeSelectedId As String = ""
+    Private WardrobeApplying As Boolean = False
+    Private OfficialSkinLoading As Boolean = False
+    ''' <summary>正版皮肤卡片预览对应的皮肤地址，用于判断是否需要重新生成。</summary>
+    Private OfficialThumbnailSource As String = ""
+    '皮肤层菜单
+    Private LayerMenu As ContextMenu = Nothing
+    ''' <summary>皮肤层菜单当前是否开着。由菜单自身的事件维护，避免被 WPF 提前关闭时误判。</summary>
+    Private LayerMenuOpen As Boolean
+
+    ''' <summary>
+    ''' 切换到指定分类：0 账号、1 统计、2 衣柜。
     ''' </summary>
     Public Sub SetSection(Id As Integer)
         If PanAccount Is Nothing Then Return
         Dim Animate As Boolean = IsLoaded
         PanAccount.Visibility = If(Id = 0, Visibility.Visible, Visibility.Collapsed)
         PanStatistics.Visibility = If(Id = 1, Visibility.Visible, Visibility.Collapsed)
+        PanWardrobe.Visibility = If(Id = 2, Visibility.Visible, Visibility.Collapsed)
         '页面切换动画会把当时可见的卡片隐藏；这里还原显示状态，页面内切换时补上同样的进入动画
-        ShowSectionCards(If(Id = 0, CType(PanAccount, Panel), CType(PanStatistics, Panel)), Animate)
+        Dim Target As Panel = If(Id = 0, CType(PanAccount, Panel), If(Id = 1, CType(PanStatistics, Panel), CType(PanWardrobe, Panel)))
+        ShowSectionCards(Target, Animate)
         PanBack.ScrollToHome()
-        If Id = 1 Then
-            RefreshStatistics(Rebuild:=True)
-        Else
-            '离开统计页时结束多选
-            SelectedPaths.Clear()
-            RefreshSelectBar()
-        End If
+        Select Case Id
+            Case 1
+                RefreshStatistics(Rebuild:=True)
+            Case 2
+                RefreshWardrobe(Rebuild:=True)
+            Case Else
+                '离开统计页时结束多选
+                SelectedPaths.Clear()
+                RefreshSelectBar()
+        End Select
     End Sub
 
     ''' <summary>
@@ -73,6 +94,17 @@ Public Class PageMy
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectAll.Logo = Logo.IconButtonCheck
         BtnSelectCancel.Logo = Logo.IconButtonCross
+        '衣柜按钮
+        BtnWardrobeImport.Logo = Logo.IconButtonOpen
+        BtnWardrobeApply.Logo = Logo.IconButtonSkin
+        BtnWardrobeDelete.Logo = Logo.IconButtonDelete
+        BtnWardrobeApply.ToolTip = "把选中的皮肤上传到当前登录的正版账号"
+        BtnWardrobeDelete.ToolTip = "从衣柜删除选中的皮肤"
+        BtnActionIdle.ToolTip = "站立"
+        BtnActionWalk.ToolTip = "走路"
+        BtnActionRun.ToolTip = "跑步"
+        BtnActionWave.ToolTip = "挥手"
+        SetWardrobeAction(MySkin3D.PreviewAction.Idle)
         RefreshAccount()
         RefreshStatistics(Rebuild:=True)
         '统计信息实时刷新
@@ -258,6 +290,573 @@ Public Class PageMy
         End Try
         Return PathImage & "Blocks/CobbleStone.png"
     End Function
+
+#End Region
+
+#Region "衣柜"
+
+    ''' <summary>
+    ''' 刷新衣柜：读取本地皮肤、同步选中项、更新卡片与预览。
+    ''' </summary>
+    Private Sub RefreshWardrobe(Rebuild As Boolean)
+        If PanWardrobe Is Nothing Then Return
+        WardrobeSkins = ModWardrobe.WardrobeGetAll()
+        Dim Selected As String = ModWardrobe.WardrobeGetSelectedId()
+        '空字符串表示选中的是正版皮肤本身
+        If Selected <> "" AndAlso Not WardrobeSkins.Any(Function(S) S.Id = Selected) Then Selected = ""
+        WardrobeSelectedId = Selected
+        If Rebuild Then BuildWardrobeRows()
+        RefreshWardrobeSelection()
+    End Sub
+
+    ''' <summary>
+    ''' 重建衣柜卡片：第一张是正版皮肤，后面是导入的皮肤。
+    ''' </summary>
+    Private Sub BuildWardrobeRows()
+        PanWardrobeList.Children.Clear()
+        PanWardrobeList.Children.Add(BuildWardrobeCard(Nothing, True))
+        For Each Skin As ModWardrobe.WardrobeSkin In WardrobeSkins
+            PanWardrobeList.Children.Add(BuildWardrobeCard(Skin, False))
+        Next
+    End Sub
+
+    ''' <summary>
+    ''' 生成一张皮肤卡片：静态 3D 预览、名称、选择按钮。
+    ''' </summary>
+    Private Function BuildWardrobeCard(Skin As ModWardrobe.WardrobeSkin, IsOfficial As Boolean) As FrameworkElement
+        Dim TargetId As String = If(IsOfficial, "", Skin.Id)
+        Dim IsSelected As Boolean = WardrobeSelectedId = TargetId
+        Dim Title As String = If(IsOfficial, "正版皮肤", Skin.Name)
+
+        Dim Card As New Border With {
+            .Width = 176,
+            .Margin = New Thickness(0, 0, 12, 12),
+            .CornerRadius = New CornerRadius(10),
+            .BorderThickness = New Thickness(1)
+        }
+        Card.SetResourceReference(Border.BackgroundProperty, "ColorBrush7")
+        Card.SetResourceReference(Border.BorderBrushProperty, If(IsSelected, "ColorBrush3", "ColorBrush6"))
+
+        Dim Panel As New StackPanel
+        Card.Child = Panel
+
+        '静态 3D 预览图
+        Dim PreviewBox As New Grid With {.Height = 155, .Background = Brushes.Transparent}
+        Dim Picture As ImageSource = If(IsOfficial, GetOfficialCardImage(), GetWardrobeCardImage(Skin))
+        If Picture IsNot Nothing Then
+            Dim PictureBox As New Image With {.Margin = New Thickness(6), .Stretch = Stretch.Uniform, .Source = Picture}
+            RenderOptions.SetBitmapScalingMode(PictureBox, BitmapScalingMode.HighQuality)
+            PreviewBox.Children.Add(PictureBox)
+        Else
+            Dim Placeholder As String = "暂无预览"
+            If IsOfficial Then
+                Placeholder = If(String.IsNullOrWhiteSpace(Settings.Get(Of String)("CacheMsV2Name")), "未登录", "加载中…")
+            End If
+            PreviewBox.Children.Add(New TextBlock With {
+                .Text = Placeholder, .FontSize = 11, .Opacity = 0.45,
+                .HorizontalAlignment = HorizontalAlignment.Center,
+                .VerticalAlignment = VerticalAlignment.Center
+            })
+        End If
+        Panel.Children.Add(PreviewBox)
+
+        '名称，导入的皮肤支持重命名
+        Dim NameRow As New Grid With {.Margin = New Thickness(10, 0, 6, 0)}
+        NameRow.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(1, GridUnitType.Star)})
+        NameRow.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
+        Dim NameText As New TextBlock With {
+            .Text = Title, .FontSize = 13, .FontWeight = FontWeights.Bold,
+            .TextTrimming = TextTrimming.CharacterEllipsis,
+            .VerticalAlignment = VerticalAlignment.Center, .ToolTip = Title
+        }
+        NameText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1")
+        NameRow.Children.Add(NameText)
+        If Not IsOfficial Then
+            Dim BtnRename As New MyIconButton With {
+                .Logo = Logo.IconButtonEdit, .LogoScale = 0.55, .Width = 20, .Height = 20,
+                .Theme = MyIconButton.Themes.Black, .ToolTip = "重命名", .Margin = New Thickness(4, 0, 0, 0)
+            }
+            Grid.SetColumn(BtnRename, 1)
+            AddHandler BtnRename.Click, Sub() RenameWardrobeSkin(TargetId)
+            NameRow.Children.Add(BtnRename)
+            AddHandler NameText.MouseLeftButtonDown, Sub(sender As Object, e As MouseButtonEventArgs)
+                                                         If e.ClickCount = 2 Then
+                                                             RenameWardrobeSkin(TargetId)
+                                                             e.Handled = True
+                                                         End If
+                                                     End Sub
+        End If
+        Panel.Children.Add(NameRow)
+
+        '副信息
+        Dim InfoText As New TextBlock With {
+            .Text = If(IsOfficial, OfficialSkinCardInfo(), WardrobeCardInfo(Skin)),
+            .FontSize = 10.5, .Opacity = 0.5, .Margin = New Thickness(10, 4, 10, 0),
+            .TextTrimming = TextTrimming.CharacterEllipsis
+        }
+        Panel.Children.Add(InfoText)
+
+        '选择与删除
+        Dim ButtonRow As New Grid With {.Margin = New Thickness(8, 8, 8, 8)}
+        ButtonRow.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(1, GridUnitType.Star)})
+        ButtonRow.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
+        Dim BtnSelect As New MyIconTextButton With {
+            .Text = If(IsSelected, "选中", "选择"),
+            .IsEnabled = Not IsSelected,
+            .HorizontalAlignment = HorizontalAlignment.Left
+        }
+        BtnSelect.ToolTip = If(IsSelected, "当前正在预览这套皮肤", "在预览中查看这套皮肤")
+        AddHandler BtnSelect.Click, Sub() SetWardrobeSelection(TargetId)
+        ButtonRow.Children.Add(BtnSelect)
+        If Not IsOfficial Then
+            Dim BtnDelete As New MyIconButton With {
+                .Logo = Logo.IconButtonDelete, .LogoScale = 0.75, .Width = 22, .Height = 22,
+                .Theme = MyIconButton.Themes.Black, .ToolTip = "从衣柜删除",
+                .HorizontalAlignment = HorizontalAlignment.Right
+            }
+            Grid.SetColumn(BtnDelete, 1)
+            AddHandler BtnDelete.Click, Sub()
+                                            If MyMsgBox($"确定从衣柜删除「{Skin.Name}」吗？", "删除皮肤", "删除", "取消", IsWarn:=True) <> 1 Then Return
+                                            ModWardrobe.WardrobeDelete(TargetId)
+                                            RefreshWardrobe(Rebuild:=True)
+                                        End Sub
+            ButtonRow.Children.Add(BtnDelete)
+        End If
+        Panel.Children.Add(ButtonRow)
+
+        Return Card
+    End Function
+
+    ''' <summary>
+    ''' 选中某套皮肤；空 Id 表示正版皮肤本身。
+    ''' </summary>
+    Private Sub SetWardrobeSelection(Id As String)
+        If WardrobeSelectedId = Id Then Return
+        WardrobeSelectedId = Id
+        ModWardrobe.WardrobeSetSelected(Id)
+        RefreshWardrobe(Rebuild:=True)
+    End Sub
+
+    Private Sub RenameWardrobeSkin(Id As String)
+        Dim Skin As ModWardrobe.WardrobeSkin = WardrobeSkins.FirstOrDefault(Function(S) S.Id = Id)
+        If Skin Is Nothing Then Return
+        Dim NewName As String = MyMsgBoxInput("重命名皮肤", Text:="给这套皮肤起个新名字",
+                                              DefaultInput:=Skin.Name, HintText:="留空则取消")
+        If String.IsNullOrWhiteSpace(NewName) Then Return
+        NewName = NewName.Trim()
+        If NewName.Length > 32 Then NewName = NewName.Substring(0, 32)
+        ModWardrobe.WardrobeRename(Id, NewName)
+        RefreshWardrobe(Rebuild:=True)
+    End Sub
+
+    Private Function WardrobeCardInfo(Skin As ModWardrobe.WardrobeSkin) As String
+        Return $"64×{Skin.Height} · " & If(Skin.Slim, "细手臂", "经典")
+    End Function
+
+    Private Function OfficialSkinCardInfo() As String
+        Dim UserName As String = Settings.Get(Of String)("CacheMsV2Name")
+        If String.IsNullOrWhiteSpace(UserName) Then Return "未登录正版账号"
+        Return UserName & " · " & If(OfficialSkinIsSlim(), "细手臂", "经典")
+    End Function
+
+    ''' <summary>
+    ''' 取导入皮肤的静态卡片预览，首次使用时生成并缓存。
+    ''' </summary>
+    Private Function GetWardrobeCardImage(Skin As ModWardrobe.WardrobeSkin) As ImageSource
+        Dim CachePath As String = ModWardrobe.WardrobeCardPath(Skin.Id)
+        If Not FileUtils.Exists(CachePath) Then
+            Try
+                MySkin3D.SaveThumbnail(Skin.FullPath, Skin.Slim, CachePath)
+            Catch ex As Exception
+                Logger.Warn(ex, $"生成皮肤卡片预览失败：{Skin.Name}")
+            End Try
+        End If
+        If FileUtils.Exists(CachePath) Then
+            Try
+                Return New MyBitmap(CachePath)
+            Catch ex As Exception
+                Logger.Warn(ex, "读取皮肤卡片预览失败")
+            End Try
+        End If
+        Return Nothing
+    End Function
+
+    ''' <summary>
+    ''' 取正版皮肤的静态卡片预览，正版皮肤变化时重新生成。
+    ''' </summary>
+    Private Function GetOfficialCardImage() As ImageSource
+        Dim Source As String = GetOfficialSkinPathIfReady()
+        If Source = "" Then Return Nothing
+        Dim CachePath As String = ModWardrobe.WardrobeCardPath("Official")
+        If OfficialThumbnailSource <> Source OrElse Not FileUtils.Exists(CachePath) Then
+            Try
+                MySkin3D.SaveThumbnail(Source, OfficialSkinIsSlim(), CachePath)
+                OfficialThumbnailSource = Source
+            Catch ex As Exception
+                Logger.Warn(ex, "生成正版皮肤卡片预览失败")
+            End Try
+        End If
+        If FileUtils.Exists(CachePath) Then
+            Try
+                Return New MyBitmap(CachePath)
+            Catch ex As Exception
+                Logger.Warn(ex, "读取正版皮肤卡片预览失败")
+            End Try
+        End If
+        Return Nothing
+    End Function
+
+    ''' <summary>
+    ''' 正版皮肤加载完成时返回本地文件路径；未就绪时返回空串并开始后台加载。
+    ''' </summary>
+    Private Function GetOfficialSkinPathIfReady() As String
+        If String.IsNullOrWhiteSpace(Settings.Get(Of String)("CacheMsV2Name")) Then Return ""
+        Dim SkinLoader = PageLaunchLeft.SkinMs
+        If SkinLoader.State = LoadState.Finished Then Return SkinLoader.Output
+        If SkinLoader.State <> LoadState.Failed Then EnsureOfficialSkinLoading()
+        Return ""
+    End Function
+
+    ''' <summary>
+    ''' 后台等待正版皮肤加载，完成后刷新卡片与预览。
+    ''' </summary>
+    Private Sub EnsureOfficialSkinLoading()
+        If String.IsNullOrWhiteSpace(Settings.Get(Of String)("CacheMsV2Name")) Then Return
+        Dim SkinLoader = PageLaunchLeft.SkinMs
+        If SkinLoader.State = LoadState.Finished OrElse SkinLoader.State = LoadState.Failed Then Return
+        If SkinLoader.State = LoadState.Waiting Then SkinLoader.Start()
+        If OfficialSkinLoading Then Return
+        OfficialSkinLoading = True
+        RunInNewThread(
+        Sub()
+            Try
+                SkinLoader.WaitForExit()
+            Catch ex As Exception
+                Logger.Warn(ex, "获取正版皮肤失败")
+            End Try
+            RunInUi(
+            Sub()
+                OfficialSkinLoading = False
+                If PanWardrobe IsNot Nothing AndAlso PanWardrobe.Visibility = Visibility.Visible Then RefreshWardrobe(Rebuild:=True)
+            End Sub)
+        End Sub, "Wardrobe Official Skin")
+    End Sub
+
+    ''' <summary>
+    ''' 同步预览区右侧的皮肤信息与按钮状态。
+    ''' </summary>
+    Private Sub RefreshWardrobeSelection()
+        Dim Skin As ModWardrobe.WardrobeSkin = WardrobeSkins.FirstOrDefault(Function(S) S.Id = WardrobeSelectedId)
+        If WardrobeSelectedId = "" OrElse Skin Is Nothing Then
+            ShowOfficialSkin()
+            Return
+        End If
+        LabWardrobeName.Text = Skin.Name
+        LabWardrobeInfo.Text = WardrobeSkinInfo(Skin)
+        SkinPreview.SetSkin(Skin.FullPath, Skin.Slim)
+        LabWardrobeEmpty.Visibility = Visibility.Collapsed
+        BtnWardrobeApply.IsEnabled = Not WardrobeApplying
+        BtnWardrobeDelete.IsEnabled = Not WardrobeApplying
+    End Sub
+
+    ''' <summary>
+    ''' 预览当前正版账号正在使用的皮肤。
+    ''' </summary>
+    Private Sub ShowOfficialSkin()
+        BtnWardrobeApply.IsEnabled = False
+        BtnWardrobeDelete.IsEnabled = False
+        Dim UserName As String = Settings.Get(Of String)("CacheMsV2Name")
+        If String.IsNullOrWhiteSpace(UserName) Then
+            LabWardrobeName.Text = "正版皮肤"
+            LabWardrobeInfo.Text = "登录正版账号后，这里会显示账号当前使用的皮肤。"
+            SkinPreview.ClearSkin()
+            SetWardrobeEmptyHint("未登录正版账号")
+            Return
+        End If
+        LabWardrobeName.Text = "正版皮肤"
+        LabWardrobeInfo.Text = $"{UserName} 当前使用的正版皮肤。"
+        Dim SkinLoader = PageLaunchLeft.SkinMs
+        If SkinLoader.State = LoadState.Finished Then
+            ApplyOfficialSkinPreview(SkinLoader.Output)
+            Return
+        End If
+        If SkinLoader.State = LoadState.Failed Then
+            SkinPreview.ClearSkin()
+            SetWardrobeEmptyHint("暂时无法获取正版皮肤")
+            Return
+        End If
+        SkinPreview.ClearSkin()
+        SetWardrobeEmptyHint("正在获取正版皮肤……")
+        EnsureOfficialSkinLoading()
+    End Sub
+
+    Private Sub ApplyOfficialSkinPreview(FilePath As String)
+        If String.IsNullOrWhiteSpace(FilePath) Then
+            SkinPreview.ClearSkin()
+            SetWardrobeEmptyHint("暂时无法获取正版皮肤")
+            Return
+        End If
+        SkinPreview.SetSkin(FilePath, OfficialSkinIsSlim())
+        LabWardrobeEmpty.Visibility = Visibility.Collapsed
+    End Sub
+
+    Private Sub SetWardrobeEmptyHint(Text As String)
+        LabWardrobeEmpty.Text = Text
+        LabWardrobeEmpty.Visibility = Visibility.Visible
+    End Sub
+
+    ''' <summary>
+    ''' 从正版账号档案中读取当前皮肤是经典还是细手臂模型。
+    ''' </summary>
+    Private Function OfficialSkinIsSlim() As Boolean
+        Try
+            Dim ProfileJson As String = Settings.Get(Of String)("CacheMsV2ProfileJson")
+            If String.IsNullOrWhiteSpace(ProfileJson) Then Return False
+            Dim Json As JObject = ProfileJson.DeserializeJson()
+            Dim Skins As JArray = TryCast(Json("skins"), JArray)
+            If Skins Is Nothing Then Return False
+            For Each Item As JObject In Skins.OfType(Of JObject)()
+                If Item("state")?.ToString = "ACTIVE" Then
+                    Dim SkinVariant As String = If(Item("variant")?.ToString, "")
+                    Return SkinVariant.Equals("SLIM", StringComparison.OrdinalIgnoreCase)
+                End If
+            Next
+        Catch ex As Exception
+            Logger.Warn(ex, "读取正版皮肤模型类型失败")
+        End Try
+        Return False
+    End Function
+
+    Private Function WardrobeSkinInfo(Skin As ModWardrobe.WardrobeSkin) As String
+        Dim Parts As New List(Of String)
+        Parts.Add($"64×{Skin.Height}")
+        Parts.Add(If(Skin.Slim, "爱丽克丝（细手臂）", "史蒂夫（经典）"))
+        Dim Added As Date
+        If Date.TryParse(Skin.Added, Added) Then Parts.Add("导入于 " & Added.ToString("yyyy-MM-dd"))
+        Return String.Join(" · ", Parts)
+    End Function
+
+    ''' <summary>
+    ''' 切换 3D 预览动作，并高亮当前按钮。
+    ''' </summary>
+    Private Sub SetWardrobeAction(Value As MySkin3D.PreviewAction)
+        SkinPreview.SetAction(Value)
+        Dim Name As String = "站立"
+        If Value = MySkin3D.PreviewAction.Walk Then
+            Name = "走路"
+        ElseIf Value = MySkin3D.PreviewAction.Run Then
+            Name = "跑步"
+        ElseIf Value = MySkin3D.PreviewAction.Wave Then
+            Name = "挥手"
+        End If
+        LabWardrobeAction.Text = "动作：" & Name
+        BtnActionIdle.ColorType = If(Value = MySkin3D.PreviewAction.Idle, MyIconTextButton.ColorState.Highlight, MyIconTextButton.ColorState.Black)
+        BtnActionWalk.ColorType = If(Value = MySkin3D.PreviewAction.Walk, MyIconTextButton.ColorState.Highlight, MyIconTextButton.ColorState.Black)
+        BtnActionRun.ColorType = If(Value = MySkin3D.PreviewAction.Run, MyIconTextButton.ColorState.Highlight, MyIconTextButton.ColorState.Black)
+        BtnActionWave.ColorType = If(Value = MySkin3D.PreviewAction.Wave, MyIconTextButton.ColorState.Highlight, MyIconTextButton.ColorState.Black)
+    End Sub
+
+    Private Sub BtnWardrobeAction_Click(sender As Object, e As RouteEventArgs) Handles BtnActionIdle.Click, BtnActionWalk.Click, BtnActionRun.Click, BtnActionWave.Click
+        Dim Value As MySkin3D.PreviewAction = MySkin3D.PreviewAction.Idle
+        If sender Is BtnActionWalk Then
+            Value = MySkin3D.PreviewAction.Walk
+        ElseIf sender Is BtnActionRun Then
+            Value = MySkin3D.PreviewAction.Run
+        ElseIf sender Is BtnActionWave Then
+            Value = MySkin3D.PreviewAction.Wave
+        End If
+        SetWardrobeAction(Value)
+    End Sub
+
+    ''' <summary>
+    ''' 鼠标悬浮在「动作」标签上时展开动作面板。
+    ''' </summary>
+    Private Sub PanWardrobeActionLabel_MouseEnter(sender As Object, e As MouseEventArgs)
+        PanWardrobeActionList.Visibility = Visibility.Visible
+    End Sub
+
+    ''' <summary>
+    ''' 鼠标离开整行动作控件后收起面板。
+    ''' </summary>
+    Private Sub PanWardrobeActionBar_MouseLeave(sender As Object, e As MouseEventArgs)
+        PanWardrobeActionList.Visibility = Visibility.Collapsed
+    End Sub
+
+    Private Sub BtnSkinLayers_Click(sender As Object, e As EventArgs) Handles BtnSkinLayers.Click
+        If LayerMenuOpen Then
+            '这次点击只负责收回菜单，不要重新打开
+            If LayerMenu IsNot Nothing Then LayerMenu.IsOpen = False
+            LayerMenuOpen = False
+            Return
+        End If
+        ShowSkinLayerMenu(BtnSkinLayers, PlacementMode.Bottom)
+    End Sub
+
+    Private Sub PanWardrobePreview_MouseRightButtonUp(sender As Object, e As MouseButtonEventArgs) Handles PanWardrobePreview.MouseRightButtonUp
+        ShowSkinLayerMenu(PanWardrobePreview, PlacementMode.MousePoint)
+        e.Handled = True
+    End Sub
+
+    ''' <summary>
+    ''' 皮肤层菜单：可分别开关帽子、外套、袖子、裤腿。点击选项后菜单保持打开。
+    ''' </summary>
+    Private Sub ShowSkinLayerMenu(Target As UIElement, Placement As PlacementMode)
+        If LayerMenu IsNot Nothing AndAlso LayerMenu.IsOpen Then LayerMenu.IsOpen = False
+        'StaysOpen：菜单不会因为点击按钮或选项自动关闭，只由这里和外部点击逻辑控制
+        Dim Menu As New ContextMenu With {.StaysOpen = True}
+
+        Dim Names As New Dictionary(Of MySkin3D.OverlayPart, String) From {
+            {MySkin3D.OverlayPart.Head, "帽子（头部外层）"},
+            {MySkin3D.OverlayPart.Body, "外套（身体外层）"},
+            {MySkin3D.OverlayPart.RightArm, "右袖（右臂外层）"},
+            {MySkin3D.OverlayPart.LeftArm, "左袖（左臂外层）"},
+            {MySkin3D.OverlayPart.RightLeg, "右裤腿（右腿外层）"},
+            {MySkin3D.OverlayPart.LeftLeg, "左裤腿（左腿外层）"}
+        }
+        Dim Items As New Dictionary(Of MySkin3D.OverlayPart, MyMenuItem)
+        For Each Pair As KeyValuePair(Of MySkin3D.OverlayPart, String) In Names
+            Dim Item As New MyMenuItem With {.Header = Pair.Value, .StaysOpenOnClick = True}
+            Items(Pair.Key) = Item
+            Menu.Items.Add(Item)
+        Next
+        Menu.Items.Add(New Separator())
+        Dim ItemAll As New MyMenuItem With {.StaysOpenOnClick = True}
+        Menu.Items.Add(ItemAll)
+
+        '菜单保持打开，所以每次切换后都要就地刷新勾选状态
+        Dim Refresh As Action =
+            Sub()
+                For Each Pair As KeyValuePair(Of MySkin3D.OverlayPart, MyMenuItem) In Items
+                    Pair.Value.Header = If(SkinPreview.IsOverlayVisible(Pair.Key), "✓ ", "　 ") & Names(Pair.Key)
+                Next
+                Dim AllVisible As Boolean = Names.Keys.All(Function(Part) SkinPreview.IsOverlayVisible(Part))
+                ItemAll.Header = If(AllVisible, "隐藏全部外层", "显示全部外层")
+            End Sub
+        Refresh()
+
+        For Each Pair As KeyValuePair(Of MySkin3D.OverlayPart, MyMenuItem) In Items
+            Dim Part As MySkin3D.OverlayPart = Pair.Key
+            AddHandler Pair.Value.Click, Sub()
+                                             SkinPreview.SetOverlayVisible(Part, Not SkinPreview.IsOverlayVisible(Part))
+                                             Refresh()
+                                         End Sub
+        Next
+        AddHandler ItemAll.Click, Sub()
+                                      Dim AllVisible As Boolean = Names.Keys.All(Function(Part) SkinPreview.IsOverlayVisible(Part))
+                                      SkinPreview.SetAllOverlayVisible(Not AllVisible)
+                                      Refresh()
+                                  End Sub
+
+        '用菜单自身的事件维护开关状态；只认当前这个菜单实例，避免旧菜单的 Closed 覆盖新状态
+        AddHandler Menu.Opened, Sub()
+                                    If LayerMenu IsNot Menu Then Return
+                                    LayerMenuOpen = True
+                                    If FrmMain IsNot Nothing Then
+                                        AddHandler FrmMain.PreviewMouseDown, AddressOf SkinLayerMenuWindowMouseDown
+                                        AddHandler FrmMain.Deactivated, AddressOf SkinLayerMenuWindowDeactivated
+                                    End If
+                                End Sub
+        AddHandler Menu.Closed, Sub()
+                                    If FrmMain IsNot Nothing Then
+                                        RemoveHandler FrmMain.PreviewMouseDown, AddressOf SkinLayerMenuWindowMouseDown
+                                        RemoveHandler FrmMain.Deactivated, AddressOf SkinLayerMenuWindowDeactivated
+                                    End If
+                                    If LayerMenu Is Menu Then LayerMenuOpen = False
+                                End Sub
+        LayerMenu = Menu
+        LayerMenuOpen = True
+        Menu.PlacementTarget = Target
+        Menu.Placement = Placement
+        Menu.IsOpen = True
+    End Sub
+
+    ''' <summary>
+    ''' 层叠菜单打开时，点击主窗体其他位置收起菜单。
+    ''' </summary>
+    Private Sub SkinLayerMenuWindowMouseDown(sender As Object, e As MouseButtonEventArgs)
+        If Not LayerMenuOpen Then Return
+        '点在层叠按钮上时交给按钮自己的开关逻辑处理
+        If BtnSkinLayers.IsMouseOver Then Return
+        If LayerMenu IsNot Nothing Then LayerMenu.IsOpen = False
+    End Sub
+
+    ''' <summary>
+    ''' 主窗体失去焦点时收起层叠菜单。
+    ''' </summary>
+    Private Sub SkinLayerMenuWindowDeactivated(sender As Object, e As EventArgs)
+        If LayerMenu IsNot Nothing AndAlso LayerMenu.IsOpen Then LayerMenu.IsOpen = False
+    End Sub
+
+    ''' <summary>
+    ''' 选择文件并导入衣柜，支持一次选择多张。
+    ''' </summary>
+    Private Sub BtnWardrobeImport_Click(sender As Object, e As RouteEventArgs) Handles BtnWardrobeImport.Click
+        Dim FilePaths As List(Of String) = Dialogs.SelectFile("选择皮肤文件（可多选）", True,
+            filter:={({"png", "jpg", "jpeg", "webp"}, "皮肤文件")}).ToList()
+        If FilePaths.Count = 0 Then Return
+        Dim LastSkin As ModWardrobe.WardrobeSkin = Nothing
+        For Each FilePath As String In FilePaths
+            Dim ErrorText As String = ModWardrobe.WardrobeValidate(FilePath)
+            If ErrorText <> "" Then
+                Hint($"{IO.Path.GetFileName(FilePath)}：{ErrorText}", HintType.Red)
+                Continue For
+            End If
+            Dim ModelChoice As Integer = MyMsgBox($"「{IO.Path.GetFileName(FilePath)}」是 Steve 模型（粗手臂）还是 Alex 模型（细手臂）？",
+                "选择皮肤模型", "Steve 模型", "Alex 模型", "跳过这个文件", HighLight:=False)
+            If ModelChoice = 0 OrElse ModelChoice = 3 Then Continue For
+            Dim Skin As ModWardrobe.WardrobeSkin = ModWardrobe.WardrobeImport(FilePath, ModelChoice = 2)
+            If Skin IsNot Nothing Then LastSkin = Skin
+        Next
+        If LastSkin IsNot Nothing Then
+            WardrobeSelectedId = LastSkin.Id
+            RefreshWardrobe(Rebuild:=True)
+        End If
+    End Sub
+
+    ''' <summary>
+    ''' 把选中的皮肤上传到当前登录的正版账号。
+    ''' </summary>
+    Private Sub BtnWardrobeApply_Click(sender As Object, e As RouteEventArgs) Handles BtnWardrobeApply.Click
+        If WardrobeApplying Then
+            Hint("正在应用皮肤，请稍候……")
+            Return
+        End If
+        Dim Skin As ModWardrobe.WardrobeSkin = WardrobeSkins.FirstOrDefault(Function(S) S.Id = WardrobeSelectedId)
+        If Skin Is Nothing Then Return
+        If String.IsNullOrWhiteSpace(Settings.Get(Of String)("CacheMsV2Name")) Then
+            Hint("请先在启动页完成正版登录", HintType.Red)
+            Return
+        End If
+        WardrobeApplying = True
+        BtnWardrobeApply.IsEnabled = False
+        Hint("正在把皮肤应用到正版账号……")
+        Dim Target As ModWardrobe.WardrobeSkin = Skin
+        RunInNewThread(
+        Sub()
+            Dim ErrorText As String = ModWardrobe.WardrobeApplyToMs(Target)
+            RunInUi(
+            Sub()
+                WardrobeApplying = False
+                BtnWardrobeApply.IsEnabled = True
+                If ErrorText = "" Then
+                    Hint("皮肤已应用到正版账号！重新进入游戏或服务器后生效", HintType.Green)
+                Else
+                    Hint(ErrorText, HintType.Red)
+                End If
+            End Sub)
+        End Sub, "Wardrobe Apply")
+    End Sub
+
+    ''' <summary>
+    ''' 从衣柜删除选中的皮肤。
+    ''' </summary>
+    Private Sub BtnWardrobeDelete_Click(sender As Object, e As RouteEventArgs) Handles BtnWardrobeDelete.Click
+        Dim Skin As ModWardrobe.WardrobeSkin = WardrobeSkins.FirstOrDefault(Function(S) S.Id = WardrobeSelectedId)
+        If Skin Is Nothing Then Return
+        If MyMsgBox($"确定从衣柜删除「{Skin.Name}」吗？", "删除皮肤", "删除", "取消", IsWarn:=True) <> 1 Then Return
+        ModWardrobe.WardrobeDelete(Skin.Id)
+        RefreshWardrobe(Rebuild:=True)
+    End Sub
 
 #End Region
 

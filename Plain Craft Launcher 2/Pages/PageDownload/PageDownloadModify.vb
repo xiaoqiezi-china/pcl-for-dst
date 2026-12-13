@@ -664,6 +664,13 @@ Public Class PageDownloadModify
         IsSelectNameEdited = Not String.Equals(OriginalName, GetSelectName(), StringComparison.Ordinal)
     End Sub
 
+    ''' <summary>
+    ''' 版本修改不支持安装 Cleanroom。
+    ''' </summary>
+    Protected Overrides Function IsCleanroomSupported() As Boolean
+        Return False
+    End Function
+
     Public Overrides Sub StartInstall(Request As McInstallRequest)
         UpdateStartButton()
         If Not BtnStart.IsEnabled Then Return
