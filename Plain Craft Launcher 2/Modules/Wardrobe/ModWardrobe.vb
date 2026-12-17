@@ -164,7 +164,8 @@ Public Module ModWardrobe
     ''' <summary>
     ''' 把一张皮肤导入衣柜，并自动选中它。
     ''' </summary>
-    Public Function WardrobeImport(FilePath As String, Slim As Boolean) As WardrobeSkin
+    ''' <param name="Name">衣柜中显示的名称；留空时使用文件名。</param>
+    Public Function WardrobeImport(FilePath As String, Slim As Boolean, Optional Name As String = Nothing) As WardrobeSkin
         Dim ErrorText As String = WardrobeValidate(FilePath)
         If ErrorText <> "" Then
             Hint(ErrorText, HintType.Red)
@@ -187,7 +188,7 @@ Public Module ModWardrobe
             End If
             Dim Skin As New WardrobeSkin With {
                 .Id = Id,
-                .Name = IO.Path.GetFileNameWithoutExtension(FilePath),
+                .Name = If(String.IsNullOrWhiteSpace(Name), IO.Path.GetFileNameWithoutExtension(FilePath), Name.Trim()),
                 .Slim = Slim,
                 .File = Id & ".png",
                 .Added = Date.Now.ToString("o", Globalization.CultureInfo.InvariantCulture),
@@ -212,6 +213,94 @@ Public Module ModWardrobe
             Logger.Error(ex, "导入皮肤到衣柜失败", LogBehavior.Toast)
             Return Nothing
         End Try
+    End Function
+
+    ''' <summary>
+    ''' 按正版用户名下载该玩家正在使用的皮肤，并作为文件导入衣柜。
+    ''' <para>必须在工作线程调用。成功返回导入的皮肤，失败返回 Nothing 并已提示原因。</para>
+    ''' </summary>
+    Public Function WardrobeImportFromMs(PlayerName As String) As WardrobeSkin
+        PlayerName = If(PlayerName, "").Trim()
+        If PlayerName = "" Then Return Nothing
+        Try
+            '先查 Uuid：查不到就直接说明用户名不存在，不要拿离线 Uuid 去要皮肤
+            Dim LookupError As Exception = Nothing
+            Dim ProfileJson As String = ""
+            Try
+                ProfileJson = NetRequestByClient("https://api.mojang.com/users/profiles/minecraft/" & Uri.EscapeDataString(PlayerName), Timeout:=8000)
+            Catch ex As Exception
+                '玩家不存在时接口可能返回 404 而不是空内容，先记下来，下面再区分是没这个玩家还是网络问题
+                Logger.Info($"查询正版玩家失败（{PlayerName}）：{ex.Message}")
+                LookupError = ex
+            End Try
+            Dim Uuid As String = ""
+            If Not String.IsNullOrWhiteSpace(ProfileJson) Then
+                Dim Profile As JObject = TryCast(ProfileJson.DeserializeJson(), JObject)
+                If Profile IsNot Nothing Then Uuid = If(Profile("id"), "")
+            End If
+            If Uuid.Length <> 32 Then
+                If LookupError IsNot Nothing AndAlso LookupError.IsBadNetwork Then
+                    Hint("连接 Mojang 服务器超时，请稍后再试，或使用 VPN 改善网络环境", HintType.Red)
+                Else
+                    Hint($"找不到名为「{PlayerName}」的正版玩家，请检查用户名", HintType.Red)
+                End If
+                Return Nothing
+            End If
+            Dim Address As String = McSkinGetAddress(Uuid, "Ms")
+            Dim FilePath As String = McSkinDownload(Address)
+            Return WardrobeImport(FilePath, WardrobeDetectSlim(FilePath), PlayerName)
+        Catch ex As Exception
+            Logger.Warn(ex, $"从正版导入皮肤失败（{PlayerName}）")
+            If ex.IsBadNetwork Then
+                Hint("连接 Mojang 服务器超时，请稍后再试，或使用 VPN 改善网络环境", HintType.Red)
+            Else
+                Hint(ex.Message, HintType.Red)
+            End If
+            Return Nothing
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 按手臂贴图判断是细手臂（Alex）还是粗手臂（Steve）。
+    ''' <para>
+    ''' 细手臂每面只有 3 像素宽，展开图里四个侧面会各留下 1 列完全透明的像素；
+    ''' 粗手臂的侧面是满的。两侧手臂都判断出来时要求结论一致，否则按 Steve 处理。
+    ''' </para>
+    ''' </summary>
+    Public Function WardrobeDetectSlim(FilePath As String) As Boolean
+        Try
+            Dim Image As New MyBitmap(FilePath)
+            If Image.Pic.Width <> 64 OrElse Image.Pic.Height <> 64 Then Return False
+            Dim RightArm As Boolean? = WardrobeArmSlim(Image.Pic, 40, 16)
+            Dim LeftArm As Boolean? = WardrobeArmSlim(Image.Pic, 32, 48)
+            If RightArm.HasValue AndAlso LeftArm.HasValue Then Return RightArm.Value AndAlso LeftArm.Value
+            If RightArm.HasValue Then Return RightArm.Value
+            If LeftArm.HasValue Then Return LeftArm.Value
+        Catch ex As Exception
+            Logger.Warn(ex, "判断皮肤手臂模型失败")
+        End Try
+        Return False
+    End Function
+
+    ''' <summary>
+    ''' 判断单侧手臂贴图是否为细手臂；整块都透明（没有内容）时返回 Nothing。
+    ''' </summary>
+    Private Function WardrobeArmSlim(Pic As Drawing.Bitmap, Left As Integer, Top As Integer) As Boolean?
+        Dim OpaquePixels As Integer = 0
+        Dim EmptyColumns As Integer = 0
+        '跳过顶部与底部的 4 行，只看四个侧面
+        For X As Integer = Left To Left + 15
+            Dim ColumnOpaque As Boolean = False
+            For Y As Integer = Top + 4 To Top + 15
+                If Pic.GetPixel(X, Y).A > 0 Then
+                    ColumnOpaque = True
+                    OpaquePixels += 1
+                End If
+            Next
+            If Not ColumnOpaque Then EmptyColumns += 1
+        Next
+        If OpaquePixels = 0 Then Return Nothing
+        Return EmptyColumns >= 4
     End Function
 
     ''' <summary>

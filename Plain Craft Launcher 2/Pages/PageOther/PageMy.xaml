@@ -74,6 +74,8 @@
                                            HorizontalAlignment="Left" />
                                 <StackPanel Orientation="Horizontal" Margin="0,18,0,0" HorizontalAlignment="Left">
                                     <local:MyIconTextButton x:Name="BtnWardrobeImport" Text="导入皮肤" LogoScale="0.95" />
+                                    <local:MyIconTextButton x:Name="BtnWardrobeImportMs" Text="从正版导入" LogoScale="0.95"
+                                                            Margin="8,0,0,0" />
                                     <local:MyIconTextButton x:Name="BtnWardrobeApply" Text="应用到正版账号" LogoScale="0.95"
                                                             Margin="8,0,0,0" />
                                     <local:MyIconTextButton x:Name="BtnWardrobeDelete" Text="删除" LogoScale="0.9"

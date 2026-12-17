@@ -839,7 +839,9 @@ Finish:
             '常规模式下没有远程服务，QQ 登录方式没有意义，直接藏掉
             ApplyLoginTypeVisibility()
             If FrmLaunchRight IsNot Nothing Then
-                FrmLaunchRight.ApplyOfflineUi()
+                '走整段重排：切模式会改变服务器卡片该不该出现在主页上，
+                '只改可见性的话，卡片可能压根不在控件树里，指引按钮就跟着没了
+                FrmLaunchRight.ReloadForOfflineSettingChange()
                 FrmLaunchRight.ReloadForGroupChange()
             End If
             If FrmGroupStar IsNot Nothing Then FrmGroupStar.ApplyOfflineUi()

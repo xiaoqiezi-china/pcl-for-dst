@@ -74,15 +74,17 @@ Public Class PageLaunchRight
         Dim Offline As Boolean = DstBot.IsOffline
         Dim Vis As Visibility = If(Offline, Visibility.Collapsed, Visibility.Visible)
         If CardDstServers IsNot Nothing Then
-            CardDstServers.Visibility = If(Offline AndAlso Not ShowServersInOffline, Visibility.Collapsed, Visibility.Visible)
+            '指引还没被点过时，哪怕是常规模式下关了「显示服务器列表」也得把卡片露出来，
+            '否则按钮藏在收起的卡片里，用户永远看不到它
+            CardDstServers.Visibility =
+                If(Offline AndAlso Not ShowServersInOffline AndAlso Not NeedNoServerHelp, Visibility.Collapsed, Visibility.Visible)
         End If
         '「修改群聊」只对在线模式有意义：常规模式下根本拉不到群列表，
         '留个按不动的按钮只会让人以为坏了
         If BtnDstChangeGroup IsNot Nothing Then BtnDstChangeGroup.Visibility = Vis
         '「为什么没有服务器？」只在常规模式下显示，且只提示一次
         If BtnDstNoServerHelp IsNot Nothing Then
-            BtnDstNoServerHelp.Visibility =
-                If(Offline AndAlso Not Settings.Get(Of Boolean)("DstNoServerHelpShown"), Visibility.Visible, Visibility.Collapsed)
+            BtnDstNoServerHelp.Visibility = NeedNoServerHelp.ToVisibility
         End If
         If CardDstReport IsNot Nothing Then CardDstReport.Visibility = Vis
         If CardDstBot IsNot Nothing Then CardDstBot.Visibility = Vis
@@ -101,6 +103,18 @@ Public Class PageLaunchRight
     Public ReadOnly Property ShowServersInOffline As Boolean
         Get
             Return Settings.Get(Of Boolean)("DstOfflineShowServers")
+        End Get
+    End Property
+    ''' <summary>
+    ''' 常规模式下「为什么没有服务器？」的指引是否还需要露出来。
+    ''' <para>
+    ''' 只要还没被点过一次就必定为 True：这条指引要在用户被"空列表"卡住之前
+    ''' 一定能看到，不能被主页卡片开关或「显示服务器列表」开关顺手藏掉。
+    ''' </para>
+    ''' </summary>
+    Public ReadOnly Property NeedNoServerHelp As Boolean
+        Get
+            Return DstBot.IsOffline AndAlso Not Settings.Get(Of Boolean)("DstNoServerHelpShown")
         End Get
     End Property
     ''' <summary>深浅色切换后重建卡片，让代码生成的控件用上新配色。</summary>
@@ -123,7 +137,10 @@ Public Class PageLaunchRight
     Private Sub ApplyHomeLayout()
         If PanDstCards Is Nothing Then Return
         PanDstCards.Children.Clear()
-        Dim ShowServerCard As Boolean = DstBot.HomeShow("servers") OrElse (DstBot.IsOffline AndAlso ShowServersInOffline)
+        'NeedNoServerHelp 也要算进来：指引没被点过时，这张卡片是它的唯一载体，
+        '主页卡片开关关掉服务器卡片也不能把指引一起吞掉
+        Dim ShowServerCard As Boolean =
+            DstBot.HomeShow("servers") OrElse (DstBot.IsOffline AndAlso ShowServersInOffline) OrElse NeedNoServerHelp
         For Each Key In DstBot.HomeOrder()
             Select Case Key
                 Case "servers"

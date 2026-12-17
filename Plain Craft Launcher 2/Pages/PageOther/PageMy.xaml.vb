@@ -1,5 +1,6 @@
 Imports System.Windows.Threading
 Imports System.Windows.Controls.Primitives
+Imports System.Text.RegularExpressions
 
 ''' <summary>
 ''' 我的页面。左侧选择分类，右侧显示对应内容。
@@ -27,6 +28,7 @@ Public Class PageMy
     Private WardrobeSkins As New List(Of ModWardrobe.WardrobeSkin)
     Private WardrobeSelectedId As String = ""
     Private WardrobeApplying As Boolean = False
+    Private WardrobeImportingMs As Boolean = False
     Private OfficialSkinLoading As Boolean = False
     ''' <summary>正版皮肤卡片预览对应的皮肤地址，用于判断是否需要重新生成。</summary>
     Private OfficialThumbnailSource As String = ""
@@ -96,8 +98,10 @@ Public Class PageMy
         BtnSelectCancel.Logo = Logo.IconButtonCross
         '衣柜按钮
         BtnWardrobeImport.Logo = Logo.IconButtonOpen
+        BtnWardrobeImportMs.Logo = Logo.IconButtonMojang
         BtnWardrobeApply.Logo = Logo.IconButtonSkin
         BtnWardrobeDelete.Logo = Logo.IconButtonDelete
+        BtnWardrobeImportMs.ToolTip = "按正版用户名下载该玩家的皮肤并加入衣柜"
         BtnWardrobeApply.ToolTip = "把选中的皮肤上传到当前登录的正版账号"
         BtnWardrobeDelete.ToolTip = "从衣柜删除选中的皮肤"
         BtnActionIdle.ToolTip = "站立"
@@ -811,6 +815,40 @@ Public Class PageMy
             WardrobeSelectedId = LastSkin.Id
             RefreshWardrobe(Rebuild:=True)
         End If
+    End Sub
+
+    ''' <summary>
+    ''' 输入正版用户名，下载该玩家的皮肤并作为文件导入衣柜。
+    ''' </summary>
+    Private Sub BtnWardrobeImportMs_Click(sender As Object, e As RouteEventArgs) Handles BtnWardrobeImportMs.Click
+        If WardrobeImportingMs Then
+            Hint("正在从正版导入皮肤，请稍候……")
+            Return
+        End If
+        Dim PlayerName As String = MyMsgBoxInput("从正版导入",
+            "输入正版用户名，启动器会自动下载该玩家正在使用的皮肤并加入衣柜。",
+            HintText:="正版用户名")
+        If PlayerName Is Nothing Then Return
+        PlayerName = PlayerName.Trim()
+        If Not Regex.IsMatch(PlayerName, "^[A-Za-z0-9_]{3,16}$") Then
+            Hint("正版用户名只能由 3~16 位字母、数字或下划线组成", HintType.Red)
+            Return
+        End If
+        WardrobeImportingMs = True
+        BtnWardrobeImportMs.IsEnabled = False
+        Hint($"正在下载 {PlayerName} 的皮肤……")
+        RunInNewThread(
+        Sub()
+            Dim Skin As ModWardrobe.WardrobeSkin = ModWardrobe.WardrobeImportFromMs(PlayerName)
+            RunInUi(
+            Sub()
+                WardrobeImportingMs = False
+                BtnWardrobeImportMs.IsEnabled = True
+                If Skin Is Nothing Then Return
+                WardrobeSelectedId = Skin.Id
+                RefreshWardrobe(Rebuild:=True)
+            End Sub)
+        End Sub, "Wardrobe Import From Ms")
     End Sub
 
     ''' <summary>
