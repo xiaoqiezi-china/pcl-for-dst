@@ -6,10 +6,25 @@
     PanScroll="PanBack">
     <Grid>
         <Grid x:Name="PanAllBack">
-            <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
-                <StackPanel Name="PanMain" Margin="25,25,25,10" Grid.IsSharedSizeScope="True" />
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid x:Name="PanToolbar" Margin="25,25,25,12" Height="40" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <local:MySearchBox x:Name="SearchBox" HintText="搜索版本名称" />
+                <local:MyIconButton Grid.Column="1" x:Name="BtnAddGroup" Width="26" Height="26" Margin="7,0,0,0" LogoScale="0.9" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="新建分组" Logo="F0 M2,12 A10,10 0 1 1 22,12 A10,10 0 1 1 2,12 Z M4.5,12 A7.5,7.5 0 1 0 19.5,12 A7.5,7.5 0 1 0 4.5,12 Z M10.75,6 H13.25 V10.75 H18 V13.25 H13.25 V18 H10.75 V13.25 H6 V10.75 H10.75 Z" />
+                <local:MyIconButton Grid.Column="2" x:Name="BtnSort" Width="26" Height="26" Margin="5,0,0,0" LogoScale="0.72" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="排序：首字母" Logo="M4,3 H20 V6 H4 Z M4,10 H16 V13 H4 Z M4,17 H12 V20 H4 Z M18,14 H21 V21 H24 L19.5,27 L15,21 H18 Z" />
+            </Grid>
+            <local:MyScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
+                <StackPanel Name="PanMain" Margin="25,0,25,10" Grid.IsSharedSizeScope="True" />
             </local:MyScrollViewer>
-            <local:MyCard HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" x:Name="PanEmpty" UseAnimation="False">
+            <TextBlock Grid.Row="1" x:Name="LabNoMatch" Visibility="Collapsed" Text="没有匹配的版本" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,48,0,0" Foreground="{DynamicResource ColorBrushGray3}" />
+            <local:MyCard Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="40" x:Name="PanEmpty" UseAnimation="False">
                 <StackPanel Margin="20,17">
                     <TextBlock Name="LabEmptyTitle" Margin="0,0,0,9" HorizontalAlignment="Center" Text="无可用版本" FontSize="19" UseLayoutRounding="True" SnapsToDevicePixels="True" Foreground="{DynamicResource ColorBrush3}" />
                     <Rectangle HorizontalAlignment="Stretch" Height="2" Fill="{DynamicResource ColorBrush3}" />

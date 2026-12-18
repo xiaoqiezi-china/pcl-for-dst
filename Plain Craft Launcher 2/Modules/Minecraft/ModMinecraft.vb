@@ -879,6 +879,13 @@ ExitDataLoad:
             Catch ex As Exception
                 Logger.Warn(ex, "重命名版本 json 失败")
             End Try
+            '版本列表页按版本文件夹名记录人工分组和安装时间；目录移动成功后同步改名，避免归属丢失。
+            Try
+                Dim FolderRoot As String = PathUtils.RemoveLastPart(PathUtils.RemoveLastPart(OldPath))
+                ModInstanceGroup.RenameVersion(FolderRoot, OldName, NewName)
+            Catch ex As Exception
+                Logger.Warn(ex, $"迁移版本 {OldName} 的分组归属失败")
+            End Try
             Return New McInstance(NewPath).Load()
         End Function
 
@@ -1084,6 +1091,12 @@ ExitDataLoad:
             '不可用
             If Not FolderList.Any() Then
                 WriteIni(PathMc & "PCL.ini", "InstanceCache", "") '清空缓存
+                '连最后一个版本也被删除时同样需要清理它的旧分组与安装时间，否则重新创建同名版本会继承旧状态。
+                Try
+                    ModInstanceGroup.PruneAssignments(PathMc, FolderInfos.Select(Function(folder) folder.Name))
+                Catch ex As Exception
+                    Logger.Warn(ex, "清理版本分组元数据失败")
+                End Try
                 McInstanceListPublish(New Dictionary(Of McInstanceCardType, List(Of McInstance)), True, Generation)
                 GoTo OnLoaded
             End If
@@ -1124,6 +1137,19 @@ ExitDataLoad:
             '最终分类与排序
             Dim FinalResult As Dictionary(Of McInstanceCardType, List(Of McInstance)) = ClassifyInstances(ParsedList)
             If Generation <> McInstanceListGeneration Then Return '本次加载已被取代，不要把旧结果写回去
+            '完整加载成功后维护自定义分组元数据：清理已删除版本的人工归属，记录首次看到的安装时间。
+            '失败只记日志，分组文件的问题不能影响版本列表加载。
+            Try
+                '按已枚举的文件夹名清理，保留 .pclignore、空目录及暂时解析失败的版本所对应的分组和安装时间。
+                ModInstanceGroup.PruneAssignments(PathMc, FolderInfos.Select(Function(folder) folder.Name))
+                Dim ObservedTimes As New Dictionary(Of String, DateTime)(StringComparer.OrdinalIgnoreCase)
+                For Each Instance As McInstance In ParsedList
+                    ObservedTimes(Instance.Name) = ModInstanceGroup.GetObservedInstalledTime(Instance.PathVersion)
+                Next
+                ModInstanceGroup.RecordInstallTimes(PathMc, ObservedTimes)
+            Catch ex As Exception
+                Logger.Warn(ex, "维护版本分组元数据失败")
+            End Try
             McInstanceList = FinalResult
             McInstanceListPublish(FinalResult, True, Generation)
 

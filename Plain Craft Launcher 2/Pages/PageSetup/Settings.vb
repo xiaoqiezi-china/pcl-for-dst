@@ -119,7 +119,8 @@ Public Class Settings
         New Setting("LaunchArgumentWindowWidth", 854),
         New Setting("LaunchArgumentWindowHeight", 480),
         New Setting("LaunchArgumentWindowType", 1),
-        New Setting("LaunchArgumentHanhua", 2), '档位见 ModHanhua.HanhuaMode：0 无，1 仅汉化资源包，2 全部启用，3 仅通用拼音搜索
+        New Setting("LaunchArgumentHanhua", 0), '默认不自动下载或启用汉化；用户可在设置中自行选择。档位见 ModHanhua.HanhuaMode：0 无，1 仅汉化资源包，2 全部启用，3 仅通用拼音搜索
+        New Setting("LaunchArgumentHanhuaDefaultOffMigrated", False), '旧版本自动保存的“全部启用”默认值是否已迁移为不自动汉化
         New Setting("LaunchArgumentRam", False, Source:=Sources.Registry),
         New Setting("LaunchAdvanceJvm", "-XX:-OmitStackTraceInFastThrow -Djdk.lang.Process.allowAmbiguousCommands=True -Dfml.ignoreInvalidMinecraftCertificates=True -Dfml.ignorePatchDiscrepancies=True"),
         New Setting("LaunchAdvanceGame", ""),
@@ -509,6 +510,21 @@ Public Class Settings
                 Return HasIniKey(Instance.PathVersion & "PCL\Setup.ini", Key)
         End Select
     End Function
+
+    ''' <summary>旧版本曾将自动汉化的默认“全部启用”写入配置。升级时将其改回不自动汉化一次。
+    ''' 用户升级后仍可在设置中重新选择任意档位；迁移标记避免覆盖之后主动选择的“全部启用”。</summary>
+    Public Shared Sub EnsureAutoLocalizationDefaultOff()
+        Try
+            If Settings.Get(Of Boolean)("LaunchArgumentHanhuaDefaultOffMigrated") Then Return
+            If Settings.Get(Of Integer)("LaunchArgumentHanhua") = 2 Then
+                Settings.Set("LaunchArgumentHanhua", 0)
+                Logger.Info("已将旧版自动保存的自动汉化默认值改为不自动汉化；可在启动设置中重新启用")
+            End If
+            Settings.Set("LaunchArgumentHanhuaDefaultOffMigrated", True)
+        Catch ex As Exception
+            Logger.Warn(ex, "迁移自动汉化默认值失败")
+        End Try
+    End Sub
 
 #Region "DES 加密"
 

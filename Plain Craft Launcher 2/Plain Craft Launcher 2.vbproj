@@ -290,6 +290,7 @@
     <Compile Include="Modules\ModDevelop.vb" />
     <Compile Include="Modules\Minecraft\ModWatcher.vb" />
     <Compile Include="Modules\Minecraft\ModPlayTime.vb" />
+    <Compile Include="Modules\Minecraft\ModInstanceGroup.vb" />
     <Compile Include="Modules\Wardrobe\ModWardrobe.vb" />
     <Compile Include="Modules\Minecraft\ModCleanroom.vb" />
     <Compile Include="Modules\ModSecret.vb" />

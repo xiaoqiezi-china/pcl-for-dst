@@ -66,18 +66,15 @@ Public Class PageLaunchRight
     End Sub
 
     ''' <summary>
-    ''' 离线模式下把公告与机器人卡片隐藏。服务器卡片取决于设置：
-    ''' 默认仍然显示，因为用户自己添加的服务器在离线时也能探测。
+    ''' 离线模式下把公告与机器人卡片隐藏。服务器卡片由 ShouldShowServerCard 决定，
+    ''' 常规模式服从「显示服务器列表」，在线沿用主页卡片设置。
     ''' 公开给外部在切换模式后调用。
     ''' </summary>
     Public Sub ApplyOfflineUi()
         Dim Offline As Boolean = DstBot.IsOffline
         Dim Vis As Visibility = If(Offline, Visibility.Collapsed, Visibility.Visible)
         If CardDstServers IsNot Nothing Then
-            '指引还没被点过时，哪怕是常规模式下关了「显示服务器列表」也得把卡片露出来，
-            '否则按钮藏在收起的卡片里，用户永远看不到它
-            CardDstServers.Visibility =
-                If(Offline AndAlso Not ShowServersInOffline AndAlso Not NeedNoServerHelp, Visibility.Collapsed, Visibility.Visible)
+            CardDstServers.Visibility = If(ShouldShowServerCard(), Visibility.Visible, Visibility.Collapsed)
         End If
         '「修改群聊」只对在线模式有意义：常规模式下根本拉不到群列表，
         '留个按不动的按钮只会让人以为坏了
@@ -99,17 +96,22 @@ Public Class PageLaunchRight
         End If
     End Sub
 
-    ''' <summary>离线模式下是否仍然展示服务器列表卡片（只显示用户自己添加的服务器）。</summary>
+    ''' <summary>常规模式下是否展示服务器卡片（只显示用户自己添加的服务器）。</summary>
     Public ReadOnly Property ShowServersInOffline As Boolean
         Get
             Return Settings.Get(Of Boolean)("DstOfflineShowServers")
         End Get
     End Property
+
+    ''' <summary>服务器卡片是否出现在主页。常规模式只看「显示服务器列表」；在线模式沿用主页卡片的独立开关。</summary>
+    Private Function ShouldShowServerCard() As Boolean
+        If DstBot.IsOffline Then Return ShowServersInOffline
+        Return DstBot.HomeShow("servers")
+    End Function
     ''' <summary>
-    ''' 常规模式下「为什么没有服务器？」的指引是否还需要露出来。
+    ''' 常规模式下「为什么没有服务器？」的指引是否还需要显示在服务器卡片中。
     ''' <para>
-    ''' 只要还没被点过一次就必定为 True：这条指引要在用户被"空列表"卡住之前
-    ''' 一定能看到，不能被主页卡片开关或「显示服务器列表」开关顺手藏掉。
+    ''' 未被点过就保持 True；关闭「显示服务器列表」时整个服务器卡片不呈现，重新打开才会显示指引。
     ''' </para>
     ''' </summary>
     Public ReadOnly Property NeedNoServerHelp As Boolean
@@ -129,18 +131,11 @@ Public Class PageLaunchRight
             Logger.Warn(ex, "重建主页配色失败")
         End Try
     End Sub
-    ''' <summary>
-    ''' 按设置里的顺序与开关重排三张帝释天卡片。
-    ''' 服务器卡片在离线模式下由「显示服务器列表」开关单独控制，
-    ''' 因此即使主页卡片设置里关掉了它，常规模式下勾选该开关也应当出现。
-    ''' </summary>
+    ''' <summary>按设置里的顺序与开关重排主页卡片。服务器卡片在常规模式下只服从「显示服务器列表」。</summary>
     Private Sub ApplyHomeLayout()
         If PanDstCards Is Nothing Then Return
         PanDstCards.Children.Clear()
-        'NeedNoServerHelp 也要算进来：指引没被点过时，这张卡片是它的唯一载体，
-        '主页卡片开关关掉服务器卡片也不能把指引一起吞掉
-        Dim ShowServerCard As Boolean =
-            DstBot.HomeShow("servers") OrElse (DstBot.IsOffline AndAlso ShowServersInOffline) OrElse NeedNoServerHelp
+        Dim ShowServerCard As Boolean = ShouldShowServerCard()
         For Each Key In DstBot.HomeOrder()
             Select Case Key
                 Case "servers"
@@ -373,6 +368,14 @@ Public Class PageLaunchRight
     ''' </summary>
     Private Sub RefreshServerList(Optional IsLoading As Boolean = False)
         If PanDstServers Is Nothing Then Return
+        If Not ShouldShowServerCard() Then
+            '卡片关掉后也撤下绑定，避免后台探测回调或延迟刷新重新填充已经不显示的列表。
+            PanDstServers.Children.Clear()
+            SyncLock ChipBindLock
+                ChipBinders.Clear()
+            End SyncLock
+            Return
+        End If
 
         '来源一：机器人下发的服务器。取快照，避免刷新过程中被别的线程改掉。
         '离线模式下不显示远程列表——那批数据本来就拉不到，留着只会显示上一份的陈旧内容

@@ -334,6 +334,8 @@ Public Class PageLaunchLeft
         End If
         'QQ 形态优先级最高，不受版本级登录设置的干扰
         If Settings.Get(Of Boolean)("DstQqMode") Then LoginPageType = 2
+        '常规模式下隐藏独立的 QQ 登录页；只将当前显示回退到离线页，不改写版本的登录偏好。
+        If LoginPageType = 5 AndAlso DstBot.IsOffline Then LoginPageType = 0
 
         Select Case LoginPageType
             Case 2 'QQ 绑定形态
@@ -827,17 +829,21 @@ Finish:
 
     ''' <summary>
     ''' 按当前模式决定登录方式按钮的可见性。
-    ''' 常规模式下没有远程服务，QQ 登录没有意义。
+    ''' 常规模式下仅保留正版、离线选项；独立的 QQ 登录与 QQ 群入口都隐藏，在线模式才显示。
     ''' </summary>
     Private Sub ApplyLoginTypeVisibility()
         If RadioLoginTypeQq Is Nothing Then Return
-        RadioLoginTypeQq.Visibility = If(DstBot.IsOffline, Visibility.Collapsed, Visibility.Visible)
+        Dim QQVisibility As Visibility = If(DstBot.IsOffline, Visibility.Collapsed, Visibility.Visible)
+        RadioLoginTypeQq.Visibility = QQVisibility
+        If RadioLoginType6 IsNot Nothing Then RadioLoginType6.Visibility = QQVisibility
     End Sub
     ''' <summary>模式切换后把主页与 QQ 页一起刷新。</summary>
     Public Sub RefreshDependentViewsAfterModeChange()
         Try
             '常规模式下没有远程服务，QQ 登录方式没有意义，直接藏掉
             ApplyLoginTypeVisibility()
+            '若原先正停留在独立的 QQ 登录页，进入常规模式后应回退到正版/离线页，不能留下已隐藏的页面。
+            If DstBot.IsOffline AndAlso PageCurrent = PageType.DstMode Then RefreshPage(True, False)
             If FrmLaunchRight IsNot Nothing Then
                 '走整段重排：切模式会改变服务器卡片该不该出现在主页上，
                 '只改可见性的话，卡片可能压根不在控件树里，指引按钮就跟着没了
