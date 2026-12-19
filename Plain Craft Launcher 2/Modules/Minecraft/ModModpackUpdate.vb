@@ -30,6 +30,51 @@ End Class
 ''' </summary>
 Public Module ModModpackUpdate
 
+    ''' <summary>本次覆盖更新的暂存清单与回滚记录，仅属于当前一次任务。所有路径都是规范化后的实际路径。</summary>
+    Private Class PackUpdateStagingPlan
+        ''' <summary>清单要求下载的全部目标文件；提交前必须逐个核对存在。</summary>
+        Public ReadOnly ExpectedDownloads As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        ''' <summary>准备阶段实际复制成功的配置相对路径（统一用 /）。</summary>
+        Public ReadOnly ExpectedOverrides As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        ''' <summary>即将被覆盖的原有配置：键为相对路径，值为它原来是否存在。备份保存在 BackupRoot。</summary>
+        Public ReadOnly BackedUpOverrides As New Dictionary(Of String, Boolean)(StringComparer.OrdinalIgnoreCase)
+        ''' <summary>已开始覆盖的配置相对路径；失败时这些目标都要恢复旧内容或删除新建文件。</summary>
+        Public ReadOnly AppliedOverrides As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        ''' <summary>本次任务专用的配置备份目录，位于任务临时目录内。</summary>
+        Public BackupRoot As String = ""
+    End Class
+
+    ''' <summary>把目录规范成完整路径并保留且仅保留一个结尾分隔符。</summary>
+    Private Function NormalizeModpackFolder(Folder As String) As String
+        Return IO.Path.GetFullPath(Folder).TrimEnd(IO.Path.DirectorySeparatorChar, IO.Path.AltDirectorySeparatorChar) & IO.Path.DirectorySeparatorChar
+    End Function
+
+    ''' <summary>把清单/配置中的相对文件路径解析到指定根目录内，拒绝目录本身、绝对路径和越界路径。</summary>
+    Private Function TryResolveModpackChild(RootFolder As String, RelativePath As String, ByRef FullPath As String) As Boolean
+        Try
+            Dim Root As String = NormalizeModpackFolder(RootFolder)
+            If String.IsNullOrWhiteSpace(RelativePath) Then Return False
+            Dim Clean As String = RelativePath.Trim.TrimStart(IO.Path.DirectorySeparatorChar, IO.Path.AltDirectorySeparatorChar)
+            If Clean = "" Then Return False
+            Dim Candidate As String = IO.Path.GetFullPath(IO.Path.Combine(Root, Clean.Replace("/"c, IO.Path.DirectorySeparatorChar)))
+            If Candidate.Length <= Root.Length OrElse Not Candidate.StartsWith(Root, StringComparison.OrdinalIgnoreCase) Then Return False
+            FullPath = Candidate
+            Return True
+        Catch
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>取根目录内某个完整路径的相对部分，用作清单与备份的稳定键。</summary>
+    Private Function GetModpackRelativePath(RootFolder As String, FullPath As String) As String
+        Dim Root As String = NormalizeModpackFolder(RootFolder)
+        Dim Full As String = IO.Path.GetFullPath(FullPath)
+        If Full.Length <= Root.Length OrElse Not Full.StartsWith(Root, StringComparison.OrdinalIgnoreCase) Then
+            Throw New ArgumentException("目标文件不在指定的暂存目录内。", NameOf(FullPath))
+        End If
+        Return Full.Substring(Root.Length).Replace(IO.Path.DirectorySeparatorChar, "/"c)
+    End Function
+
 #Region "来源记录"
 
     '版本配置文件里存放来源信息的键名
@@ -370,11 +415,13 @@ Public Module ModModpackUpdate
         Dim GameVersion As String = If(OldSource IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(OldSource.GameVersion),
                                        OldSource.GameVersion, Instance.Version.VanillaName)
 
-        Dim WorkFolder As String = RequestTaskTempFolder()
+        Dim WorkFolder As String = NormalizeModpackFolder(RequestTaskTempFolder())
         Dim LocalPack As String = WorkFolder & "manual." & If(PathUtils.GetExtension(PackFile) = "mrpack", "mrpack", "zip")
-        Dim ExtractFolder As String = WorkFolder & "extract"
-        Dim StagingRoot As String = WorkFolder & "staging"
-        Dim OverrideStage As String = WorkFolder & "overrides"
+        Dim ExtractFolder As String = WorkFolder & "extract\"
+        Dim StagingRoot As String = WorkFolder & "staging\"
+        Dim OverrideStage As String = WorkFolder & "overrides\"
+        '配置原内容备份与待覆盖清单，提交失败时恢复，不进入游戏版本目录。
+        Dim Plan As New PackUpdateStagingPlan With {.BackupRoot = WorkFolder & "rollback-overrides\"}
         '记录本次实际用到的来源：清单里没写工程信息就留 Nothing，不臆造
         Dim NewSource As ModpackSource = Nothing
 
@@ -388,7 +435,7 @@ Public Module ModModpackUpdate
         '2. 解压、准备模组清单与配置暂存区（此时不动游戏文件）
         Loaders.Add(New LoaderTask(Of Integer, List(Of NetFile))("解析整合包",
             Sub(Task)
-                Task.Output = PrepareUpdate(Task, LocalPack, ExtractFolder, StagingRoot, OverrideStage, GameVersion)
+                Task.Output = PrepareUpdate(Task, LocalPack, ExtractFolder, StagingRoot, OverrideStage, GameVersion, Plan)
             End Sub) With {.ProgressWeight = 3, .Block = True})
         '3. 加载器换成暂不支持的种类时，必须在动游戏文件之前就停下
         '输入输出都用 List(Of NetFile)：LoaderCombo 只认 LoaderTask 的 Output 作为下一个加载器的 Input，
@@ -405,8 +452,8 @@ Public Module ModModpackUpdate
             Sub(Task)
                 '清单里带了工程信息才记录来源：这样更新完就能认回自己是从哪下的
                 NewSource = ReadSourceFromPack(ExtractFolder, GameVersion)
-                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods", OverrideStage, ExtractFolder,
-                             GameVersion, NewSource, OldSource)
+                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder,
+                             GameVersion, NewSource, OldSource, Plan)
             End Sub) With {.ProgressWeight = 8, .Block = True})
         '6. 收尾：清理临时目录
         Loaders.Add(New LoaderTask(Of Integer, Integer)("整理整合包更新",
@@ -518,11 +565,12 @@ Public Module ModModpackUpdate
         If String.IsNullOrWhiteSpace(GameVersion) Then GameVersion = Instance.Version.VanillaName
 
         '安装包、解压目录、模组暂存区、配置暂存区全在任务临时目录，流程结束时清掉
-        Dim WorkFolder As String = RequestTaskTempFolder()
+        Dim WorkFolder As String = NormalizeModpackFolder(RequestTaskTempFolder())
         Dim PackFile As String = WorkFolder & "switch." & If(Source.Platform = "CurseForge", "zip", "mrpack")
         Dim ExtractFolder As String = WorkFolder & "extract\"
         Dim StagingRoot As String = WorkFolder & "staging\"
         Dim OverrideStage As String = WorkFolder & "overrides\"
+        Dim Plan As New PackUpdateStagingPlan With {.BackupRoot = WorkFolder & "rollback-overrides\"}
 
         Dim NewSource As New ModpackSource With {
             .Platform = Source.Platform,
@@ -542,7 +590,7 @@ Public Module ModModpackUpdate
         '2. 解压安装包，准备模组清单与配置暂存区（此时不动游戏文件）
         Loaders.Add(New LoaderTask(Of Integer, List(Of NetFile))("解析新的安装包",
             Sub(Task)
-                Task.Output = PrepareUpdate(Task, PackFile, ExtractFolder, StagingRoot, OverrideStage, GameVersion)
+                Task.Output = PrepareUpdate(Task, PackFile, ExtractFolder, StagingRoot, OverrideStage, GameVersion, Plan)
             End Sub) With {.ProgressWeight = 3, .Block = True})
         '3. 加载器换成暂不支持的种类时，必须在动游戏文件之前就停下
         '输入输出都用 List(Of NetFile)：LoaderCombo 只认 LoaderTask 的 Output 作为下一个加载器的 Input，
@@ -557,7 +605,7 @@ Public Module ModModpackUpdate
         '5. 全部就绪后才提交：换模组、覆盖配置、换加载器、写来源
         Loaders.Add(New LoaderTask(Of Integer, Integer)("切换到新版本",
             Sub(Task)
-                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder, GameVersion, NewSource, Source)
+                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder, GameVersion, NewSource, Source, Plan)
             End Sub) With {.ProgressWeight = 8, .Block = True})
         '6. 收尾：清理临时目录
         Loaders.Add(New LoaderTask(Of Integer, Integer)("整理整合包切换",
@@ -668,117 +716,159 @@ Public Module ModModpackUpdate
     Private Function PrepareUpdate(Task As LoaderTask(Of Integer, List(Of NetFile)),
                                    PackFile As String, ExtractFolder As String,
                                    StagingRoot As String, OverrideStage As String,
-                                   GameVersion As String) As List(Of NetFile)
-        'CurseForge 分支会自己拼 mods 子目录，所以暂存根目录就是父级
+                                   GameVersion As String, Plan As PackUpdateStagingPlan) As List(Of NetFile)
+        '所有根目录先规范化；配置目标必须从带结尾分隔符的暂存根目录派生。
+        ExtractFolder = NormalizeModpackFolder(ExtractFolder)
+        StagingRoot = NormalizeModpackFolder(StagingRoot)
+        OverrideStage = NormalizeModpackFolder(OverrideStage)
         Dim StagingMods As String = StagingRoot & "mods\"
+        Plan.ExpectedDownloads.Clear()
+        Plan.ExpectedOverrides.Clear()
         DirectoryUtils.Delete(ExtractFolder)
         DirectoryUtils.Delete(StagingRoot)
         DirectoryUtils.Delete(OverrideStage)
         FileUtils.ExtractToDirectory(PackFile, ExtractFolder, Task.CreateCancellationToken(),
                                      Task.CreateSyncProgressProvider(ToPercentage:=0.5))
-        Dim BaseFolder As String = FindPackRoot(ExtractFolder)
-        DirectoryUtils.Create(StagingMods)
-        Task.Progress = 0.6
-        '配置先整份复制到暂存区，真正覆盖放到下载全部成功之后
-        Dim OverrideFolders As New List(Of String)
-        CollectOverrideFolders(BaseFolder, ExtractFolder, OverrideFolders)
-        Dim StagedFiles As Integer = 0
-        For Each OverrideFolder In OverrideFolders
-            If Not DirectoryUtils.Exists(OverrideFolder) Then Continue For
-            For Each Relative In EnumerateOverrideFiles(OverrideFolder)
-                If IsProtectedPath(Relative) Then Continue For
-                Try
-                    Dim TargetFile As String = OverrideStage & Relative
-                    DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
-                    FileUtils.Copy(OverrideFolder & Relative, TargetFile)
-                    StagedFiles += 1
-                Catch ex As Exception
-                    Logger.Warn(ex, $"暂存整合包配置失败：{Relative}")
-                End Try
-            Next
-        Next
-        Logger.Info($"整合包更新：已暂存 {StagedFiles} 个配置文件")
-        Task.Progress = 0.75
-        '按新清单生成模组下载信息，目标全在暂存区
-        Dim Files As New List(Of NetFile)
+        Dim BaseFolder As String = NormalizeModpackFolder(FindPackRoot(ExtractFolder))
         Dim Manifest As JObject = ReadPackManifest(BaseFolder, ExtractFolder)
         If Manifest Is Nothing Then Throw New Exception("解压后的整合包里找不到 manifest.json 或 modrinth.index.json，无法确定模组清单")
         If Manifest("files") Is Nothing Then Throw New Exception("整合包清单里没有 files 项，无法确定要下载哪些模组")
+        DirectoryUtils.Create(StagingMods)
+        DirectoryUtils.Create(OverrideStage)
+        Task.Progress = 0.6
+        '配置全部先复制到暂存区；任何文件写不进去都必须中止。复制成功不代表可以忽略失败。
+        Dim OverrideFolders As New List(Of String)
+        CollectOverrideFolders(BaseFolder, ExtractFolder, OverrideFolders)
+        For Each OverrideFolder In OverrideFolders
+            If Not DirectoryUtils.Exists(OverrideFolder) Then Continue For
+            For Each Relative In EnumerateOverrideFiles(OverrideFolder)
+                If IsProtectedPath(Relative) Then
+                    Logger.Info($"整合包更新：保留受保护的存档或来源记录，不覆盖 {Relative}")
+                    Continue For
+                End If
+                Dim TargetFile As String = Nothing
+                If Not TryResolveModpackChild(OverrideStage, Relative, TargetFile) Then
+                    Throw New Exception($"整合包配置路径无效，无法安全暂存：{Relative}")
+                End If
+                Try
+                    DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
+                    FileUtils.Copy(PathUtils.AddSlashSuffix(OverrideFolder) & Relative, TargetFile)
+                Catch ex As Exception
+                    Throw New Exception($"暂存整合包配置失败：{Relative}", ex)
+                End Try
+                Plan.ExpectedOverrides.Add(GetModpackRelativePath(OverrideStage, TargetFile))
+            Next
+        Next
+        '逐一核对计划中的配置都已真正落到暂存目录，避免把失败当成功带入提交阶段。
+        For Each Relative In Plan.ExpectedOverrides
+            Dim Expected As String = Nothing
+            If Not TryResolveModpackChild(OverrideStage, Relative, Expected) OrElse Not FileUtils.Exists(Expected) Then
+                Throw New Exception($"整合包配置未完整暂存，已中止更新：{Relative}")
+            End If
+        Next
+        Logger.Info($"整合包更新：已暂存 {Plan.ExpectedOverrides.Count} 个配置文件")
+        Task.Progress = 0.75
+        '按新清单生成全部待安装文件的下载信息，目标保持在暂存区镜像目录。
+        Dim Files As New List(Of NetFile)
         Dim TargetVersion As New McVersion(GameVersion)
         For Each Loader In InstanceModLoaders(Manifest)
             If Loader.Key = ModLoaders.None Then Continue For
             TargetVersion.ModLoaderVersions(Loader.Key) = Loader.Value
         Next
+        Dim SkippedOptional As Integer = 0
         If MeaningItIsCurseForge(Manifest) Then
-            'CurseForge 清单里只有 fileID，必须批量换成下载地址：一个文件一次请求会被限流
+            'CurseForge 清单里只有 fileID，必须批量换成下载地址：一个文件一次请求会被限流。
             Dim FileIds As New List(Of String)
             For Each Entry In Manifest("files")
                 If Entry("required") IsNot Nothing AndAlso Not Entry("required").ToObject(Of Boolean) Then
-                    Logger.Info($"跳过可选模组：fileID {Entry("fileID")}")
+                    SkippedOptional += 1
+                    Logger.Info($"整合包更新：跳过清单标为可选的文件，fileID {Entry("fileID")}")
                     Continue For
                 End If
-                Dim FileId As String = If(Entry("fileID"), "").ToString
-                If FileId <> "" Then FileIds.Add(FileId)
+                Dim FileId As String = If(Entry("fileID"), "").ToString.Trim
+                If FileId = "" Then Throw New Exception("CurseForge 整合包清单中有必需的模组缺少 fileID，无法验证完整性，已中止更新。")
+                FileIds.Add(FileId)
             Next
-            Files.AddRange(BuildCurseForgeNetFiles(FileIds, StagingMods, GameVersion, TargetVersion))
+            '暂存根是父级，CurseForge 分支会按资源类型自己拼 mods / resourcepacks / shaderpacks 子目录。
+            For Each Item In BuildCurseForgeNetFiles(FileIds, StagingRoot, GameVersion, TargetVersion)
+                Dim RelativePath As String = GetModpackRelativePath(StagingRoot, Item.LocalPath)
+                If IsProtectedPath(RelativePath) Then
+                    Logger.Info($"整合包更新：跳过会触及存档或来源记录的清单文件：{RelativePath}")
+                    Continue For
+                End If
+                If Not Plan.ExpectedDownloads.Add(Item.LocalPath) Then
+                    Throw New Exception($"整合包清单中有多个必需文件指向同一目标，无法保证全部安装：{RelativePath}")
+                End If
+                Files.Add(Item)
+            Next
         Else
-            'Modrinth 清单里直接给了下载地址
+            'Modrinth 清单 files 可按相对路径放模组、资源包、配置等任意文件，不只是 mods/。
+            Dim EntryIndex As Integer = -1
             For Each Entry In Manifest("files")
-                Try
-                    'env 里声明不支持的项（例如仅服务端 Mod）不该装到客户端
-                    If Entry("env") IsNot Nothing AndAlso Entry("env")("client") IsNot Nothing Then
-                        Dim Client As String = Entry("env")("client").ToString
-                        If Client = "unsupported" OrElse Client = "optional" Then Continue For
+                EntryIndex += 1
+                'env 只声明客户端是否需要该文件，不影响真实目标路径。
+                If Entry("env") IsNot Nothing AndAlso Entry("env")("client") IsNot Nothing Then
+                    Dim Client As String = Entry("env")("client").ToString.Trim.ToLowerInvariant
+                    If Client = "optional" OrElse Client = "unsupported" Then
+                        SkippedOptional += 1
+                        Logger.Info($"整合包更新：跳过清单标为 {Client} 的文件：{Entry("path")}")
+                        Continue For
                     End If
-                    Dim RelativePath As String = Entry("path").ToString.TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    '只保留落在 mods 下的项，其余由 overrides 负责
-                    If Not RelativePath.Replace("\", "/").StartsWithF("mods/", True) Then Continue For
-                    Dim TargetPath As String = Path.Combine(StagingMods, PathUtils.GetLastPart(RelativePath))
-                    Dim Urls = Entry("downloads").SelectMany(Function(U) ResourceVersion.ParseCurseForgeDownloadUrls(U.ToString)).ToList
-                    Urls = Urls.Distinct().ToList()
-                    Dim Hash As String = Nothing
-                    If Entry("hashes") IsNot Nothing AndAlso Entry("hashes")("sha1") IsNot Nothing Then Hash = Entry("hashes")("sha1").ToString
-                    Files.Add(New NetFile(Urls, TargetPath, New FileChecker With {.Hash = Hash}, True))
-                Catch ex As Exception
-                    Logger.Warn(ex, "解析 Modrinth 模组清单失败")
-                End Try
+                End If
+                Dim RawPath As String = If(Entry("path"), "").ToString
+                Dim TargetPath As String = Nothing
+                If Not TryResolveModpackChild(StagingRoot, RawPath, TargetPath) Then
+                    Throw New Exception($"Modrinth 整合包清单第 {EntryIndex + 1} 项文件路径无效，已中止更新：{RawPath}")
+                End If
+                Dim RelativePath As String = GetModpackRelativePath(StagingRoot, TargetPath)
+                If IsProtectedPath(RelativePath) Then
+                    Logger.Info($"整合包更新：跳过会触及存档或来源记录的清单文件：{RelativePath}")
+                    Continue For
+                End If
+                Dim DownloadsToken As JArray = TryCast(Entry("downloads"), JArray)
+                If DownloadsToken Is Nothing Then Throw New Exception($"Modrinth 清单文件缺少下载地址：{RelativePath}")
+                Dim Urls As List(Of String) = DownloadsToken.
+                    Select(Function(U) If(U, "").ToString.Trim).
+                    Where(Function(U) U <> "").
+                    SelectMany(Function(U) ResourceVersion.ParseCurseForgeDownloadUrls(U)).
+                    Where(Function(U) Not String.IsNullOrWhiteSpace(U)).
+                    Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                If Not Urls.Any() Then Throw New Exception($"Modrinth 清单文件没有可用的下载地址：{RelativePath}")
+                Dim HashesToken = Entry("hashes")
+                Dim Hash As String = If(HashesToken IsNot Nothing AndAlso HashesToken("sha1") IsNot Nothing, HashesToken("sha1").ToString(), "").Trim
+                If Hash = "" Then Throw New Exception($"Modrinth 清单文件缺少 SHA1 校验值，无法验证下载完整性：{RelativePath}")
+                If Not Plan.ExpectedDownloads.Add(TargetPath) Then
+                    Throw New Exception($"整合包清单中有多个必需文件指向同一目标，无法保证全部安装：{RelativePath}")
+                End If
+                Files.Add(New NetFile(Urls, TargetPath, New FileChecker With {.Hash = Hash}, True))
             Next
         End If
-        '清单声明了多少个模组，就必须生成多少条下载项。
-        '少了说明查询/解析环节出了问题，此时继续下去会把整包换成残缺版本，
-        '所以在这里直接失败，让整个更新流程停在中途、不碰游戏目录。
-        Dim IsCurseForgePack As Boolean = MeaningItIsCurseForge(Manifest)
-        Dim DeclaredMods As Integer = 0
-        For Each Entry In Manifest("files")
-            If Entry("required") IsNot Nothing AndAlso Not Entry("required").ToObject(Of Boolean) Then Continue For
-            If IsCurseForgePack Then
-                If If(Entry("fileID"), "").ToString <> "" Then DeclaredMods += 1
-            Else
-                Dim Rel As String = If(Entry("path"), "").ToString.Replace("\", "/")
-                If Rel.StartsWithF("mods/", True) Then DeclaredMods += 1
-            End If
-        Next
-        Logger.Info($"整合包更新：清单声明 {DeclaredMods} 个模组，生成 {Files.Count} 条下载项，暂存 {StagedFiles} 个配置")
-        If DeclaredMods > 0 AndAlso Files.Count < DeclaredMods Then
-            Throw New Exception($"整合包清单有 {DeclaredMods} 个模组，但只解析出 {Files.Count} 条下载信息。" &
-                                "继续更新会把当前版本换成残缺的整合包，已中止。请检查日志后重试。")
+        If Files.Count <> Plan.ExpectedDownloads.Count Then
+            Throw New Exception($"整合包下载计划不一致：生成 {Files.Count} 条下载项，但只登记了 {Plan.ExpectedDownloads.Count} 个目标文件，已中止更新。")
         End If
+        Logger.Info($"整合包更新：已生成 {Files.Count} 条必需文件下载项（跳过可选/客户端不支持的文件 {SkippedOptional} 项），暂存 {Plan.ExpectedOverrides.Count} 个配置文件")
         Return Files
     End Function
 
     ''' <summary>
-    ''' 提交一次整合包版本切换。全部危险操作都在这里，失败时整体回滚。
+    ''' 提交一次整合包版本切换。全部危险操作都在这里，任何一步失败都回滚本次已做的改动。
     ''' <para>
-    ''' 顺序是「先换加载器，再用改名换掉 mods，最后覆盖配置与来源」。
-    ''' 回滚所需的材料只有三样，而且都不落盘：版本 JSON 的原文、安装清单对象，
-    ''' 以及还没被删掉的 mods.old。mods 是改名而不是复制，所以不需要为它准备备份。
-    ''' 存档目录（saves）与个人文件全程不参与，也不做任何备份。
+    ''' 提交前先核对全部已下载文件并备份待覆盖的旧配置。模组靠目录改名替换，
+    ''' 旧模组留在同盘的 mods.old 供退回；版本 JSON 与安装清单用内存快照恢复，
+    ''' 配置备份则只保存在本次任务的临时目录。存档目录（saves）与来源记录不参与覆盖。
     ''' </para>
     ''' </summary>
     Private Sub CommitSwitch(Task As LoaderTask(Of Integer, Integer), Instance As McInstance, VersionFolder As String,
                              StagingMods As String, OverrideStage As String, ExtractFolder As String,
-                             GameVersion As String, NewSource As ModpackSource, OldSource As ModpackSource)
-        VersionFolder = PathUtils.AddSlashSuffix(VersionFolder)
+                             GameVersion As String, NewSource As ModpackSource, OldSource As ModpackSource, Plan As PackUpdateStagingPlan)
+        VersionFolder = NormalizeModpackFolder(VersionFolder)
+        StagingMods = NormalizeModpackFolder(StagingMods)
+        OverrideStage = NormalizeModpackFolder(OverrideStage)
+        Dim StagingRoot As String = NormalizeModpackFolder(IO.Path.GetDirectoryName(StagingMods.TrimEnd(IO.Path.DirectorySeparatorChar)))
+        If String.IsNullOrWhiteSpace(Plan.BackupRoot) Then Throw New InvalidOperationException("缺少本次更新专用的配置备份目录")
+        Plan.BackupRoot = NormalizeModpackFolder(Plan.BackupRoot)
+        Plan.BackedUpOverrides.Clear()
+        Plan.AppliedOverrides.Clear()
         Dim C As CancellationToken = Task.CreateCancellationToken()
         Dim ModsFolder As String = VersionFolder & "mods\"
         Dim NewMods As String = VersionFolder & "mods.new\"
@@ -792,17 +882,68 @@ Public Module ModModpackUpdate
         '它们只活在这一次切换里，不落盘、不占空间，也就谈不上「备份整合包」。
         Dim MainJsonPath As String = Instance.GetJsonPath()
         Dim OldJsonText As String = Nothing
-        Try
-            If FileUtils.Exists(MainJsonPath) Then OldJsonText = FileUtils.ReadAsString(MainJsonPath)
-        Catch ex As Exception
-            Logger.Warn(ex, "暂存版本 JSON 失败，本次切换将无法回滚加载器")
-        End Try
+        '回滚快照不能以降级方式继续：若当前版本资料读不出来，就先不要改动它。
+        If FileUtils.Exists(MainJsonPath) Then OldJsonText = FileUtils.ReadAsString(MainJsonPath)
         Dim OldManifest As McInstallManifest = Nothing
         Try
             OldManifest = Configs.McInstallManifest.Get(Instance.Config)
         Catch ex As Exception
-            Logger.Warn(ex, "暂存安装清单失败")
+            Throw New Exception("读取当前版本的安装清单失败，为避免更新失败后无法回滚，已中止。", ex)
         End Try
+
+        '提交前只动任务临时目录：逐个确认下载齐全、归并 mods 覆盖文件、备份即将改写的旧配置。
+        '任何一步出错都在这里停下，此时游戏目录还完全没被碰过。
+        DirectoryUtils.Delete(Plan.BackupRoot)
+        DirectoryUtils.Create(Plan.BackupRoot)
+        Dim MissingDownloads = Plan.ExpectedDownloads.Where(Function(FilePath) Not FileUtils.Exists(FilePath)).ToList()
+        If MissingDownloads.Any() Then
+            Dim Sample As String = MissingDownloads.Take(5).Select(Function(FilePath) GetModpackRelativePath(StagingRoot, FilePath)).Join("、")
+            Throw New Exception($"还有 {MissingDownloads.Count} 个清单必需文件未下载到暂存区，已中止更新，游戏文件未改动：{Sample}")
+        End If
+        '先核对覆盖目录仍包含准备阶段登记的每个文件，防止被误删后静默少装配置。
+        Dim MissingOverrides = Plan.ExpectedOverrides.Where(Function(Relative) Not FileUtils.Exists(OverrideStage & Relative.Replace("/"c, IO.Path.DirectorySeparatorChar))).ToList()
+        If MissingOverrides.Any() Then
+            Throw New Exception($"有 {MissingOverrides.Count} 个清单配置文件在下载期间从暂存区丢失，已中止更新，游戏文件未改动：{MissingOverrides.Take(5).Join("、")}")
+        End If
+        'overrides 中的 mods 也属于本次模组集合，先归入镜像目录，再随整个 mods 一次性替换。
+        For Each SourceFile In DirectoryUtils.EnumerateFiles(OverrideStage, includeSubDirectories:=True)
+            Dim Relative As String = GetModpackRelativePath(OverrideStage, SourceFile)
+            If Not Relative.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) Then Continue For
+            Dim TargetFile As String = Nothing
+            If Not TryResolveModpackChild(StagingMods, Relative.Substring("mods/".Length), TargetFile) Then
+                Throw New Exception($"整合包覆盖目录中的模组路径无效：{Relative}")
+            End If
+            Try
+                DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
+                FileUtils.Copy(SourceFile, TargetFile)
+            Catch ex As Exception
+                Throw New Exception($"准备覆盖目录中的模组失败：{Relative}", ex)
+            End Try
+        Next
+        '最终应用清单 = 清单直接声明的非 mods 文件，再用 overrides 的同名文件覆盖。
+        Dim OverlaySources As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        For Each SourceFile In DirectoryUtils.EnumerateFiles(StagingRoot, includeSubDirectories:=True)
+            Dim Relative As String = GetModpackRelativePath(StagingRoot, SourceFile)
+            If Relative.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) OrElse IsProtectedPath(Relative) Then Continue For
+            OverlaySources(Relative) = SourceFile
+        Next
+        For Each SourceFile In DirectoryUtils.EnumerateFiles(OverrideStage, includeSubDirectories:=True)
+            Dim Relative As String = GetModpackRelativePath(OverrideStage, SourceFile)
+            If Relative.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) OrElse IsProtectedPath(Relative) Then Continue For
+            OverlaySources(Relative) = SourceFile
+        Next
+        For Each Relative In OverlaySources.Keys
+            Dim TargetFile As String = Nothing
+            If Not TryResolveModpackChild(VersionFolder, Relative, TargetFile) Then Throw New Exception($"整合包中的配置文件路径越过了版本目录：{Relative}")
+            If DirectoryUtils.Exists(TargetFile) Then Throw New Exception($"不能覆盖配置文件 {Relative}：目标位置是一个文件夹。")
+            Dim Existed As Boolean = FileUtils.Exists(TargetFile)
+            If Existed Then
+                Dim BackupFile As String = Plan.BackupRoot & Relative.Replace("/"c, IO.Path.DirectorySeparatorChar)
+                DirectoryUtils.Create(PathUtils.RemoveLastPart(BackupFile))
+                FileUtils.Copy(TargetFile, BackupFile)
+            End If
+            Plan.BackedUpOverrides(Relative) = Existed
+        Next
 
         Dim ModsSwapped As Boolean = False
         Dim SourceWritten As Boolean = False
@@ -812,48 +953,38 @@ Public Module ModModpackUpdate
             C.ThrowIfCancellationRequested()
             Task.Progress = 0.4
 
-            '2. 换掉模组前先对账：暂存区里的模组数必须和清单声明的对得上。
-            '下载阶段任何一环少给文件，到这一步都是「用残缺的 mods 换掉完整的 mods」，
-            '宁可在这里失败回滚，也不能让用户得到一个开不起来的整合包。
-            Dim StagedCount As Integer = 0
+            '2. 把已经核对齐全的暂存模组（含覆盖目录中的 mods）准备成新目录。
+            Dim StagedModsCount As Integer = 0
             If DirectoryUtils.Exists(StagingMods) Then
-                StagedCount = DirectoryUtils.EnumerateFiles(StagingMods, includeSubDirectories:=True).Count
+                StagedModsCount = DirectoryUtils.EnumerateFiles(StagingMods, includeSubDirectories:=True).Count
             End If
-            If StagedCount = 0 Then
-                Throw New Exception("没有下载到任何模组文件，已中止更新以避免清空当前的 mods")
-            End If
-            Logger.Info($"整合包切换：暂存区实有 {StagedCount} 个模组文件")
-
-            '全程只有改名，任何一步失败都能把 mods.old 改回来
+            Logger.Info($"整合包切换：暂存区实有 {StagedModsCount} 个模组文件")
             DirectoryUtils.Delete(NewMods)
             DirectoryUtils.Delete(OldMods)
             If DirectoryUtils.Exists(StagingMods) Then DirectoryUtils.Copy(StagingMods, NewMods)
+            Dim CopiedModsCount As Integer = If(DirectoryUtils.Exists(NewMods), DirectoryUtils.EnumerateFiles(NewMods, includeSubDirectories:=True).Count(), 0)
+            If CopiedModsCount <> StagedModsCount Then
+                Throw New Exception($"模组复制到新目录时不完整：应有 {StagedModsCount} 个，实际 {CopiedModsCount} 个，已中止更新。")
+            End If
             C.ThrowIfCancellationRequested()
             Task.Progress = 0.55
+            '这一步先备份待被替换的旧目录。哪怕新目录改名失败，也已经在回滚范围内。
             If DirectoryUtils.Exists(ModsFolder) Then DirectoryUtils.Move(ModsFolder, OldMods)
-            If DirectoryUtils.Exists(NewMods) Then DirectoryUtils.Move(NewMods, ModsFolder)
             ModsSwapped = True
+            If DirectoryUtils.Exists(NewMods) Then DirectoryUtils.Move(NewMods, ModsFolder)
             C.ThrowIfCancellationRequested()
             Task.Progress = 0.7
 
-            '3. 覆盖配置。单个文件失败不算切换失败：新包里可能有只读或被占用的文件，
-            '为它整包回滚反而更糟，这里只记日志
-            Dim Applied As Integer = 0
-            If DirectoryUtils.Exists(OverrideStage) Then
-                For Each SourceFile In DirectoryUtils.EnumerateFiles(OverrideStage, includeSubDirectories:=True).ToList()
-                    Dim Relative As String = SourceFile.Substring(OverrideStage.Length)
-                    If IsProtectedPath(Relative) Then Continue For
-                    Dim TargetFile As String = VersionFolder & Relative
-                    If Not PathUtils.IsParentOf(VersionFolder, TargetFile) Then Continue For
-                    Try
-                        DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
-                        FileUtils.Copy(SourceFile, TargetFile)
-                        Applied += 1
-                    Catch ex As Exception
-                        Logger.Warn(ex, $"覆盖配置失败：{TargetFile}")
-                    End Try
-                Next
-            End If
+            '3. 按预备清单覆盖配置。任何文件出错都必须回滚，不能留下“新模组 + 半套配置”的版本。
+            For Each Pair In OverlaySources
+                Dim TargetFile As String = Nothing
+                If Not TryResolveModpackChild(VersionFolder, Pair.Key, TargetFile) Then Throw New Exception($"整合包配置文件路径无效：{Pair.Key}")
+                DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
+                '先登记再复制：即使中途抛出，已经产生或半写的目标也会进入回滚恢复。
+                Plan.AppliedOverrides.Add(Pair.Key)
+                FileUtils.Copy(Pair.Value, TargetFile)
+            Next
+            Dim Applied As Integer = Plan.AppliedOverrides.Count
             '4. 恢复版本隔离，避免整合包自带的 Setup.ini 把它关掉导致存档跑到公共目录
             Dim VersionIni As String = VersionFolder & "PCL\Setup.ini"
             Try
@@ -892,7 +1023,7 @@ Public Module ModModpackUpdate
         Catch ex As Exception
             Logger.Warn(ex, $"整合包切换失败，开始回滚（{Instance.Name}）")
             RollbackSwitch(Instance, VersionFolder, ModsFolder, OldMods, ModsSwapped, MainJsonPath, OldJsonText,
-                           OldManifest, OldSource, SourceWritten, ex)
+                           OldManifest, OldSource, SourceWritten, ex, Plan)
         Finally
             Try
                 DirectoryUtils.Delete(NewMods)
@@ -905,14 +1036,14 @@ Public Module ModModpackUpdate
     ''' <summary>
     ''' 把切换失败时已改动的部分退回切换前的状态，异常继续向上抛。
     ''' <para>
-    ''' 模组靠改名退回（旧目录还留着），加载器与安装清单靠内存快照退回。
-    ''' 全程不碰存档，也不需要事先为任何文件做备份。
+    ''' 模组靠改名退回（旧目录还留着），加载器与安装清单靠内存快照退回；
+    ''' 已经覆盖或新建的配置文件按提交前的逐文件备份恢复。存档全程不参与。
     ''' </para>
     ''' </summary>
     Private Sub RollbackSwitch(Instance As McInstance, VersionFolder As String, ModsFolder As String, OldMods As String,
                                ModsSwapped As Boolean, MainJsonPath As String, OldJsonText As String,
                                OldManifest As McInstallManifest, OldSource As ModpackSource,
-                               SourceWritten As Boolean, Original As Exception)
+                               SourceWritten As Boolean, Original As Exception, Plan As PackUpdateStagingPlan)
         Dim Failures As New List(Of String)
         '1. 模组退回：删掉已经落位的新模组，把 mods.old 改回 mods
         If ModsSwapped Then
@@ -924,7 +1055,28 @@ Public Module ModModpackUpdate
                 Failures.Add("模组")
             End Try
         End If
-        '2. 加载器退回：版本 JSON 写回切换前的原文
+        '2. 配置退回：已开始覆盖的目标恢复旧内容，原来不存在的删除新建文件。
+        For Each Relative In Plan.AppliedOverrides
+            Try
+                Dim TargetFile As String = Nothing
+                If Not TryResolveModpackChild(VersionFolder, Relative, TargetFile) Then Throw New InvalidOperationException("回滚目标越出版本目录")
+                Dim Existed As Boolean
+                If Not Plan.BackedUpOverrides.TryGetValue(Relative, Existed) Then Throw New InvalidOperationException("缺少该文件的提交前备份状态")
+                If Existed Then
+                    Dim BackupFile As String = Plan.BackupRoot & Relative.Replace("/"c, IO.Path.DirectorySeparatorChar)
+                    If Not FileUtils.Exists(BackupFile) Then Throw New IO.FileNotFoundException("找不到提交前备份", BackupFile)
+                    DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
+                    FileUtils.Copy(BackupFile, TargetFile)
+                ElseIf FileUtils.Exists(TargetFile) Then
+                    FileUtils.SetReadOnly(TargetFile, False)
+                    FileUtils.Delete(TargetFile)
+                End If
+            Catch ex As Exception
+                Logger.Warn(ex, $"回滚配置文件失败：{Relative}")
+                Failures.Add($"配置（{Relative}）")
+            End Try
+        Next
+        '3. 加载器退回：版本 JSON 写回切换前的原文
         If OldJsonText IsNot Nothing Then
             Try
                 FileUtils.WriteAtomic(MainJsonPath, OldJsonText)
@@ -1146,13 +1298,20 @@ Public Module ModModpackUpdate
     ''' <summary>列出整合包里所有可能存放配置的目录。</summary>
     Private Sub CollectOverrideFolders(BaseFolder As String, ExtractFolder As String, Result As List(Of String))
         Dim Manifest As JObject = ReadPackManifest(BaseFolder, ExtractFolder)
-        'CurseForge 的 overrides 目录名写在清单里（多数是 overrides），Modrinth 固定是 overrides 与 client-overrides
-        Dim Declared As String = If(Manifest?("overrides")?.ToString(), "").Trim()
-        If Declared <> "" AndAlso Declared <> "." AndAlso Declared <> "./" Then
-            Result.Add(PathUtils.AddSlashSuffix(BaseFolder & Declared.TrimEnd("/"c)))
+        'CurseForge 只认清单声明的覆盖目录；Modrinth 规范固定是 overrides 与优先级更高的 client-overrides。
+        If MeaningItIsCurseForge(Manifest) Then
+            Dim Declared As String = If(Manifest?("overrides")?.ToString(), "").Replace("\"c, "/"c).Trim().TrimEnd("/"c)
+            If Declared <> "" AndAlso Declared <> "." Then
+                Dim DeclaredFolder As String = Nothing
+                If Not TryResolveModpackChild(BaseFolder, Declared, DeclaredFolder) Then
+                    Throw New Exception($"整合包清单声明的覆盖目录路径无效，无法安全解压配置：{Declared}")
+                End If
+                Result.Add(NormalizeModpackFolder(DeclaredFolder))
+            End If
+        Else
+            Result.Add(NormalizeModpackFolder(BaseFolder & "overrides"))
+            Result.Add(NormalizeModpackFolder(BaseFolder & "client-overrides"))
         End If
-        Result.Add(PathUtils.AddSlashSuffix(BaseFolder & "overrides"))
-        Result.Add(PathUtils.AddSlashSuffix(BaseFolder & "client-overrides"))
         '去重：清单里声明的名字常常就是 overrides
         Dim Seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
         For i = Result.Count - 1 To 0 Step -1
@@ -1240,54 +1399,53 @@ Public Module ModModpackUpdate
     'CurseForge 的文件查询接口一次最多接受 1000 个 ID，分批更稳妥
     Private Const CurseForgeBatchSize As Integer = 500
 
-    ''' <summary>把一批 CurseForge fileID 批量换成下载信息。接口会跳过已删除的文件，缺失项直接舍弃。</summary>
+    ''' <summary>把一批 CurseForge fileID 批量换成下载信息。缺少任何必需文件的元数据或下载地址都终止更新，不返回残缺清单。</summary>
     Private Function BuildCurseForgeNetFiles(FileIds As List(Of String), VersionFolder As String,
                                              GameVersion As String, TargetVersion As McVersion) As List(Of NetFile)
         Dim Result As New List(Of NetFile)
-        If Not FileIds.Any() Then Return Result
-        Dim Distinct = FileIds.Distinct().ToList()
+        Dim Distinct As List(Of String) = FileIds.Where(Function(Id) Not String.IsNullOrWhiteSpace(Id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+        If Not Distinct.Any() Then Return Result
         For Offset As Integer = 0 To Distinct.Count - 1 Step CurseForgeBatchSize
-            Dim Batch = Distinct.Skip(Offset).Take(CurseForgeBatchSize).ToList()
+            Dim Batch As List(Of String) = Distinct.Skip(Offset).Take(CurseForgeBatchSize).ToList()
+            Dim ExpectedIds As New HashSet(Of String)(Batch, StringComparer.OrdinalIgnoreCase)
             Dim Response As JObject
             Try
                 Response = DlModRequest("https://api.curseforge.com/v1/mods/files", HttpMethod.Post,
                                         "{""fileIds"": [" & Batch.Join(",") & "]}", "application/json")
             Catch ex As Exception
-                '这里绝不能继续：跳过这一批意味着后面会把「查不到的文件」当成「已删除」，
-                '最终 mods 目录只落下一小部分文件，把好好的整合包换成残缺的坏档。
-                '宁可整次更新失败并回滚，也不要静默地丢掉几百个模组。
-                Throw New Exception($"批量获取 CurseForge 文件信息失败（{Batch.Count} 项）", ex)
+                '缺任何一批都不能当成作者删了文件继续，否则会把整合包换成残缺版本。
+                Throw New Exception($"批量获取 CurseForge 必需文件信息失败（本批 {Batch.Count} 项），本次更新已中止。", ex)
             End Try
-            If Response("data") Is Nothing Then
-                Throw New Exception($"CurseForge 对 {Batch.Count} 个文件的查询没有返回任何数据")
+            Dim Data As JArray = TryCast(Response?("data"), JArray)
+            If Data Is Nothing Then
+                Throw New Exception($"CurseForge 对 {Batch.Count} 个必需文件的查询没有返回有效数据，本次更新已中止。")
             End If
-            Dim ParsedIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
-            For Each ModJson As JObject In Response("data")
+            Dim ReturnedIds As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each Token In Data
+                Dim ModJson As JObject = TryCast(Token, JObject)
+                Dim FileId As String = If(ModJson?("id"), "").ToString.Trim
+                If ModJson Is Nothing OrElse Not ExpectedIds.Contains(FileId) Then
+                    Throw New Exception($"CurseForge 返回了不在本次请求批次内的文件记录（{If(FileId, "?")}），无法确认必需文件的完整性。")
+                End If
+                If Not ReturnedIds.Add(FileId) Then Throw New Exception($"CurseForge 返回了重复的必需文件记录（{FileId}），已中止更新。")
+                Dim NetFileItem As NetFile = Nothing
                 Try
-                    Dim NetFileItem As NetFile = CurseForgeJsonToNetFile(ModJson, VersionFolder, GameVersion, TargetVersion)
-                    If NetFileItem Is Nothing Then
-                        '拿到元数据但没有下载地址（作者关闭了第三方下载）——这个确实装不了，记下来即可
-                        Logger.Warn($"整合包更新：文件 {If(ModJson("id"), "?")} 没有可用的下载地址，已跳过")
-                        Continue For
-                    End If
-                    Result.Add(NetFileItem)
-                    ParsedIds.Add(If(ModJson("id"), "").ToString)
+                    NetFileItem = CurseForgeJsonToNetFile(ModJson, VersionFolder, GameVersion, TargetVersion)
                 Catch ex As Exception
-                    '解析失败同样意味着这个模组装不上，不能当作"没问题"混过去
-                    Logger.Warn(ex, $"解析 CurseForge 模组信息失败（{If(ModJson("id"), "?")}）")
+                    Throw New Exception($"解析 CurseForge 必需文件 {FileId} 的下载信息失败，已中止更新。", ex)
                 End Try
+                If NetFileItem Is Nothing Then
+                    Throw New Exception($"CurseForge 必需文件 {FileId} 没有可用的下载地址（作者可能关闭了第三方下载），无法安装完整的整合包，已中止更新。")
+                End If
+                Result.Add(NetFileItem)
             Next
-        Next
-        '数量校验：允许少量文件真的被作者删了（CurseForge 会跳过这些 ID），
-        '但绝不能容忍大面积缺失——那说明是接口/鉴权出了问题，不是文件下架。
-        '之前这里只打一条日志就放行，结果是把 333 个模组的包换成了只剩二十几个的残包。
-        Dim Missing As Integer = Distinct.Count - Result.Count
-        If Missing > 0 Then
-            Logger.Warn($"整合包更新：{Missing} / {Distinct.Count} 个模组没有取到下载信息（CurseForge 已跳过这些 fileID）")
-            If Missing * 10 > Distinct.Count Then
-                Throw New Exception($"有 {Missing} / {Distinct.Count} 个模组取不到下载信息，比例过高，可能是 CurseForge 接口异常或配额用尽。" &
-                                    "为避免把整合包换成残缺版本，本次更新已中止。")
+            Dim MissingIds As List(Of String) = Batch.Where(Function(Id) Not ReturnedIds.Contains(Id)).ToList()
+            If MissingIds.Any() Then
+                Throw New Exception($"CurseForge 没有返回以下必需文件的信息，本次更新已中止以免丢失模组：{MissingIds.Join("、")}")
             End If
+        Next
+        If Result.Count <> Distinct.Count Then
+            Throw New Exception($"CurseForge 下载计划不完整：请求 {Distinct.Count} 个必需文件，只生成了 {Result.Count} 项下载信息，已中止更新。")
         End If
         Return Result
     End Function
