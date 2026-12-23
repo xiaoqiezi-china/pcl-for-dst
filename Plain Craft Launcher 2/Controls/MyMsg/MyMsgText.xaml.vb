@@ -13,7 +13,12 @@ Public Class MyMsgText
             BtnAi.Name = BtnAi.Name & GetUuid()
             MyConverter = Converter
             LabTitle.Text = Converter.Title
-            LabCaption.Text = Converter.Text
+            If Converter.RichContent IsNot Nothing Then
+                LabCaption.Inlines.Clear()
+                Converter.RichContent(LabCaption)
+            Else
+                LabCaption.Text = Converter.Text
+            End If
             '报错弹窗才给「询问 AI」，普通提示给了也没有可问的内容；
             '总开关关掉后不再显示，避免点了只弹一条提示。
             BtnAi.Visibility = If(Converter.AiEnabled AndAlso DstAi.IsEnabled, Visibility.Visible, Visibility.Collapsed)
@@ -48,7 +53,7 @@ Public Class MyMsgText
                 AaDouble(Sub(i) TransformRotate.Angle += i, -TransformRotate.Angle, 300, 60, New AniEaseOutFluent(AniEasePower.Weak))
             }, "MyMsgBox " & Uuid)
             '记录日志
-            Logger.Info($"普通弹窗：{LabTitle.Text}{vbCrLf}{LabCaption.Text}")
+            Logger.Info($"普通弹窗：{LabTitle.Text}{vbCrLf}{If(MyConverter.RichContent IsNot Nothing, MyConverter.Text, LabCaption.Text)}")
 
         Catch ex As Exception
             Logger.Error(ex, "普通弹窗加载失败", LogBehavior.Toast)

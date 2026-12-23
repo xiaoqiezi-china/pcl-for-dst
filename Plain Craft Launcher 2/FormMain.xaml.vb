@@ -90,7 +90,9 @@ Public Class FormMain
         BtnExtraBack.ShowCheck = AddressOf BtnExtraBack_ShowCheck
         BtnExtraApril.ShowCheck = AddressOf BtnExtraApril_ShowCheck
         BtnExtraShutdown.ShowCheck = AddressOf BtnExtraShutdown_ShowCheck
+        BtnExtraOfflineHelp.ShowCheck = AddressOf BtnExtraOfflineHelp_ShowCheck
         BtnExtraApril.ShowRefresh()
+        BtnExtraOfflineHelp.ShowRefresh()
         '初始化尺寸改变
         Dim Resizer As New MyResizer(Me)
         Resizer.addResizerDown(ResizerB)
@@ -1597,6 +1599,110 @@ Public Class FormMain
     End Sub
     Public Function BtnExtraApril_ShowCheck() As Boolean
         Return IsAprilEnabled AndAlso Not IsAprilGiveup AndAlso PageCurrent = PageType.Launch
+    End Function
+
+    '常规模式帮助
+    Private Sub BtnExtraOfflineHelp_Click(sender As Object, e As EventArgs) Handles BtnExtraOfflineHelp.Click
+        Dim PlainText As String =
+            "您当前正处于常规模式，此模式下启动器会尽力提供加强版的 PCL 体验。" & vbCrLf &
+            "连接云服务：如果你需要使用启动器的云服务，请按以下步骤操作：" & vbCrLf &
+            "1. 前往 设置 → 机器人 选择一个服务器；" & vbCrLf &
+            "2. 如果选择后仍未激活云服务，前往 设置 → 个性化 关闭常规模式；" & vbCrLf &
+            "3. 若仍无效，请前往 GitHub 页面反馈。" & vbCrLf &
+            "云服务主要包括：收藏夹同步 · QQ 登入 · 消息同步 · 服务器同步" & vbCrLf &
+            "如果你并不是从某个服务器运营者手中得到此启动器，则通常无需开启云服务。" & vbCrLf &
+            "按钮说明：" & vbCrLf &
+            "· 连接至服务器：关闭常规模式并连接云服务（尚未配置服务器时会前往 设置 → 机器人）" & vbCrLf &
+            "· 取消：关闭本弹窗" & vbCrLf &
+            "· 不再显示：隐藏此按钮；从线上再次进入常规模式时，按钮仍会重新出现。"
+        Dim Result As Integer = MyMsgBox(PlainText, "常规模式", "连接至服务器", "取消", "不再显示",
+                                         RichContent:=AddressOf BuildOfflineHelpContent)
+        If Result = 1 Then
+            If Not DstBot.HasService Then
+                PageChange(PageType.Setup, PageSubType.SetupDst)
+            Else
+                ConnectFromOfflineHelp()
+            End If
+        ElseIf Result = 3 Then
+            DstBot.OfflineHelpDismissed = True
+            BtnExtraOfflineHelp.ShowRefresh()
+        End If
+    End Sub
+    ''' <summary>常规模式帮助弹窗的富文本排版：关键操作、路径与按钮名做高亮加粗。</summary>
+    Private Sub BuildOfflineHelpContent(Block As TextBlock)
+        Block.LineHeight = 24
+        Block.Inlines.Clear()
+        '当前状态
+        AddHelpRun(Block, "您当前正处于 ")
+        AddHelpRun(Block, "常规模式", "ColorBrush2", Bold:=True)
+        AddHelpRun(Block, "，此模式下启动器会尽力提供加强版的 PCL 体验。")
+        Block.Inlines.Add(New LineBreak())
+        '操作步骤
+        AddHelpRun(Block, "连接云服务", "ColorBrush2", Bold:=True)
+        AddHelpRun(Block, "：如果你需要使用启动器的云服务，请按以下步骤操作：")
+        Block.Inlines.Add(New LineBreak())
+        AddHelpRun(Block, "1. 前往 ")
+        AddHelpRun(Block, "设置 → 机器人", "ColorBrush3", Bold:=True)
+        AddHelpRun(Block, " 选择一个服务器；")
+        Block.Inlines.Add(New LineBreak())
+        AddHelpRun(Block, "2. 如果选择后仍未激活云服务，前往 ")
+        AddHelpRun(Block, "设置 → 个性化", "ColorBrush3", Bold:=True)
+        AddHelpRun(Block, " 关闭常规模式；")
+        Block.Inlines.Add(New LineBreak())
+        AddHelpRun(Block, "3. 若仍无效，请前往 ")
+        AddHelpRun(Block, "GitHub 页面", "ColorBrush3", Bold:=True)
+        AddHelpRun(Block, " 反馈。")
+        Block.Inlines.Add(New LineBreak())
+        '云服务范围
+        AddHelpRun(Block, "云服务主要包括", "ColorBrush2", Bold:=True)
+        AddHelpRun(Block, "：收藏夹同步 · QQ 登入 · 消息同步 · 服务器同步")
+        Block.Inlines.Add(New LineBreak())
+        '提示
+        AddHelpRun(Block, "如果你并不是从某个服务器运营者手中得到此启动器，则通常无需开启云服务。", "ColorBrushGray3")
+        Block.Inlines.Add(New LineBreak())
+        Block.Inlines.Add(New LineBreak())
+        '按钮说明
+        AddHelpRun(Block, "按钮说明", "ColorBrush2", Bold:=True)
+        AddHelpRun(Block, "：")
+        Block.Inlines.Add(New LineBreak())
+        AddHelpRun(Block, "· 「")
+        AddHelpRun(Block, "连接至服务器", "ColorBrush2", Bold:=True)
+        AddHelpRun(Block, "」：关闭常规模式并连接云服务（尚未配置服务器时会前往 设置 → 机器人）")
+        Block.Inlines.Add(New LineBreak())
+        AddHelpRun(Block, "· 「取消」：关闭本弹窗")
+        Block.Inlines.Add(New LineBreak())
+        AddHelpRun(Block, "· 「")
+        AddHelpRun(Block, "不再显示", "ColorBrushGray2", Bold:=True)
+        AddHelpRun(Block, "」：隐藏此按钮；从线上再次进入常规模式时，按钮仍会重新出现。")
+    End Sub
+
+    Private Shared Sub AddHelpRun(Block As TextBlock, Text As String, Optional BrushKey As String = "", Optional Bold As Boolean = False)
+        Dim Item As New Run(Text) With {
+            .FontWeight = If(Bold, FontWeights.Bold, FontWeights.Normal)
+        }
+        If BrushKey <> "" Then Item.SetResourceReference(TextElement.ForegroundProperty, BrushKey)
+        Block.Inlines.Add(Item)
+    End Sub
+
+    ''' <summary>已配置机器人服务器时，从帮助按钮直接关闭常规模式并尝试上线。</summary>
+    Private Sub ConnectFromOfflineHelp()
+        If Not DstBot.IsOffline Then Return
+        RunInThread(
+        Sub()
+            Dim Ok As Boolean = DstBot.GoOnline()
+            RunInUi(
+            Sub()
+                If Ok Then
+                    Hint("已关闭常规模式并回到在线模式", HintType.Green, False)
+                Else
+                    Hint("远程服务不可用，继续保持常规模式", HintType.Red)
+                End If
+                If FrmLaunchLeft IsNot Nothing Then FrmLaunchLeft.RefreshDependentViewsAfterModeChange()
+            End Sub)
+        End Sub)
+    End Sub
+    Private Function BtnExtraOfflineHelp_ShowCheck() As Boolean
+        Return DstBot.IsOffline AndAlso Not DstBot.OfflineHelpDismissed
     End Function
 
     '关闭 Minecraft

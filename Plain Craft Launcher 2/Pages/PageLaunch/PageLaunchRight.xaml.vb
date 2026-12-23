@@ -1,5 +1,6 @@
 Imports System.Windows.Shapes
 Imports System.Windows.Threading
+Imports System.Threading.Tasks
 
 Public Class PageLaunchRight
     Implements IRefreshable, IDispatcherUnhandledException
@@ -79,10 +80,6 @@ Public Class PageLaunchRight
         '「修改群聊」只对在线模式有意义：常规模式下根本拉不到群列表，
         '留个按不动的按钮只会让人以为坏了
         If BtnDstChangeGroup IsNot Nothing Then BtnDstChangeGroup.Visibility = Vis
-        '「为什么没有服务器？」只在常规模式下显示，且只提示一次
-        If BtnDstNoServerHelp IsNot Nothing Then
-            BtnDstNoServerHelp.Visibility = NeedNoServerHelp.ToVisibility
-        End If
         If CardDstReport IsNot Nothing Then CardDstReport.Visibility = Vis
         If CardDstBot IsNot Nothing Then CardDstBot.Visibility = Vis
         If Not Offline Then
@@ -108,17 +105,6 @@ Public Class PageLaunchRight
         If DstBot.IsOffline Then Return ShowServersInOffline
         Return DstBot.HomeShow("servers")
     End Function
-    ''' <summary>
-    ''' 常规模式下「为什么没有服务器？」的指引是否还需要显示在服务器卡片中。
-    ''' <para>
-    ''' 未被点过就保持 True；关闭「显示服务器列表」时整个服务器卡片不呈现，重新打开才会显示指引。
-    ''' </para>
-    ''' </summary>
-    Public ReadOnly Property NeedNoServerHelp As Boolean
-        Get
-            Return DstBot.IsOffline AndAlso Not Settings.Get(Of Boolean)("DstNoServerHelpShown")
-        End Get
-    End Property
     ''' <summary>深浅色切换后重建卡片，让代码生成的控件用上新配色。</summary>
     Public Sub RefreshThemeColors()
         Try
@@ -223,17 +209,6 @@ Public Class PageLaunchRight
         Hint($"已添加服务器 {Added.Name}", HintType.Green)
     End Sub
 
-    ''' <summary>
-    ''' 常规模式下服务器列表为空时的引导：只提示一次，之后按钮永久隐藏。
-    ''' </summary>
-    Private Sub BtnDstNoServerHelp_Click(sender As Object, e As EventArgs) Handles BtnDstNoServerHelp.Click
-        Settings.Set("DstNoServerHelpShown", True)
-        BtnDstNoServerHelp.Visibility = Visibility.Collapsed
-        MyMsgBox("如果你是从服务器运营者里获得的启动器，并且想使用云服务，你应当前往设置->机器人中设置预设。" & vbCrLf &
-                 "通常，启动器会将已经知晓的服务器预设添加到预设清单里，如果没有，你也可以查看提供者是否有说明预设信息。" & vbCrLf &
-                 "选择后，如果仍没有，则可以前往 设置->个性化 处关闭常规模式。", "为什么没有服务器？")
-    End Sub
-
     ''' <summary>点刷新：绕过缓存、跳过本地限流等待，立刻把请求发出去。</summary>
     Private Sub BtnDstRefresh_Click(sender As Object, e As EventArgs) Handles BtnDstRefresh.Click
         If Not BtnDstRefresh.IsEnabled Then Return
@@ -276,13 +251,6 @@ Public Class PageLaunchRight
     Private Sub OnServersLoaded()
         RefreshServerList()
         ScheduleProbeRefresh()
-        '启动刚结束时机身还在忙着加载页面、扫描版本，这时候测出来的延迟会虚高好几倍。
-        '等界面稳定下来再测，用户看到的才是真实值。
-        RunInThread(
-        Sub()
-            Thread.Sleep(3000)
-            RunInUi(Sub() RefreshServerList())
-        End Sub)
     End Sub
 
     Private Sub OnServersRefreshed()
@@ -318,14 +286,18 @@ Public Class PageLaunchRight
     Private Sub InvalidateProbes()
         SyncLock DstBot.ServerList
             For Each S In DstBot.ServerList
-                S.ProbeDone = False
-                S.ProbeFailed = False
+                SyncLock S
+                    S.ProbeDone = False
+                    S.ProbeFailed = False
+                End SyncLock
             Next
         End SyncLock
         For Each One In DstCustomServer.All()
             Dim S As DstServer = GetCustomServer(One)
-            S.ProbeDone = False
-            S.ProbeFailed = False
+            SyncLock S
+                S.ProbeDone = False
+                S.ProbeFailed = False
+            End SyncLock
         Next
     End Sub
 
@@ -605,7 +577,7 @@ Public Class PageLaunchRight
                     Dim Targets As New List(Of DstServer)
                     SyncLock DstBot.ServerList
                         '不能只挑 IsOnline：外部服务器的这个字段恒为 false，永远进不了重测队列。
-                        '本地 SLPing 是自己发 UDP 包，不占用接口额度，整批重测没有代价
+                        '本地 SLPing 直接访问游戏服务器，不占用机器人接口额度，整批重测没有代价
                         Targets.AddRange(DstBot.ServerList.ToList())
                     End SyncLock
                     For Each One In DstCustomServer.All()
@@ -614,7 +586,7 @@ Public Class PageLaunchRight
                     '不能再按 DstShowPing 决定要不要测：面板已不再下发人数，
                     '人数全靠这一轮 SLPing，关掉延迟显示只是不画那个芯片，探测本身必须照做
                     For Each S In Targets
-                        If Not S.Probing Then StartProbeShared(S)
+                        StartProbeShared(S)
                     Next
                 Catch ex As Exception
                     Logger.Warn(ex, "自动重测服务器延迟失败")
@@ -623,16 +595,9 @@ Public Class PageLaunchRight
         End SyncLock
     End Sub
 
-    ''' <summary>线程池上下文里的探测（芯片更新走共享登记表）。</summary>
+    ''' <summary>计时器上下文里的探测（芯片更新走共享登记表）。</summary>
     Private Sub StartProbeShared(S As DstServer)
-        If S.Probing Then Return
-        S.Probing = True
-        NotifyChip(S)
-        RunInThread(
-        Sub()
-            Dim Result As DstPing.PingResult = ProbeServer(S)
-            RunInUi(Sub() ApplyProbeResult(S, Result))
-        End Sub)
+        StartProbeCore(S, Nothing)
     End Sub
 
     ''' <summary>
@@ -893,18 +858,42 @@ Public Class PageLaunchRight
     ''' OnDone 在 UI 线程回调（可传 Nothing）。
     ''' </summary>
     Private Sub StartProbe(S As DstServer, Optional OnDone As Action = Nothing)
-        If S.Probing Then Return
-        S.Probing = True
-        S.ProbeFailed = False
+        StartProbeCore(S, OnDone)
+    End Sub
+
+    ''' <summary>原子地占用一次探测；手动点击和定时重测同时发生时只允许一个任务修改结果。</summary>
+    Private Function TryBeginProbe(S As DstServer) As Boolean
+        If S Is Nothing Then Return False
+        SyncLock S
+            If S.Probing Then Return False
+            S.Probing = True
+            S.ProbeFailed = False
+        End SyncLock
         NotifyChip(S)
-        RunInThread(
+        Return True
+    End Function
+
+    ''' <summary>
+    ''' 启动一次完全异步的探测。DstPing.ProbeAsync 会先让出调用线程，网络读写也不占系统线程，
+    ''' 所以这里不能再套 RunInThread（那会重新变成每台服务器一个阻塞线程）。
+    ''' </summary>
+    Private Async Sub StartProbeCore(S As DstServer, OnDone As Action)
+        If Not TryBeginProbe(S) Then Return
+        Dim Result As DstPing.PingResult
+        Try
+            Result = Await ProbeServerAsync(S)
+        Catch ex As Exception
+            Logger.Warn(ex, "服务器延迟探测任务异常")
+            Result = New DstPing.PingResult With {.Error = "探测任务异常"}
+        End Try
+        RunInUi(
         Sub()
-            Dim Result As DstPing.PingResult = ProbeServer(S)
-            RunInUi(
-            Sub()
+            Try
                 ApplyProbeResult(S, Result)
                 If OnDone IsNot Nothing Then OnDone()
-            End Sub)
+            Catch ex As Exception
+                Logger.Warn(ex, "应用服务器探测结果失败")
+            End Try
         End Sub)
     End Sub
 
@@ -912,10 +901,10 @@ Public Class PageLaunchRight
     ''' 对一台服务器发起一次 SLP。地址一律取 <see cref="DstServer.ConnectAddress"/>，
     ''' 即面板的 realIP：面板下发的 ip 可能只是它自己内网用的入口域名，直连必超时。
     ''' </summary>
-    Private Function ProbeServer(S As DstServer) As DstPing.PingResult
+    Private Function ProbeServerAsync(S As DstServer) As Task(Of DstPing.PingResult)
         Dim Target = ParseHostPort(S.ConnectAddress)
-        If Target Is Nothing Then Return New DstPing.PingResult With {.Error = "地址无效"}
-        Return DstPing.Probe(Target(0), CInt(Target(1)), 5000)
+        If Target Is Nothing Then Return Task.FromResult(New DstPing.PingResult With {.Error = "地址无效"})
+        Return DstPing.ProbeAsync(Target(0), CInt(Target(1)), 5000)
     End Function
 
     ''' <summary>把 "host:port" 拆成两段；不带端口默认 25565。</summary>

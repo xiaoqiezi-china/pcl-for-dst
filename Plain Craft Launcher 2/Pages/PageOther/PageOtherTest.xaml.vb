@@ -1282,6 +1282,8 @@ Public Class PageOtherTest
 
     ''' <summary>是否正在回收工作集。</summary>
     Private MemTrimming As Boolean = False
+    '百宝箱里是紧凑卡片，只列最值得处理的几项，不再把十几行进程撑成一整条长列表。
+    Private Const MemListRows As Integer = 5
 
     Private Sub BtnMemTrim_Click(sender As Object, e As EventArgs) Handles BtnMemTrim.Click
         If MemTrimming Then Return
@@ -1337,11 +1339,10 @@ Public Class PageOtherTest
             Return
         End If
         LabMemUsage.Text = $"已用 {FormatMemorySize(Snapshot.UsedBytes)} / {FormatMemorySize(Snapshot.TotalBytes)}（{Snapshot.LoadPercent}%）"
-        LabMemDetail.Text = $"可用 {FormatMemorySize(Snapshot.AvailableBytes)}。列表只显示当前登录会话里的程序，" &
-                            $"系统服务不在此列；结束进程前请确认没有未保存的工作。"
+        LabMemDetail.Text = $"可用 {FormatMemorySize(Snapshot.AvailableBytes)}。仅列出当前登录会话中的程序，结束前请确认已保存工作。"
 
         PanMemList.Children.Clear()
-        Dim Items As List(Of DstProcessMemory) = DstMemoryCore.GetTopProcesses(12)
+        Dim Items As List(Of DstProcessMemory) = DstMemoryCore.GetTopProcesses(MemListRows)
         If Items.Count = 0 Then
             PanMemList.Children.Add(New TextBlock With {
                 .Text = "当前没有占用超过 64 MB 的程序。",

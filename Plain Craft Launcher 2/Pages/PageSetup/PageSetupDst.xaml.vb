@@ -212,11 +212,32 @@ Public Class PageSetupDst
         End If
         ModConfigFile.Write(ModConfigFile.SectionCloud, "PresetId", Picked.Id)
         ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiBase", Picked.Api)
+        Dim WasOffline As Boolean = DstBot.IsOffline
         DstBot.ApplyPreset(Picked.Api, Picked.ApiKey)
         RefreshState()
         Hint($"已切换到「{Picked.Name}」", HintType.Blue)
         '换完预设立刻连一次并同步凭据，不等下次启动
         SyncPresetServiceAsync()
+        '选了预设说明用户想用云服务：若当前处于常规模式，自动关闭并尝试上线
+        If WasOffline Then GoOnlineAfterPreset()
+    End Sub
+
+    ''' <summary>选择预设后自动关闭常规模式并尝试上线。</summary>
+    Private Sub GoOnlineAfterPreset()
+        RunInThread(
+        Sub()
+            Dim Ok As Boolean = DstBot.GoOnline()
+            RunInUi(
+            Sub()
+                If Ok Then
+                    Hint("已关闭常规模式并回到在线模式", HintType.Green, False)
+                Else
+                    Hint("远程服务不可用，继续保持常规模式", HintType.Red)
+                End If
+                RefreshState()
+                If FrmLaunchLeft IsNot Nothing Then FrmLaunchLeft.RefreshDependentViewsAfterModeChange()
+            End Sub)
+        End Sub)
     End Sub
 
     ''' <summary>

@@ -218,7 +218,6 @@ Public Class Settings
         New Setting("DstPopupMode", 1), '弹窗模式：0=无弹窗（只屏蔽通知，确认框照常） 1=免打扰（不弹群公告） 2=全部
         New Setting("DstBotToken", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("DstBotUseCustom", False),
-        New Setting("DstNoServerHelpShown", False), '「为什么没有服务器？」提示是否已经弹过，只弹一次
         New Setting("DstQqNumber", ""),
         New Setting("DstQqUserKey", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("DstModeName", ""), 'QQ 登录上次用的游戏名

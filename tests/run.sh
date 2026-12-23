@@ -109,6 +109,8 @@ fi
 echo "使用 vbc：$VBC"
 
 mkdir -p "$OUT"
+# DstPing 的 JSON 解析与启动器运行时使用同一份 Newtonsoft.Json；测试进程从输出目录加载它。
+cp -f "$SRC/Resources/Newtonsoft.Json.dll" "$OUT/"
 
 # 每个测试程序单独编译：它们的入口各自是一个 Module 的 Main，
 # 混在一个 exe 里会撞入口点。加一个就跑一组，互不影响。
@@ -145,5 +147,10 @@ run_tests LinkDiagnosticsTests \
 run_tests DstModeTests \
     "$SRC/Modules/DstMode/DstModeCore.vb" \
     tests/DstModeTests.vb || FAILED=1
+
+run_tests DstPingTests \
+    "$SRC/Modules/DstPing.vb" \
+    tests/DstPingTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
 
 exit $FAILED

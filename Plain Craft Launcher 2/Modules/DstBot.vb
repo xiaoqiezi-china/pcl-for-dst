@@ -1302,6 +1302,24 @@ Friend Module DstBot
         End Get
     End Property
 
+    ''' <summary>本轮常规模式周期内，右下角帮助按钮是否已被「不再显示」隐藏。</summary>
+    Public Property OfflineHelpDismissed As Boolean = False
+    Private OfflineHelpLastState As Boolean = False
+    Private OfflineHelpStateKnown As Boolean = False
+
+    ''' <summary>
+    ''' 模式切换后调用：在「在线」与「常规」之间发生切换时恢复右下角帮助按钮，
+    ''' 让「不再显示」只在本次常规模式周期内生效，从线上再次进入常规模式时会重新出现。
+    ''' </summary>
+    Public Sub SyncOfflineHelpState()
+        Dim NowOffline As Boolean = IsOffline
+        If Not OfflineHelpStateKnown OrElse NowOffline <> OfflineHelpLastState Then
+            OfflineHelpDismissed = False
+            OfflineHelpStateKnown = True
+            OfflineHelpLastState = NowOffline
+        End If
+    End Sub
+
     ''' <summary>探测远程接口是否可用，顺便更新自动降级标记。必须在工作线程调用。</summary>
     Public Function ProbeOnline() As Boolean
         If ApiBase = "" Then
@@ -1380,7 +1398,7 @@ Friend Module DstBot
                 Dim Url As String = ApiBase & PathList & "?qqgroup=" & GroupNo
                 Dim Json As String = Request(Url, SkipRateWait)
                 RespLast = Json
-                '接口每次返回的是新的对象集合，但延迟与人数是本地花 UDP 包换来的。
+                '接口每次返回的是新的对象集合，但延迟与人数是本地通过 SLP 探测换来的。
                 '同一实例、同一连接地址就复用旧对象，探测结果与在途探测都原样留着；
                 '否则每次刷新（缓存 20 秒一过就会发生）都要把整张表重探一遍，
                 '芯片会周期性跳回转圈、人数也跟着空一下。

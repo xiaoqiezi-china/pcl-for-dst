@@ -45,6 +45,26 @@ Public Class MyExtraButton
             If Not IsNothing(Path) Then Path.RenderTransform = New ScaleTransform With {.ScaleX = LogoScale, .ScaleY = LogoScale}
         End Set
     End Property
+    ''' <summary>文字标题：设置后替代 Logo 显示在圆形按钮中央。</summary>
+    Private _Text As String = ""
+    Public Property Text As String
+        Get
+            Return _Text
+        End Get
+        Set(value As String)
+            If value = _Text Then Return
+            _Text = value
+            If TextLogo Is Nothing OrElse Path Is Nothing Then Return
+            If String.IsNullOrEmpty(value) Then
+                TextLogo.Visibility = Visibility.Collapsed
+                Path.Visibility = Visibility.Visible
+            Else
+                TextLogo.Text = value
+                TextLogo.Visibility = Visibility.Visible
+                Path.Visibility = Visibility.Collapsed
+            End If
+        End Set
+    End Property
     Private _Show As Boolean = False
     Public Property Show As Boolean
         Get

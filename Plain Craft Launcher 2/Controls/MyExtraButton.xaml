@@ -26,6 +26,8 @@
                 <ScaleTransform />
             </Path.RenderTransform>
         </Path>
+        <TextBlock x:Name="TextLogo" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Foreground="{DynamicResource ColorBrush8}" FontSize="20" FontWeight="Bold" Margin="0,-2,0,0" IsHitTestVisible="False" />
         <!-- 滚轮调音量时浮出的小气泡，只显示百分比 -->
         <Popup Name="PopupWheel" AllowsTransparency="True" IsHitTestVisible="False" PopupAnimation="Fade"
                Placement="Left" HorizontalOffset="-4" VerticalOffset="-18" StaysOpen="True">

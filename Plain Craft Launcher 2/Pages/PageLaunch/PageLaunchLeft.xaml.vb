@@ -840,6 +840,11 @@ Finish:
     ''' <summary>模式切换后把主页与 QQ 页一起刷新。</summary>
     Public Sub RefreshDependentViewsAfterModeChange()
         Try
+            '每次在在线与常规模式之间切换，都要重新显示右下角的常规模式帮助按钮
+            DstBot.SyncOfflineHelpState()
+            If FrmMain IsNot Nothing AndAlso FrmMain.BtnExtraOfflineHelp IsNot Nothing Then
+                FrmMain.BtnExtraOfflineHelp.ShowRefresh()
+            End If
             '常规模式下没有远程服务，QQ 登录方式没有意义，直接藏掉
             ApplyLoginTypeVisibility()
             '若原先正停留在独立的 QQ 登录页，进入常规模式后应回退到正版/离线页，不能留下已隐藏的页面。

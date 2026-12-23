@@ -126,33 +126,49 @@
         </Style>    </local:MyPageRight.Resources>
 
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
-        <StackPanel Margin="25,0,25,0">
+        <Grid Margin="25,15,25,15">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-            <local:MyCard Margin="0,15,0,15" Title="音乐播放器">
-                <Grid Margin="25,34,25,16" Height="290">
+            <local:MyCard Grid.Row="0" Grid.Column="0" Margin="0,0,0,14" Title="音乐播放器" UseAnimation="False">
+                <Grid Margin="18,34,18,14" Height="270">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="1*" />
                     </Grid.RowDefinitions>
 
-                    <!-- 顶部：音符 + 曲名 + 上一首/播放/下一首 + 设置 -->
+                    <!-- 顶栏只放曲名与设置，窄卡片里不再和播放按钮争宽度 -->
                     <Grid Grid.Row="0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="1*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-
-                        <Path x:Name="PathMusicNote" Grid.Column="0" Width="26" Height="26" Stretch="Uniform"
+                        <Path x:Name="PathMusicNote" Width="23" Height="23" Stretch="Uniform"
                               VerticalAlignment="Center" Fill="{DynamicResource ColorBrush3}" />
+                        <TextBlock x:Name="LabTrack" Grid.Column="1" Text="未在播放" FontSize="16" FontWeight="Bold"
+                                   VerticalAlignment="Center" Margin="10,0,8,0" TextTrimming="CharacterEllipsis" />
+                        <local:MyIconButton x:Name="BtnMusicSetup" Grid.Column="2" Width="28" Height="28"
+                                            LogoScale="0.85" ToolTip="播放器设置" />
+                    </Grid>
 
-                        <TextBlock x:Name="LabTrack" Grid.Column="1" Text="未在播放" FontSize="18" FontWeight="Bold"
-                                   VerticalAlignment="Center" Margin="14,0,14,0" TextTrimming="CharacterEllipsis" />
-
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Border x:Name="BtnPrev" Width="30" Height="30" CornerRadius="15" Background="Transparent"
                                     Cursor="Hand" ToolTip="上一首">
                                 <Path x:Name="PathPrev" Width="13" Height="13" Stretch="Uniform"
@@ -173,63 +189,31 @@
                             </Border>
                         </StackPanel>
 
-                        <Border x:Name="BtnVolume" Grid.Column="3" Width="30" Height="30" CornerRadius="15"
-
-                                Background="Transparent" Cursor="Hand" ToolTip="音量"
-
-                                Margin="14,0,0,0" VerticalAlignment="Top">
-
+                        <Border x:Name="BtnVolume" Grid.Column="2" Width="30" Height="30" CornerRadius="15"
+                                HorizontalAlignment="Right" Background="Transparent" Cursor="Hand" ToolTip="音量">
                             <Grid Width="16" Height="16">
-
                                 <Path Fill="{DynamicResource ColorBrush3}" Stretch="Uniform"
-
                                       Data="M2,8 L6,8 L11,3 L11,17 L6,12 L2,12 Z" />
-
                                 <Path Stroke="{DynamicResource ColorBrush3}" StrokeThickness="1.6"
-
-                                      Stretch="Uniform" Margin="10,4,0,4"
-
-                                      Data="M1,3 A5,5 0 0 1 1,11" />
-
+                                      Stretch="Uniform" Margin="10,4,0,4" Data="M1,3 A5,5 0 0 1 1,11" />
                             </Grid>
-
                         </Border>
-
-                        <local:MyIconButton x:Name="BtnMusicSetup" Grid.Column="4" Width="28" Height="28"
-
-                                            LogoScale="0.85" ToolTip="播放器设置" Margin="8,0,0,0"
-
-                                            VerticalAlignment="Top" />
-
-                        <Popup x:Name="PopupVolume" PlacementTarget="{Binding ElementName=BtnVolume}"
-
+                        <Popup x:Name="PopupVolume" Grid.Column="2" PlacementTarget="{Binding ElementName=BtnVolume}"
                                Placement="Top" StaysOpen="False" AllowsTransparency="True"
-
                                HorizontalOffset="0" VerticalOffset="6">
-
                             <Border CornerRadius="8" Padding="10,12" Background="{DynamicResource ColorBrush7}"
-
                                     BorderThickness="1" BorderBrush="{DynamicResource ColorBrush6}">
-
                                 <StackPanel>
-
                                     <Slider x:Name="SliderVolume" Style="{StaticResource VolumeSlider}"
-
                                             Minimum="0" Maximum="100" Value="50" />
-
                                     <TextBlock x:Name="LabVolume" Text="50%" FontSize="11" Opacity="0.6"
-
                                                HorizontalAlignment="Center" Margin="0,6,0,0" />
-
                                 </StackPanel>
-
                             </Border>
-
                         </Popup>
                     </Grid>
 
-                    <!-- 进度：可拖动跳转 -->
-                    <Grid Grid.Row="1" Margin="0,14,0,0">
+                    <Grid Grid.Row="2" Margin="0,7,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1*" />
                             <ColumnDefinition Width="Auto" />
@@ -237,11 +221,10 @@
                         <Slider x:Name="SliderSeek" Style="{StaticResource SeekSlider}"
                                 Minimum="0" Maximum="1000" VerticalAlignment="Center" />
                         <TextBlock x:Name="LabTime" Grid.Column="1" Text="0:00 / 0:00" FontSize="11"
-                                   Opacity="0.5" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                   Opacity="0.5" VerticalAlignment="Center" Margin="10,0,0,0" />
                     </Grid>
 
-                    <!-- 列表 -->
-                    <Border Grid.Row="2" Margin="0,14,0,0" CornerRadius="6" Padding="6"
+                    <Border Grid.Row="3" Margin="0,10,0,0" CornerRadius="6" Padding="5"
                             BorderThickness="1" BorderBrush="{DynamicResource ColorBrush6}"
                             Background="{DynamicResource ColorBrush7}">
                         <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -252,127 +235,71 @@
             </local:MyCard>
 
             <!-- 下载器：输入直链，交给多线程下载引擎 -->
-            <local:MyCard Margin="0,0,0,15" Title="下载器">
-                <Grid Margin="25,34,25,18">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Grid Grid.Row="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <local:MyTextBox x:Name="TextDlUrl" Grid.Column="0" Height="30" MaxHeight="30"
-                                         HintText="粘贴下载直链，例如 https://example.com/file.zip" />
-                        <local:MyButton x:Name="BtnDlStart" Grid.Column="1" Margin="10,0,0,0" Height="30"
-                                        MinWidth="96" Text="开始下载" ColorType="Highlight" />
-                        <local:MyButton x:Name="BtnDlFolder" Grid.Column="2" Margin="10,0,0,0" Height="30"
-                                        MinWidth="118" Text="打开下载文件夹" />
-                    </Grid>
-                    <TextBlock x:Name="LabDlState" Grid.Row="1" Margin="0,10,0,0" FontSize="12" Opacity="0.7"
-                               TextWrapping="Wrap" Text="使用多线程下载能力下载自定义文件。" />
-                </Grid>
-            </local:MyCard>
-            <!-- 汉化工具：独立副程序，体积大，按需下载 -->
-            <local:MyCard Margin="0,0,0,15" Title="汉化工具">
-                <StackPanel Margin="25,34,25,18">
-                    <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap" Margin="0,0,0,14"
-                               Text="自动解析本地化文本并提供AI工作区进行翻译操作。支持并发LLM,机翻。" />
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="I18nName" />
-                            <ColumnDefinition Width="1*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="10" />
-                            <RowDefinition Height="30" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Text="监听端口" VerticalAlignment="Center" Margin="0,0,20,0" />
-                        <local:MyTextBox x:Name="TextI18nPort" Grid.Column="1" Height="30" MaxHeight="30"
-                                         HintText="留空则随机分配一个空闲端口" />
-                        <TextBlock Grid.Row="2" Text="工作目录" VerticalAlignment="Center" Margin="0,0,20,0" />
-                        <Grid Grid.Row="2" Grid.Column="1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <local:MyTextBox x:Name="TextI18nFolder" Height="30" MaxHeight="30" IsReadOnly="True"
-                                             HintText="选择含 mods、kubejs 的那个文件夹" />
-                            <local:MyButton x:Name="BtnI18nPick" Grid.Column="1" Margin="10,0,0,0" Height="30"
-                                            MinWidth="88" Text="选择文件夹" />
-                        </Grid>
-                    </Grid>
-                    <WrapPanel Margin="0,4,0,0">
-                        <local:MyButton x:Name="BtnI18nStart" MinWidth="120" Height="34" Padding="13,0" Margin="0,0,12,0"
-                                        Text="开启" ColorType="Highlight" />
-                        <local:MyButton x:Name="BtnI18nDownload" MinWidth="140" Height="34" Padding="13,0" Margin="0,0,12,0"
-                                        Text="下载此程序" />
-                        <local:MyButton x:Name="BtnI18nStop" MinWidth="100" Height="34" Padding="13,0" Margin="0,0,12,0"
-                                        Text="关闭" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnI18nOpen" MinWidth="120" Height="34" Padding="13,0"
-                                        Text="打开网页" Visibility="Collapsed" />
+            <local:MyCard Grid.Row="1" Grid.Column="0" Margin="0,0,0,14" Title="下载器" UseAnimation="False">
+                <StackPanel Margin="18,34,18,16">
+                    <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
+                               Text="用多线程下载任意直链文件，进度会进入右下角任务列表。" />
+                    <local:MyTextBox x:Name="TextDlUrl" Margin="0,12,0,0" Height="32" MaxHeight="32"
+                                     HintText="粘贴 https:// 开头的下载直链" />
+                    <WrapPanel>
+                        <local:MyButton x:Name="BtnDlStart" MinWidth="88" Height="32" Margin="0,8,8,0"
+                                        Text="开始下载" ColorType="Highlight" />
+                        <local:MyButton x:Name="BtnDlFolder" MinWidth="106" Height="32" Margin="0,8,0,0"
+                                        Text="下载文件夹" ToolTip="打开下载文件所在目录" />
                     </WrapPanel>
-                    <Grid Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LabI18nState" Grid.Column="0" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Text="" />
-                        <TextBlock x:Name="LabI18nVersion" Grid.Column="1" Margin="12,0,0,0" FontSize="11.5"
-                                   MaxWidth="210" TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Bottom" Text="" />
-                    </Grid>
+                    <TextBlock x:Name="LabDlState" Margin="0,8,0,0" FontSize="11.5" Opacity="0.65"
+                               TextWrapping="Wrap" Text="等待输入下载地址。" />
                 </StackPanel>
             </local:MyCard>
-
             <!-- DeepseekCE：Deepseek 桌面客户端的内置安装入口，同时也是「询问 AI」的被调用方。
                  安装包从 GitHub Release 取，优先走镜像源；装没装以卸载注册表项为准。 -->
-            <local:MyCard Margin="0,0,0,15" Title="DeepseekCE" x:Name="CardDsc">
-                <Grid Margin="25,34,25,18">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="1*" />
-                    </Grid.ColumnDefinitions>
+            <local:MyCard Grid.Row="0" Grid.Column="2" Margin="0,0,0,14" Title="Deepseek CE" x:Name="CardDsc" UseAnimation="False">
+                <Grid Margin="18,34,18,16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="1*" />
                     </Grid.RowDefinitions>
 
-                    <Border Grid.Row="0" Grid.Column="0" Width="46" Height="46" CornerRadius="10"
-                            VerticalAlignment="Top" Background="{DynamicResource ColorBrush7}"
-                            BorderThickness="1" BorderBrush="{DynamicResource ColorBrush6}">
-                        <Image Source="/Plain Craft Launcher 2;component/Images/Heads/deepseek.png" Margin="5" />
-                    </Border>
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="42" Height="42" CornerRadius="10" VerticalAlignment="Top"
+                                Background="{DynamicResource ColorBrush7}" BorderThickness="1"
+                                BorderBrush="{DynamicResource ColorBrush6}">
+                            <Image Source="/Plain Craft Launcher 2;component/Images/Heads/deepseek.png" Margin="5" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="桌面 AI 客户端" FontSize="13.5" FontWeight="Bold" TextWrapping="Wrap" />
+                            <TextBlock Margin="0,4,0,0" FontSize="11.5" Opacity="0.65" TextWrapping="Wrap"
+                                       Text="联动启动器里的询问、发送与总结操作。" />
+                        </StackPanel>
+                    </Grid>
 
-                    <StackPanel Grid.Row="0" Grid.Column="1" Margin="16,0,0,0">
-                        <TextBlock Text="Deepseek CE桌面客户端" FontSize="13.5" FontWeight="Bold" Margin="0,1,0,0" />
-                        <TextBlock Margin="0,6,0,0" FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                                   Text="从Github中获取最新的版本" />
-                        <WrapPanel Margin="0,14,0,0">
-                            <local:MyButton x:Name="BtnDscInstall" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
-                                            Text="安装" ColorType="Highlight" />
-                            <local:MyButton x:Name="BtnDscUninstall" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
-                                            Text="卸载" Visibility="Collapsed" />
-                            <local:MyButton x:Name="BtnDscOpen" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
-                                            Text="打开" Visibility="Collapsed" />
-                            <local:MyButton x:Name="BtnDscUpdate" MinWidth="96" Height="32" Padding="13,0"
-                                            Text="更新" ColorType="Highlight" Visibility="Collapsed" />
-                        </WrapPanel>
-                    </StackPanel>
+                    <WrapPanel Grid.Row="1" Margin="0,12,0,0">
+                        <local:MyButton x:Name="BtnDscInstall" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,0"
+                                        Text="安装" ColorType="Highlight" />
+                        <local:MyButton x:Name="BtnDscUninstall" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,0"
+                                        Text="卸载" Visibility="Collapsed" />
+                        <local:MyButton x:Name="BtnDscOpen" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,0"
+                                        Text="打开" Visibility="Collapsed" />
+                        <local:MyButton x:Name="BtnDscUpdate" MinWidth="68" Height="30" Padding="10,0"
+                                        Text="更新" ColorType="Highlight" Visibility="Collapsed" />
+                    </WrapPanel>
 
-                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,14,0,0">
+                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
                         <local:MyCheckBox x:Name="CheckDscEnabled" Height="26" local:SettingService.Key="DstAiEnabled"
-                                          Text="是否启用 DeepseekCE"
+                                          Text="启用 Deepseek CE"
                                           ToolTip="开启后，启动器里的「询问 AI」「发送给 AI」「AI总结」等按钮才能用。" />
-                        <Grid Margin="0,10,0,0">
+                        <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" SharedSizeGroup="DscName" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="调用方式" Margin="0,0,20,0" />
+                            <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="调用方式" Margin="0,0,12,0" />
                             <local:MyComboBox x:Name="ComboDscInvoke" Grid.Column="1" Height="30"
                                               local:SettingService.Key="DstAiInvokeMode"
                                               ToolTip="询问 AI 时，是只把内容填进客户端，还是连发送一起做。">
@@ -383,14 +310,14 @@
                     </StackPanel>
 
                     <!-- 底部：状态说明 + 右下角版本 -->
-                    <Grid Grid.Row="2" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                    <Grid Grid.Row="3" Margin="0,12,0,0" VerticalAlignment="Bottom">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="LabDscState" FontSize="12" Opacity="0.7" TextWrapping="Wrap"
                                    VerticalAlignment="Bottom" />
-                        <TextBlock x:Name="LabDscVersion" Grid.Column="1" Margin="12,0,0,0" FontSize="11.5"
+                        <TextBlock x:Name="LabDscVersion" Grid.Column="1" Margin="8,0,0,0" FontSize="11"
                                    VerticalAlignment="Bottom" TextAlignment="Right" Visibility="Collapsed" />
                     </Grid>
                 </Grid>
@@ -398,68 +325,106 @@
 
             <!-- nokeys：用 Rust 写的全局轮盘 / 列表快捷启动器。
                  装的是官方安装版（有卸载登记项），装没装、装的哪版都从注册表读。 -->
-            <local:MyCard Margin="0,0,0,15" Title="nokeys" x:Name="CardNk">
-                <Grid Margin="25,34,25,18">
+            <local:MyCard Grid.Row="1" Grid.Column="2" Margin="0,0,0,14" Title="nokeys" x:Name="CardNk" UseAnimation="False">
+                <Grid Margin="18,34,18,16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Margin="0,1,0,0" VerticalAlignment="Top"
-                               FontSize="13.5" FontWeight="Bold" TextWrapping="Wrap"
-                               Text="基于Rust的轻量辅助聚合工具，通过轮盘快速调用功能" />
+                    <TextBlock Grid.Row="0" VerticalAlignment="Top" FontSize="12" Opacity="0.65"
+                               TextWrapping="Wrap"
+                               Text="用 Rust 编写的快捷启动器，可通过轮盘快速调用常用功能。" />
 
-                    <WrapPanel Grid.Row="1" Margin="0,14,0,0">
-                        <local:MyButton x:Name="BtnNkInstall" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
+                    <WrapPanel Grid.Row="1" Margin="0,12,0,0">
+                        <local:MyButton x:Name="BtnNkInstall" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
                                         Text="安装" ColorType="Highlight" />
-                        <local:MyButton x:Name="BtnNkUpdate" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
+                        <local:MyButton x:Name="BtnNkUpdate" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
                                         Text="更新" ColorType="Highlight" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnNkUninstall" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
+                        <local:MyButton x:Name="BtnNkUninstall" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
                                         Text="卸载" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnNkOpen" MinWidth="96" Height="32" Padding="13,0" Margin="0,0,10,0"
+                        <local:MyButton x:Name="BtnNkOpen" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
                                         Text="打开" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnNkGuide" MinWidth="96" Height="32" Padding="13,0"
+                        <local:MyButton x:Name="BtnNkGuide" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
                                         Text="教程" />
                     </WrapPanel>
 
                     <!-- 底部：状态说明 + 右下角常驻版本 -->
-                    <Grid Grid.Row="2" Margin="0,12,0,0">
+                    <Grid Grid.Row="2" Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="LabNkState" FontSize="12" Opacity="0.7" TextWrapping="Wrap"
                                    VerticalAlignment="Bottom" />
-                        <TextBlock x:Name="LabNkVersion" Grid.Column="1" Margin="12,0,0,0" FontSize="11.5"
+                        <TextBlock x:Name="LabNkVersion" Grid.Column="1" Margin="8,0,0,0" FontSize="11"
                                    VerticalAlignment="Bottom" TextAlignment="Right" />
                     </Grid>
                 </Grid>
             </local:MyCard>
 
             <!-- 内存优化：回收各进程工作集，并给出高占用进程让用户自己决定结束谁 -->
-            <local:MyCard Margin="0,0,0,15" Title="内存优化">
-                <StackPanel Margin="25,34,25,18">
-                    <Grid Margin="0,0,0,12">
+            <local:MyCard Grid.Row="2" Grid.Column="0" Margin="0,0,0,14" Title="内存优化" UseAnimation="False">
+                <StackPanel Margin="18,34,18,16">
+                    <TextBlock x:Name="LabMemUsage" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Text="正在读取内存占用……" />
+                    <TextBlock x:Name="LabMemDetail" Margin="0,4,0,0" FontSize="11" Opacity="0.55"
+                               TextWrapping="Wrap" Text="正在读取当前登录会话中的高占用程序。" />
+                    <WrapPanel Margin="0,6,0,0">
+                        <local:MyButton x:Name="BtnMemTrim" MinWidth="104" Height="32" Margin="0,4,8,0"
+                                        Text="优化内存" ColorType="Highlight" />
+                        <local:MyButton x:Name="BtnMemRefresh" MinWidth="64" Height="32" Margin="0,4,0,0"
+                                        Text="刷新" />
+                    </WrapPanel>
+                    <TextBlock FontSize="11" Opacity="0.55" Margin="0,10,0,5" Text="高占用程序 · 可按需结束" />
+                    <StackPanel x:Name="PanMemList" />
+                    <TextBlock x:Name="LabMemHint" Margin="0,8,0,0" FontSize="11" Opacity="0.55"
+                               TextWrapping="Wrap" Text="" />
+                </StackPanel>
+            </local:MyCard>
+
+            <!-- 汉化工具：独立副程序，体积大，按需下载 -->
+            <local:MyCard Grid.Row="2" Grid.Column="2" Margin="0,0,0,14" Title="汉化工具" UseAnimation="False">
+                <StackPanel Margin="18,34,18,16">
+                    <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
+                               Text="解析本地化文本，支持并发翻译与 AI 工作区。" />
+                    <TextBlock Margin="0,12,0,4" FontSize="11.5" Opacity="0.6" Text="监听端口" />
+                    <local:MyTextBox x:Name="TextI18nPort" Height="32" MaxHeight="32"
+                                     HintText="留空则随机分配空闲端口" />
+                    <TextBlock Margin="0,10,0,4" FontSize="11.5" Opacity="0.6" Text="工作目录" />
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                            <TextBlock x:Name="LabMemUsage" FontSize="12.5" TextWrapping="Wrap" Text="正在读取内存占用……" />
-                            <TextBlock x:Name="LabMemDetail" Margin="0,4,0,0" FontSize="11" Opacity="0.5" TextWrapping="Wrap" Text="" />
-                        </StackPanel>
-                        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-                            <local:MyButton x:Name="BtnMemTrim" MinWidth="112" Height="34" Padding="13,0" Margin="0,0,10,0" Text="优化内存" ColorType="Highlight" />
-                            <local:MyButton x:Name="BtnMemRefresh" MinWidth="80" Height="34" Padding="13,0" Text="刷新" />
-                        </WrapPanel>
+                        <local:MyTextBox x:Name="TextI18nFolder" Height="32" MaxHeight="32" IsReadOnly="True"
+                                         HintText="包含 mods、kubejs 的文件夹" />
+                        <local:MyButton x:Name="BtnI18nPick" Grid.Column="1" Margin="8,0,0,0" Height="32"
+                                        MinWidth="58" Text="选择" ToolTip="选择工作文件夹" />
                     </Grid>
-                    <TextBlock FontSize="11.5" Opacity="0.6" Margin="0,0,0,6" Text="占用较高的程序（可手动结束）" />
-                    <StackPanel x:Name="PanMemList" />
-                    <TextBlock x:Name="LabMemHint" Margin="0,10,0,0" FontSize="11" Opacity="0.5" TextWrapping="Wrap" Text="" />
+                    <WrapPanel>
+                        <local:MyButton x:Name="BtnI18nStart" MinWidth="82" Height="32" Margin="0,8,8,0"
+                                        Text="开启" ColorType="Highlight" />
+                        <local:MyButton x:Name="BtnI18nDownload" MinWidth="110" Height="32" Margin="0,8,8,0"
+                                        Text="下载此程序" />
+                        <local:MyButton x:Name="BtnI18nStop" MinWidth="82" Height="32" Margin="0,8,8,0"
+                                        Text="关闭" Visibility="Collapsed" />
+                        <local:MyButton x:Name="BtnI18nOpen" MinWidth="92" Height="32" Margin="0,8,8,0"
+                                        Text="打开网页" Visibility="Collapsed" />
+                    </WrapPanel>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LabI18nState" Grid.Column="0" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Text="" />
+                        <TextBlock x:Name="LabI18nVersion" Grid.Column="1" Margin="8,0,0,0" FontSize="11"
+                                   MaxWidth="112" TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Bottom" Text="" />
+                    </Grid>
                 </StackPanel>
             </local:MyCard>
 
-        </StackPanel>
+        </Grid>
     </local:MyScrollViewer>
 </local:MyPageRight>

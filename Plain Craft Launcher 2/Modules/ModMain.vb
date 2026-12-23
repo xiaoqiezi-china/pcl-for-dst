@@ -162,6 +162,10 @@ EndHint:
         Public Title As String
         Public Text As String
         ''' <summary>
+        ''' 富文本内容：非空时由它向弹窗文本块写入 Inlines（用于高亮、加粗、分段等），Text 仍作为纯文本兜底与日志内容。
+        ''' </summary>
+        Public RichContent As Action(Of TextBlock) = Nothing
+        ''' <summary>
         ''' 输入模式：文本框的文本。
         ''' 选择模式：需要放进去的 IEnumberable(Of IMyRadio)。
         ''' 登录模式：登录步骤 1 中返回的 JSON。
@@ -244,7 +248,8 @@ EndHint:
                              Optional Button1 As String = "确定", Optional Button2 As String = "", Optional Button3 As String = "",
                              Optional IsWarn As Boolean = False, Optional HighLight As Boolean = True, Optional ForceWait As Boolean = False,
                              Optional Button1Action As Action = Nothing, Optional Button2Action As Action = Nothing, Optional Button3Action As Action = Nothing,
-                             Optional AiFile As String = Nothing, Optional AiEnabled As Boolean = False) As Integer
+                             Optional AiFile As String = Nothing, Optional AiEnabled As Boolean = False,
+                             Optional RichContent As Action(Of TextBlock) = Nothing) As Integer
         '「无弹窗」只屏蔽纯通知：单按钮、点掉就完事的那种（报错弹窗也属于这一类）。
         '带第二个、第三个按钮的是需要用户拿主意的确认与选择，必须照常显示——
         '替用户按下去就等于替他删了东西，或者替他把操作取消了。
@@ -253,7 +258,7 @@ EndHint:
             Return 1
         End If
         '将弹窗列入队列
-        Dim Converter As New MyMsgBoxConverter With {.Type = MyMsgBoxType.Text, .Button1 = Button1, .Button2 = Button2, .Button3 = Button3, .Text = Caption, .IsWarn = IsWarn, .Title = Title, .HighLight = HighLight, .ForceWait = True, .Button1Action = Button1Action, .Button2Action = Button2Action, .Button3Action = Button3Action}
+        Dim Converter As New MyMsgBoxConverter With {.Type = MyMsgBoxType.Text, .Button1 = Button1, .Button2 = Button2, .Button3 = Button3, .Text = Caption, .IsWarn = IsWarn, .Title = Title, .HighLight = HighLight, .ForceWait = True, .Button1Action = Button1Action, .Button2Action = Button2Action, .Button3Action = Button3Action, .RichContent = RichContent}
         '「询问 AI」按需开启：标红不等于可问，删除确认、设置警告这类问了也没用。
         If AiEnabled Then
             Converter.AiEnabled = True
