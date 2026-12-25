@@ -2,7 +2,7 @@
 ''' 存档的地图渲染页。
 ''' 初始只显示一张居中的配置卡片；点开始后卡片淡出，地图从中心向外一圈圈扩散渲染。
 ''' 渲染完成后左上角出现缩放 / 重置 / 保存三个图标按钮，中央悬浮一个重新配置按钮。
-''' 水面按 50% 透明度绘制，透出下方方块。
+''' 水体按 WaterAlpha 作为覆盖不透明度与水下地表混色；当前为 0，直接显示水下地表。
 ''' </summary>
 Public Class PageInstanceSaveMap
 
@@ -73,8 +73,8 @@ Public Class PageInstanceSaveMap
     ''' <summary>下拉框加载期间不要触发选中逻辑。</summary>
     Private LoadingPlayers As Boolean = False
 
-    ''' <summary>水的透明度：0.5 表示半透明，透出下面的方块。</summary>
-    Private Const WaterAlpha As Integer = 128
+    ''' <summary>水体覆盖的不透明度（0..255）：0 表示完全透明、显示水下地表，255 表示完全遮盖水下。</summary>
+    Private Const WaterAlpha As Integer = 0
 
     ''' <summary>上一次渲染的存档目录，用于判断是不是换了存档。</summary>
     Private LastSaveDir As String = ""
@@ -763,9 +763,12 @@ Public Class PageInstanceSaveMap
         End Try
     End Sub
 
-    ''' <summary>补渲染：只读框选的那一片区块，读到的像素直接叠进现有地图。</summary>
+    ''' <summary>
+    ''' 补渲染：读取框选区块的高度、水下底色与方块 ID，再走与初次渲染完全相同的收尾管线。
+    ''' 不能只调 PaintedChunk 就结束，否则既没有立体光照，也可能被旧 CurrentRing 或节流丢弃最后一次刷新。
+    ''' </summary>
     Private Sub StartPatchRender()
-        If Not HasResult Then Return
+        If Not HasResult OrElse MapImage Is Nothing OrElse Pixels Is Nothing Then Return
         Canceled = False
         Rendering = True
         DoneChunks = 0
@@ -787,21 +790,23 @@ Public Class PageInstanceSaveMap
                         DoneChunks += 1
                     Next
                 Next
-                FlushToUi()
             Finally
                 RunInUi(
                 Sub()
                     Rendering = False
+                    '无论完成还是中途取消，都把已写入的补丁统一光照并整图刷新，避免半成品以原始像素暴露
+                    CommitRenderedPixels()
                     PanProgress.Visibility = Visibility.Collapsed
                     PanTools.Visibility = Visibility.Visible
                     BtnReopen.Visibility = Visibility.Visible
-                    If Not Canceled Then LabInfo.Text = MapSize & " × " & MapSize & " 格 · " & TotalChunks & " 区块"
+                    LabInfo.Text = MapSize & " × " & MapSize & " 格 · " & DoneChunks & " 个区块已补渲染" & If(Canceled, "（已取消）", "")
+                    If Not Canceled Then LabStatus.Text = "补渲染完成"
                 End Sub)
             End Try
         End Sub)
     End Sub
 
-    ''' <summary>把一个区块的 256 列地表涂到像素表里；水面半透明。</summary>
+    ''' <summary>把一个区块的 256 列地表涂到像素表里；水体按 WaterAlpha 与水下地表合成不透明底色。</summary>
     Private Sub PaintedChunk(RegionFolder As String, ChunkX As Integer, ChunkZ As Integer)
         Dim RegionX As Integer = ChunkX >> 5
         Dim RegionZ As Integer = ChunkZ >> 5
@@ -837,20 +842,18 @@ Public Class PageInstanceSaveMap
                 Dim Id As String = Surface(Idx)
                 If Id = "" Then Continue For
                 Dim Color As Integer = DstMapRender.ColorOf(Id)
-                Dim Arg As Integer = &HFF
-                '记下高度和原始色，光照在 ApplyHillshade 里统一算（需要邻域）
+                '记下高度和最终底色，光照在 ApplyHillshade 里统一算（需要邻域）。
+                '水体按 WaterAlpha 与水下第一层不透明方块混色后作为不透明底色：
+                'WaterAlpha=0 时就是纯水下地表，不能把像素 Alpha 设为0，否则只是透明空洞。
+                If DstMapRender.IsWater(Id) Then
+                    Dim Below As String = Under(Idx)
+                    '没有读到底层方块时以地图未渲染底色兜底；WaterAlpha=0 时仍不透出任何水色
+                    Dim BelowColor As Integer = If(Below <> "", DstMapRender.ColorOf(Below), &H2E2E30)
+                    Color = Blend(Color, BelowColor, WaterAlpha)
+                End If
                 HeightsMap(Py * MapSize + Px) = Heights(Idx)
                 BaseColors(Py * MapSize + Px) = Color
-                '水：统一 50% 透明度。不管水下有没有方块都保持半透明，
-                '有海底就用海底颜色混一半，没有就用纯水色半透明画。
-                If DstMapRender.IsWater(Id) Then
-                    Arg = WaterAlpha
-                    Dim Below As String = Under(Idx)
-                    If Below <> "" Then
-                        Color = Blend(Color, DstMapRender.ColorOf(Below), WaterAlpha)
-                    End If
-                End If
-                Pixels(Py * MapSize + Px) = (Arg << 24) Or Color
+                Pixels(Py * MapSize + Px) = &HFF000000 Or Color
                 SurfaceIds(Py * MapSize + Px) = Id
             Next
         Next
@@ -933,7 +936,7 @@ Public Class PageInstanceSaveMap
         If B < 0 Then B = 0
         Return (R << 16) Or (G << 8) Or B
     End Function
-    ''' <summary>按 Alpha（0..255）把上层颜色叠到下层上。</summary>
+    ''' <summary>按上层不透明度 Alpha（0..255；0=完全取下层，255=完全取上层）混合两层 RGB。</summary>
     Private Function Blend(TopColor As Integer, BottomColor As Integer, Alpha As Integer) As Integer
         Dim A As Double = Alpha / 255.0
         Dim R As Integer = CInt(((TopColor >> 16) And &HFF) * A + ((BottomColor >> 16) And &HFF) * (1 - A))
@@ -989,14 +992,20 @@ Public Class PageInstanceSaveMap
         MapImage.Height = MapSize
     End Sub
 
+    ''' <summary>
+    ''' 完整渲染的共同收尾：先对整张高度图计算立体光照，再一次性推送最终像素。
+    ''' 初次渲染与右键框选补渲染都必须走这里，避免补渲染区域停留在未光照的旧式平涂画面。
+    ''' </summary>
+    Private Sub CommitRenderedPixels()
+        If Pixels Is Nothing Then Return
+        ApplyHillshade()
+        If WriteBitmap IsNot Nothing Then PushPixels(DirectCast(Pixels.Clone(), Integer()), MaxRing)
+    End Sub
+
     ''' <summary>渲染完成：缩放弹回 + 显示工具组。</summary>
     Private Sub FinishAnimation()
         If MapImage Is Nothing Then Return
-        '整张图画完了，统一算一遍立体光照
-        ApplyHillshade()
-        If WriteBitmap IsNot Nothing AndAlso Pixels IsNot Nothing Then
-            PushPixels(DirectCast(Pixels.Clone(), Integer()), MaxRing)
-        End If
+        CommitRenderedPixels()
         FitToFrame(False)
         Dim BaseScale As Double = ViewScale
         Dim Scale As New ScaleTransform(BaseScale * 0.86, BaseScale * 0.86)
