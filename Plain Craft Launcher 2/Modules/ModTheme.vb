@@ -848,11 +848,12 @@ Friend Module ModTheme
         SetColorBrush("ColorBrushInput", New MyColor(0, 0, 0))
         SetColorBrush("ColorBrushWindowBorder", New MyColor(255, 255, 255))
         SetColorBrush("ColorBrushTitleIcon", New MyColor(255, 255, 255))
-        '强调色底上的副标题与主按钮文字：按所选亮色的对比度取黑或白
-        SetColorBrush("ColorBrushLaunchSub", New MyColor(255, AccentText.R, AccentText.G, AccentText.B))
+        '主按钮文字：按所选亮色的对比度取黑或白
+        SetColorBrush("ColorBrushWhite", AccentText)
+        'PCL 外观的启动按钮是深色描边面，版本副标题必须用白字；Indra 是强调色实心面，沿用对比文字色
+        SetColorBrush("ColorBrushLaunchSub", If(Appearance = AppearanceStyle.Indra, AccentText, New MyColor(255, 255, 255)))
         SetColorBrush("ColorBrushHalfWhite", New MyColor(Color.FromArgb(51, 255, 255, 255)))
         SetColorBrush("ColorBrushSemiTransparent", New MyColor(1, Color8))
-        SetColorBrush("ColorBrushWhite", AccentText)
 
         BackColorMain = New MyColor(0, 0, 0)
         BackColorSub = New MyColor(0, 0, 0)
