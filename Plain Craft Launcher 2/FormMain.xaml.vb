@@ -212,6 +212,12 @@ Public Class FormMain
             End Try
         End Sub, "初始化", ThreadPriority.Lowest)
 
+        '通过联机页权限标签提权重启的实例：等单例释放后直接回到联机页面。
+        If Environment.GetCommandLineArgs().Contains("--elevated-link") Then
+            Logger.Info("管理员实例启动完成，返回联机页面")
+            PageChange(FormMain.PageType.Link)
+        End If
+
         Logger.Info($"第三阶段加载用时：{GetTimeMs() - ApplicationStartTick} ms")
     End Sub
     '根据打开次数触发的事件
