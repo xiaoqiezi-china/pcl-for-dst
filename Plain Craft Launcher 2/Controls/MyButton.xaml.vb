@@ -68,11 +68,81 @@ Public Class MyButton
         End Set
     End Property
 
+    'DPCL Indra 是独立的外观皮肤：它沿用原先的实心圆角按钮。
+    'PCL 外观则继续使用 XAML 中恢复的 PCL 原版边线模板与原版 RefreshColor。
+    Private ReadOnly Property UsesIndraSkin As Boolean
+        Get
+            Return ModTheme.Appearance = AppearanceStyle.Indra
+        End Get
+    End Property
+
+    Private _IndraSkinPrepared As Boolean = False
+
+    ''' <summary>
+    ''' 把上游模板的描边形状切成 DPCL Indra 原来的实心圆角形状。
+    ''' PanFore 的 BorderBrush 同时绑定了文字前景色，因此即使边框不绘制，也仍承担文字着色。
+    ''' 首次调用先落回旧模板的初始中性面，避免加载动画从 PCL 的描边底开始过渡。
+    ''' </summary>
+    Private Sub ApplyIndraGeometry()
+        If _IndraSkinPrepared Then Return
+        _IndraSkinPrepared = True
+        PanBack.Background = Brushes.Transparent
+        PanFore.CornerRadius = New CornerRadius(10)
+        PanFore.BorderThickness = New Thickness(0)
+        PanFore.SetResourceReference(Border.BackgroundProperty, "ColorBrushGray7")
+        PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrushGray2")
+    End Sub
+
+    ''' <summary>
+    ''' DPCL Indra 专用的原有实心配色与交互动画。
+    ''' </summary>
+    Private Sub RefreshColorIndra()
+        Try
+            ApplyIndraGeometry()
+            Dim BackRes As String
+            Dim ForeRes As String
+            If Not IsEnabled Then
+                BackRes = "ColorBrushGray8"
+                ForeRes = "ColorBrushGray4"
+            Else
+                Select Case ColorType
+                    Case ColorState.Highlight
+                        '主按钮：强调色实心，文字固定纯白
+                        BackRes = If(IsMouseOver, "ColorBrush3", "ColorBrush2")
+                        ForeRes = "ColorBrushWhite"
+                    Case ColorState.Red
+                        BackRes = If(IsMouseOver, "ColorBrushRedLight", "ColorBrushRedDark")
+                        ForeRes = "ColorBrushWhite"
+                    Case Else
+                        '次按钮：中性面 + 主文字色
+                        BackRes = If(IsMouseOver, "ColorBrushGray6", "ColorBrushGray7")
+                        ForeRes = "ColorBrush1"
+                End Select
+            End If
+            If IsLoaded AndAlso AniControlEnabled = 0 AndAlso PanFore.Background IsNot Nothing Then
+                AniStart({
+                    AaColor(PanFore, Border.BackgroundProperty, BackRes, AnimationColorIn),
+                    AaColor(PanFore, Border.BorderBrushProperty, ForeRes, AnimationColorIn)
+                }, "MyButton Color " & Uuid)
+            Else
+                AniStop("MyButton Color " & Uuid)
+                PanFore.SetResourceReference(Border.BackgroundProperty, BackRes)
+                PanFore.SetResourceReference(Border.BorderBrushProperty, ForeRes)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "刷新 Indra 按钮颜色出错")
+        End Try
+    End Sub
+
     '自定义事件
     Private Const AnimationColorIn As Integer = 100
     Private Const AnimationColorOut As Integer = 200
     Private Sub RefreshColor(Optional obj = Nothing, Optional e = Nothing) Handles Me.MouseEnter, Me.MouseLeave, Me.Loaded, Me.IsEnabledChanged
         Try
+            If UsesIndraSkin Then
+                RefreshColorIndra()
+                Return
+            End If
             If IsLoaded AndAlso AniControlEnabled = 0 Then '防止默认属性变更触发动画
 
                 If IsEnabled Then
@@ -157,7 +227,11 @@ Public Class MyButton
                  }, "MyButton Scale " & Uuid)
     End Sub
     Private Sub Button_MouseEnter() Handles Me.MouseEnter
-        AniStart(AaColor(PanFore, BackgroundProperty, If(_ColorType = ColorState.Red, "ColorBrushRedBack", "ColorBrush7"), AnimationColorIn), "MyButton Background " & Uuid)
+        'Indra 的背景与文字色都由 RefreshColorIndra 按 IsMouseOver 一次算好；
+        'PCL 才在这里叠加原版的背景悬停动画。
+        If Not UsesIndraSkin Then
+            AniStart(AaColor(PanFore, BackgroundProperty, If(_ColorType = ColorState.Red, "ColorBrushRedBack", "ColorBrush7"), AnimationColorIn), "MyButton Background " & Uuid)
+        End If
     End Sub
     Private Sub Button_MouseUp() Handles Me.MouseLeftButtonUp
         If Not IsMouseDown Then Return
@@ -167,7 +241,9 @@ Public Class MyButton
            }, "MyButton Scale " & Uuid)
     End Sub
     Private Sub Button_MouseLeave() Handles Me.MouseLeave
-        AniStart(AaColor(PanFore, BackgroundProperty, "ColorBrushHalfWhite", AnimationColorOut), "MyButton Background " & Uuid)
+        If Not UsesIndraSkin Then
+            AniStart(AaColor(PanFore, BackgroundProperty, "ColorBrushHalfWhite", AnimationColorOut), "MyButton Background " & Uuid)
+        End If
         If Not IsMouseDown Then Return
         IsMouseDown = False
         AniStart(AaScaleTransform(PanFore, 1 - CType(PanFore.RenderTransform, ScaleTransform).ScaleX, 800,, New AniEaseOutFluent(AniEasePower.Strong)), "MyButton Scale " & Uuid)
