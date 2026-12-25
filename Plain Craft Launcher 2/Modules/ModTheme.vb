@@ -360,9 +360,12 @@ Friend Module ModTheme
                 Color4 = New MyColor().FromHSL(ColorHue, 80, 74 + Shift)
                 Color5 = New MyColor(28, 33, 39)
                 Color6 = New MyColor(22, 26, 31)
-                Color7 = New MyColor(17, 20, 24)
+                'Color7 还是原版输入框/列表项的悬停和聚焦底色：在深色界面上要比常态面更亮，
+                '不能再取最深层（原 17,20,24 会让 ComboBox/TextBox 在 hover 时反而变暗）。
+                Color7 = New MyColor(46, 52, 60)
                 Color8 = New MyColor(11, 13, 16)
-                ColorBg0 = New MyColor(16, 19, 23)
+                'ColorBg0 在原版控件中是常态描边/箭头色，不是页面底色；取可读的次级文字中性灰。
+                ColorBg0 = New MyColor(170, 178, 188)
                 ColorBg1 = New MyColor(247, New MyColor(11, 13, 16))
 
                 SetColorBrush("ColorBrushCard", New MyColor(20, 23, 28))
@@ -384,7 +387,9 @@ Friend Module ModTheme
                 SetColorBrush("ColorBrushTitleIcon", New MyColor(Color.FromRgb(255, 255, 255)))
                 '启动按钮是实心蓝底，副标题用半透明白才读得清
                 SetColorBrush("ColorBrushLaunchSub", New MyColor(Color.FromArgb(215, 255, 255, 255)))
-                SetColorBrush("ColorBrushHalfWhite", New MyColor(Color.FromArgb(20, 255, 255, 255)))
+                '输入框常态底色：用不透明的次级按钮深灰，不能再把原版半透明白的初值留在这里。
+                '（alpha 太低的半透明白换底后仍会显示成浅灰，且与 hover 的实心 Color7 不连续）
+                SetColorBrush("ColorBrushHalfWhite", New MyColor(28, 32, 38))
                 SetColorBrush("ColorBrushSemiTransparent", New MyColor(1, Color8))
                 '窗口最外圈的轮廓：深色外观下用极淡的白，否则描边会和背景糊在一起看不出边界
                 SetColorBrush("ColorBrushWindowBorder", New MyColor(31, 255, 255, 255))
