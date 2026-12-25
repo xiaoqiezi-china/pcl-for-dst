@@ -579,10 +579,7 @@ Refresh:
         End Try
     End Sub
 
-    ''' <summary>
-    ''' 高对比度主题右键：使用独立的 WinUI 3 ColorPicker 组件选择强调亮色。
-    ''' 主程序是 .NET Framework WPF，无法直接承载 WinUI 3 控件，因此由随程序附带的 x64 小进程展示。
-    ''' </summary>
+    ''' <summary>高对比度主题右键：打开 Windows 原生颜色选择对话框调整强调亮色。</summary>
     Private Sub RadioLauncherTheme15_MouseRightButtonUp(sender As Object, e As MouseButtonEventArgs) Handles RadioLauncherTheme15.MouseRightButtonUp
         e.Handled = True
         Try
@@ -597,55 +594,8 @@ Refresh:
         End Try
     End Sub
 
-    ''' <summary>启动 WinUI 调色板并读取选定颜色；组件不可用时回退到系统自带的 Win32 调色对话框。</summary>
+    ''' <summary>使用 Windows 原生颜色对话框选择高对比度强调亮色；FullOpen 展开完整调色板。</summary>
     Private Function PickHighContrastAccent() As String
-        Dim HelperPath As String = Paths.Base & "ColorPicker\DpclColorPicker.exe"
-        If Not FileUtils.Exists(HelperPath) Then
-            Logger.Warn("找不到 WinUI 调色板组件，回退到传统颜色对话框：" & HelperPath)
-            Return PickHighContrastAccentLegacy()
-        End If
-        Dim OutputPath As String = IO.Path.Combine(IO.Path.GetTempPath(), "DPCL_HighContrast_" & Guid.NewGuid().ToString("N") & ".txt")
-        Try
-            Dim Effective As System.Drawing.Color = CType(ModTheme.GetEffectiveHighContrastAccent(), System.Drawing.Color)
-            Dim InitialHex As String = $"0x{Effective.R:X2}{Effective.G:X2}{Effective.B:X2}"
-            Dim Info As New System.Diagnostics.ProcessStartInfo(HelperPath) With {
-                .WorkingDirectory = IO.Path.GetDirectoryName(HelperPath),
-                .UseShellExecute = False,
-                .CreateNoWindow = True,
-                .Arguments = $"""{OutputPath}"" {InitialHex}"
-            }
-            Logger.Info($"打开 WinUI 高对比度调色板：{HelperPath} {Info.Arguments}")
-            Dim ExitCode As Integer
-            Using PickerProcess As System.Diagnostics.Process = System.Diagnostics.Process.Start(Info)
-                If PickerProcess Is Nothing Then Throw New InvalidOperationException("无法启动 WinUI 调色板进程")
-                PickerProcess.WaitForExit()
-                ExitCode = PickerProcess.ExitCode
-            End Using
-            If ExitCode <> 0 Then
-                Logger.Warn($"WinUI 调色板进程异常退出（{ExitCode}），回退到传统颜色对话框")
-                Return PickHighContrastAccentLegacy()
-            End If
-            If Not FileUtils.Exists(OutputPath) Then Return Nothing '用户取消或直接关闭窗口
-            Dim Raw As String = FileUtils.ReadAsString(OutputPath).Trim()
-            If Raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase) Then Raw = Raw.Substring(2)
-            If Raw.Length <> 6 OrElse Not Integer.TryParse(Raw, Globalization.NumberStyles.HexNumber, Globalization.CultureInfo.InvariantCulture, Nothing) Then
-                Throw New FormatException("WinUI 调色板返回了无法识别的颜色值")
-            End If
-            Return "0x" & Raw.ToUpperInvariant()
-        Catch ex As Exception
-            Logger.Warn(ex, "WinUI 调色板不可用，回退到传统颜色对话框")
-            Return PickHighContrastAccentLegacy()
-        Finally
-            Try
-                If FileUtils.Exists(OutputPath) Then FileUtils.Delete(OutputPath)
-            Catch ex As Exception
-                Logger.Warn(ex, "清理高对比度调色板临时文件失败")
-            End Try
-        End Try
-    End Function
-
-    ''' <summary>环境没有 WinUI 运行时时的备用原生系统调色对话框。</summary>
-    Private Function PickHighContrastAccentLegacy() As String
         Dim Effective As System.Drawing.Color = CType(ModTheme.GetEffectiveHighContrastAccent(), System.Drawing.Color)
         Using Dlg As New System.Windows.Forms.ColorDialog
             Dlg.FullOpen = True
