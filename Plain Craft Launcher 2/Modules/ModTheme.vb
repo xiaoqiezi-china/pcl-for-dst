@@ -149,6 +149,39 @@ Friend Module ModTheme
         ThemeRefresh(Force:=True)
     End Sub
 
+    ''' <summary>高对比度主题的强调亮色设置：0xRRGGBB，空串保留内置金黄配色。</summary>
+    Public Const HighContrastAccentSettingKey As String = "UiLauncherHighContrastAccent"
+    Public Const DefaultHighContrastAccentHex As String = "0xFFD700"
+
+    ''' <summary>用户为高对比度主题指定的亮色；未指定或格式损坏时返回 Nothing。</summary>
+    Public Function GetHighContrastAccent() As MyColor
+        Dim Text As String = Settings.Get(Of String)(HighContrastAccentSettingKey)
+        If String.IsNullOrWhiteSpace(Text) Then Return Nothing
+        Try
+            Text = Text.Trim()
+            If Text.StartsWith("#"c) Then Text = Text.Substring(1)
+            If Text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) Then Text = Text.Substring(2)
+            If Text.Length <> 6 Then Return Nothing
+            Dim Value As Integer = Convert.ToInt32(Text, 16)
+            Return New MyColor(255, (Value >> 16) And &HFF, (Value >> 8) And &HFF, Value And &HFF)
+        Catch ex As Exception
+            Logger.Warn(ex, $"解析高对比度亮色失败：{Text}")
+            Return Nothing
+        End Try
+    End Function
+
+    ''' <summary>调色板初始颜色：优先用户已选的亮色，否则是当前内置配色的金黄。</summary>
+    Public Function GetEffectiveHighContrastAccent() As MyColor
+        Dim Picked As MyColor = GetHighContrastAccent()
+        Return If(Picked, New MyColor(255, 255, 215, 0))
+    End Function
+
+    ''' <summary>修改高对比度亮色后，仅当前正在使用高对比度主题时立即重刷界面。</summary>
+    Public Sub RefreshHighContrastAccent(NewValue As Object)
+        If ThemeNow <> ThemeHighContrast Then Return
+        ThemeRefresh(Force:=True)
+    End Sub
+
     ''' <summary>
     ''' 读取用户为「自定义」主题单独指定的颜色。返回 Nothing 表示这一项没被覆盖。
     ''' <para>设置里存成 0xRRGGBB 的十六进制字符串，空串表示不覆盖、沿用算法算出来的颜色。</para>
@@ -761,10 +794,23 @@ Friend Module ModTheme
     ''' </para>
     ''' </summary>
     Private Sub ApplyHighContrastPalette()
+        Dim Accent As MyColor = GetHighContrastAccent()
+        Dim AccentText As New MyColor(0, 0, 0)
+        Dim BubbleBack As New MyColor(255, 255, 0)
         Color1 = New MyColor(255, 255, 255)   '主文字：纯白
-        Color2 = New MyColor(255, 215, 0)     '强调色（常态）：金黄
-        Color3 = New MyColor(255, 255, 0)     '强调色（悬停）：纯黄
-        Color4 = New MyColor(255, 255, 153)   '强调色（浅）
+        If Accent Is Nothing Then
+            '用户还没指定亮色时保留内置黑底金黄的精确分级。
+            Color2 = New MyColor(255, 215, 0)     '强调色（常态）：金黄
+            Color3 = New MyColor(255, 255, 0)     '强调色（悬停）：纯黄
+            Color4 = New MyColor(255, 255, 153)   '强调色（浅）
+        Else
+            '自选亮色统一驱动常态、悬停与气泡底色；浅色档由亮色混白得到。
+            Color2 = Accent
+            Color3 = Accent
+            Color4 = BlendAccentWithWhite(Accent, 0.55)
+            AccentText = GetAccentTextColor(Accent)
+            BubbleBack = Accent
+        End If
         Color5 = New MyColor(128, 128, 128)   '禁用态文字
         Color6 = New MyColor(0, 0, 0)
         Color7 = New MyColor(38, 38, 38)      '悬停面
@@ -800,24 +846,44 @@ Friend Module ModTheme
         SetColorBrush("ColorBrushInput", New MyColor(0, 0, 0))
         SetColorBrush("ColorBrushWindowBorder", New MyColor(255, 255, 255))
         SetColorBrush("ColorBrushTitleIcon", New MyColor(255, 255, 255))
-        '黄底按钮上的副标题：改成黑字
-        SetColorBrush("ColorBrushLaunchSub", New MyColor(255, 0, 0, 0))
+        '强调色底上的副标题与主按钮文字：按所选亮色的对比度取黑或白
+        SetColorBrush("ColorBrushLaunchSub", New MyColor(255, AccentText.R, AccentText.G, AccentText.B))
         SetColorBrush("ColorBrushHalfWhite", New MyColor(Color.FromArgb(51, 255, 255, 255)))
         SetColorBrush("ColorBrushSemiTransparent", New MyColor(1, Color8))
-        SetColorBrush("ColorBrushWhite", New MyColor(0, 0, 0))
+        SetColorBrush("ColorBrushWhite", AccentText)
 
         BackColorMain = New MyColor(0, 0, 0)
         BackColorSub = New MyColor(0, 0, 0)
         TextColorMain = New MyColor(255, 255, 255)
         TextColorSub = New MyColor(255, 255, 255)
-        '强调色底上的文字：这里强调色是纯黄，白字等于看不见，必须给黑
-        TitleTextColor = New MyColor(0, 0, 0)
+        '强调色底上的文字由亮色计算，默认金黄时仍是黑字
+        TitleTextColor = AccentText
         BubbleOtherBack = New MyColor(0, 0, 0)
         BubbleOtherText = New MyColor(255, 255, 255)
-        BubbleMineBack = New MyColor(255, 255, 0)
-        BubbleMineText = New MyColor(0, 0, 0)
+        BubbleMineBack = BubbleBack
+        BubbleMineText = AccentText
         BubbleMetaText = New MyColor(255, 255, 255)
     End Sub
+
+    ''' <summary>将亮色向白色混合，用于自选高对比度主题的浅色强调档。</summary>
+    Private Function BlendAccentWithWhite(Accent As MyColor, Amount As Double) As MyColor
+        Return New MyColor(255,
+                           Accent.R + (255 - Accent.R) * Amount,
+                           Accent.G + (255 - Accent.G) * Amount,
+                           Accent.B + (255 - Accent.B) * Amount)
+    End Function
+
+    ''' <summary>按 WCAG 相对亮度为强调色选择黑字或白字，保证自选亮色后仍能读清按钮文字。</summary>
+    Private Function GetAccentTextColor(Accent As MyColor) As MyColor
+        Dim R As Double = Accent.R / 255
+        Dim G As Double = Accent.G / 255
+        Dim B As Double = Accent.B / 255
+        R = If(R <= 0.04045, R / 12.92, ((R + 0.055) / 1.055) ^ 2.4)
+        G = If(G <= 0.04045, G / 12.92, ((G + 0.055) / 1.055) ^ 2.4)
+        B = If(B <= 0.04045, B / 12.92, ((B + 0.055) / 1.055) ^ 2.4)
+        Dim Luminance As Double = 0.2126 * R + 0.7152 * G + 0.0722 * B
+        Return If(Luminance > 0.179, New MyColor(0, 0, 0), New MyColor(255, 255, 255))
+    End Function
 
     ''' <summary>主题是否可用。全部开放，但仍然走这套判断，方便以后按需收紧。</summary>
     Friend Function ThemeCheckOne(Id As Integer) As Boolean

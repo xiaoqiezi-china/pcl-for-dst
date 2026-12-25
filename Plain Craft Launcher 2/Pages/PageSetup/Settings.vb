@@ -167,6 +167,7 @@ Public Class Settings
         New Setting("UiLauncherCustomColor7", "", OnChanged:=AddressOf RefreshCustomThemePalette),
         New Setting("UiLauncherCustomColor8", "", OnChanged:=AddressOf RefreshCustomThemePalette),
         New Setting("UiLauncherCustomColor9", "", OnChanged:=AddressOf RefreshCustomThemePalette),
+        New Setting("UiLauncherHighContrastAccent", "", OnChanged:=AddressOf RefreshHighContrastAccent), '高对比度强调亮色：0xRRGGBB，空串使用内置黑底白字金黄配色
         New Setting("UiLauncherThemeHide", "0|1|2|3|4", Source:=Sources.Registry, Encrypted:=True),
         New Setting("UiLauncherThemeHide2", "0|1|2|3|4", Source:=Sources.Registry, Encrypted:=True),
         New Setting("UiLauncherLogo", True),

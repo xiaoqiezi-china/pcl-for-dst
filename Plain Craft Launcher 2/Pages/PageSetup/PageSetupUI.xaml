@@ -114,7 +114,8 @@
                                               Grid.Column="5" Grid.Row="2" Text="自定义" x:Name="RadioLauncherTheme14" />
                             <!-- 高对比度独占一行：它不是色相变体，和上面那些不是一类 -->
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="15" 
-                                              Grid.Column="1" Grid.Row="3" Text="高对比度" x:Name="RadioLauncherTheme15" />
+                                              Grid.Column="1" Grid.Row="3" Text="高对比度" x:Name="RadioLauncherTheme15"
+                                              ToolTip="右键调整亮色" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="16" 
                                               Grid.Column="2" Grid.Row="3" Text="定制" x:Name="RadioLauncherTheme16"
                                               ToolTip="自己指定 9 个主题色，不再按色相计算。" />

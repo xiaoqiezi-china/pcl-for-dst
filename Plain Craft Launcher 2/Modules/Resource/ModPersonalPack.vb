@@ -35,7 +35,8 @@ Public Module ModPersonalPack
         "UiLauncherHue", "UiLauncherSat", "UiLauncherDelta", "UiLauncherLight",
         "UiLauncherCustomColor1", "UiLauncherCustomColor2", "UiLauncherCustomColor3",
         "UiLauncherCustomColor4", "UiLauncherCustomColor5", "UiLauncherCustomColor6",
-        "UiLauncherCustomColor7", "UiLauncherCustomColor8", "UiLauncherCustomColor9"
+        "UiLauncherCustomColor7", "UiLauncherCustomColor8", "UiLauncherCustomColor9",
+        "UiLauncherHighContrastAccent"
     }
 
     ''' <summary>导出结果。</summary>
