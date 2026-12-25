@@ -10,6 +10,7 @@ Public Class PageLoginMsSkin
 
     '点击头像进入「我的」页面
     Private Sub BtnMy_Click(sender As Object, e As MouseButtonEventArgs)
+        If PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return
         FrmMain.PageChange(FormMain.PageType.My)
     End Sub
 

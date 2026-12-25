@@ -9,6 +9,7 @@ Public Class PageLoginDstMode
 
     '点击头像进入「我的」页面
     Private Sub PanAvatar_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        If PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return
         FrmMain.PageChange(FormMain.PageType.My)
     End Sub
 

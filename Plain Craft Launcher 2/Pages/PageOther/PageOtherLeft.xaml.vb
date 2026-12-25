@@ -8,11 +8,14 @@ Public Class PageOtherLeft
         If ItemHelp.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenOtherHelp") Then IsHiddenPage = True
         If ItemAbout.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then IsHiddenPage = True
         If ItemTest.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenOtherTest") Then IsHiddenPage = True
+        If ItemChat.Checked AndAlso PageSetupUI.FeatureHidden("UiHiddenOtherChat") Then IsHiddenPage = True
+        If ItemReport.Checked AndAlso PageSetupUI.FeatureHidden("UiHiddenOtherReport") Then IsHiddenPage = True
         If PageSetupUI.HiddenForceShow Then IsHiddenPage = False
-        '没有配置远程服务时，群消息与公告两个入口不露出来
-        Dim ShowChat As Visibility = If(DstBot.HasService, Visibility.Visible, Visibility.Collapsed)
+        '没有配置远程服务时，群消息与公告两个入口不露出来；有服务时也尊重各自的隐藏开关
+        Dim ShowChat As Visibility = If(DstBot.HasService AndAlso Not PageSetupUI.FeatureHidden("UiHiddenOtherChat"), Visibility.Visible, Visibility.Collapsed)
+        Dim ShowReport As Visibility = If(DstBot.HasService AndAlso Not PageSetupUI.FeatureHidden("UiHiddenOtherReport"), Visibility.Visible, Visibility.Collapsed)
         ItemChat.Visibility = ShowChat
-        ItemReport.Visibility = ShowChat
+        ItemReport.Visibility = ShowReport
         '若页面错误，或尚未加载，则继续
         If IsLoad AndAlso Not IsHiddenPage Then Return
         IsLoad = True
@@ -24,6 +27,12 @@ Public Class PageOtherLeft
             ItemHelp.SetChecked(True, False, False)
         ElseIf Not Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then
             ItemAbout.SetChecked(True, False, False)
+        ElseIf Not Settings.Get(Of Boolean)("UiHiddenOtherTest") Then
+            ItemTest.SetChecked(True, False, False)
+        ElseIf DstBot.HasService AndAlso Not PageSetupUI.FeatureHidden("UiHiddenOtherChat") Then
+            ItemChat.SetChecked(True, False, False)
+        ElseIf DstBot.HasService AndAlso Not PageSetupUI.FeatureHidden("UiHiddenOtherReport") Then
+            ItemReport.SetChecked(True, False, False)
         Else
             ItemTest.SetChecked(True, False, False)
         End If

@@ -55,6 +55,8 @@ Public Module ModHanhua
     ''' </summary>
     Public ReadOnly Property PrepareMode As HanhuaMode
         Get
+            '功能隐藏里的「自动汉化」关闭整项启动时自动准备，不改写用户原来的档位设置。
+            If PageSetupUI.FeatureHidden("UiHiddenFunctionAutoHanhua") Then Return HanhuaMode.None
             Dim Value As Integer = Settings.Get(Of Integer)("LaunchArgumentHanhua")
             If Value < HanhuaMode.None OrElse Value > HanhuaMode.PinyinOnly Then Return HanhuaMode.None
             Return CType(Value, HanhuaMode)

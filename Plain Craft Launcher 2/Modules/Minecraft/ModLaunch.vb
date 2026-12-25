@@ -134,18 +134,20 @@ Public Module ModLaunch
                 New LoaderTask(Of Process, Integer)("等待游戏窗口出现", AddressOf McLaunchWait) With {.ProgressWeight = 1},
                 New LoaderTask(Of Integer, Integer)("结束处理", AddressOf McLaunchEnd) With {.ProgressWeight = 1}
             }
-            '内存优化
-            Select Case Settings.Get(Of Integer)("VersionRamOptimize", Instance:=McInstanceSelected)
-                Case 0 '全局
-                    If Settings.Get(Of Boolean)("LaunchArgumentRam") Then '使用全局设置
+            '内存优化（功能隐藏停用整项能力时不插入启动步骤）
+            If Not PageSetupUI.FeatureHidden("UiHiddenToolMemory") Then
+                Select Case Settings.Get(Of Integer)("VersionRamOptimize", Instance:=McInstanceSelected)
+                    Case 0 '全局
+                        If Settings.Get(Of Boolean)("LaunchArgumentRam") Then '使用全局设置
+                            CType(Loaders(2), LoaderCombo(Of String)).Block = False
+                            Loaders.Insert(3, New LoaderTask(Of Integer, Integer)("内存优化", AddressOf McLaunchMemoryOptimize) With {.ProgressWeight = 30})
+                        End If
+                    Case 1 '开启
                         CType(Loaders(2), LoaderCombo(Of String)).Block = False
                         Loaders.Insert(3, New LoaderTask(Of Integer, Integer)("内存优化", AddressOf McLaunchMemoryOptimize) With {.ProgressWeight = 30})
-                    End If
-                Case 1 '开启
-                    CType(Loaders(2), LoaderCombo(Of String)).Block = False
-                    Loaders.Insert(3, New LoaderTask(Of Integer, Integer)("内存优化", AddressOf McLaunchMemoryOptimize) With {.ProgressWeight = 30})
-                Case 2 '关闭
-            End Select
+                    Case 2 '关闭
+                End Select
+            End If
             Dim LaunchLoader As New LoaderCombo(Of Object)("Minecraft 启动", Loaders) With {.Show = False}
             If McLoginLoader.State = LoadState.Finished Then McLoginLoader.State = LoadState.Waiting '要求重启登录主加载器，它会自行决定是否启动副加载器
             '等待加载器执行并更新 UI

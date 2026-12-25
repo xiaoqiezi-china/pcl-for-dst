@@ -261,7 +261,7 @@ Public Class CustomEvent
                     PageOtherTest.Jrrp()
 
                 Case EventType.内存优化
-                    RunInThread(Sub() PageOtherTest.MemoryOptimize(True))
+                    If Not PageSetupUI.FeatureHidden("UiHiddenToolMemory") Then RunInThread(Sub() PageOtherTest.MemoryOptimize(True))
 
                 Case EventType.清理垃圾
                     RunInThread(Sub() PageOtherTest.RubbishClear())

@@ -339,15 +339,21 @@
                             <RowDefinition Height="30" />
                             <RowDefinition Height="30" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="30" />
+                            <RowDefinition Height="30" />
+                            <RowDefinition Height="30" />
+                            <RowDefinition Height="30" />
+                            <RowDefinition Height="30" />
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Left" Text="主页面" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="2" Text="下载" x:Name="CheckHiddenPageDownload" local:SettingService.Key="UiHiddenPageDownload" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="3" Text="联机" x:Name="CheckHiddenPageLink" local:SettingService.Key="UiHiddenPageLink" IsEnabled="False" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="3" Text="联机" x:Name="CheckHiddenPageLink" local:SettingService.Key="UiHiddenPageLink" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="4" Text="设置" x:Name="CheckHiddenPageSetup" local:SettingService.Key="UiHiddenPageSetup" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="5" Text="更多" x:Name="CheckHiddenPageOther" local:SettingService.Key="UiHiddenPageOther" />
                         <TextBlock Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Left" Text="设置 子页面" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="2" Text="启动" x:Name="CheckHiddenSetupLaunch" local:SettingService.Key="UiHiddenSetupLaunch" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="3" Text="联机" x:Name="CheckHiddenSetupLink" local:SettingService.Key="UiHiddenSetupLink" IsEnabled="False" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="3" Text="联机" x:Name="CheckHiddenSetupLink" local:SettingService.Key="UiHiddenSetupLink" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="6" Text="机器人" x:Name="CheckHiddenSetupDst" local:SettingService.Key="UiHiddenSetupDst" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="4" Text="个性化" x:Name="CheckHiddenSetupUI" local:SettingService.Key="UiHiddenSetupUi" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="5" Text="其他" x:Name="CheckHiddenSetupSystem" local:SettingService.Key="UiHiddenSetupSystem" />
                         <TextBlock Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Left" Text="更多 子页面" />
@@ -362,6 +368,28 @@
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="4" Text="Mod 更新" x:Name="CheckHiddenFunctionModUpdate" local:SettingService.Key="UiHiddenFunctionModUpdate" ToolTip="禁止在 Mod 管理页面更新 Mod。" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="5" Text="功能隐藏" x:Name="CheckHiddenFunctionHidden" local:SettingService.Key="UiHiddenFunctionHidden" ToolTip="仅隐藏本选项卡，设置的禁用内容依然有效。&#xa;可以在保留个性化设置页面的情况下避免隐藏设置被修改。" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="6" Text="版本修改" x:Name="CheckHiddenFunctionModify" local:SettingService.Key="UiHiddenFunctionInstanceModify" ToolTip="隐藏版本设置中的版本修改功能。" />
+                        <TextBlock Grid.Row="5" VerticalAlignment="Center" HorizontalAlignment="Left" Text="版本设置页" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="2" Text="整合包版本" x:Name="CheckHiddenInstanceModpackVersion" local:SettingService.Key="UiHiddenInstanceModpackVersion" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="3" Text="存档管理" x:Name="CheckHiddenInstanceSaves" local:SettingService.Key="UiHiddenInstanceSaves" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="4" Text="资源包管理" x:Name="CheckHiddenInstanceResourcePack" local:SettingService.Key="UiHiddenInstanceResourcePack" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="5" Text="光影包管理" x:Name="CheckHiddenInstanceShaderPack" local:SettingService.Key="UiHiddenInstanceShaderPack" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="6" Text="收藏夹" x:Name="CheckHiddenInstanceFavorites" local:SettingService.Key="UiHiddenInstanceFavorites" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="6" Grid.Column="2" Text="截图管理" x:Name="CheckHiddenInstanceScreenshot" local:SettingService.Key="UiHiddenInstanceScreenshot" />
+                        <TextBlock Grid.Row="7" VerticalAlignment="Center" HorizontalAlignment="Left" Text="DPCL 工具" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="2" Text="Deepseek CE" x:Name="CheckHiddenToolDeepseek" local:SettingService.Key="UiHiddenToolDeepseek" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="3" Text="Music Time" x:Name="CheckHiddenToolMusic" local:SettingService.Key="UiHiddenToolMusic" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="4" Text="下载器" x:Name="CheckHiddenToolDownloader" local:SettingService.Key="UiHiddenToolDownloader" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="5" Text="nokeys" x:Name="CheckHiddenToolNokeys" local:SettingService.Key="UiHiddenToolNokeys" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="6" Text="内存优化" x:Name="CheckHiddenToolMemory" local:SettingService.Key="UiHiddenToolMemory" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="8" Grid.Column="2" Text="汉化工具" x:Name="CheckHiddenToolI18n" local:SettingService.Key="UiHiddenToolI18n" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="8" Grid.Column="3" Text="自动汉化" x:Name="CheckHiddenFunctionAutoHanhua" local:SettingService.Key="UiHiddenFunctionAutoHanhua" />
+                        <TextBlock Grid.Row="9" VerticalAlignment="Center" HorizontalAlignment="Left" Text="新增副页面" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="9" Grid.Column="2" Text="我的" x:Name="CheckHiddenFunctionMy" local:SettingService.Key="UiHiddenFunctionMy" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="9" Grid.Column="3" Text="联机设置" x:Name="CheckHiddenLinkSettings" local:SettingService.Key="UiHiddenLinkSettings" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="9" Grid.Column="4" Text="存档详情" x:Name="CheckHiddenFunctionSaveDetail" local:SettingService.Key="UiHiddenFunctionSaveDetail" />
+                        <TextBlock Grid.Row="10" VerticalAlignment="Center" HorizontalAlignment="Left" Text="更多云页面" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="10" Grid.Column="2" Text="查看消息" x:Name="CheckHiddenOtherChat" local:SettingService.Key="UiHiddenOtherChat" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="10" Grid.Column="3" Text="查看公告" x:Name="CheckHiddenOtherReport" local:SettingService.Key="UiHiddenOtherReport" />
                     </Grid>
                 </StackPanel>
             </local:MyCard>

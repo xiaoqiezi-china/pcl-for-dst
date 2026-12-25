@@ -138,7 +138,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <local:MyCard Grid.Row="0" Grid.Column="0" Margin="0,0,0,14" Title="音乐播放器" UseAnimation="False">
+            <local:MyCard x:Name="CardMusic" Grid.Row="0" Grid.Column="0" Margin="0,0,0,14" Title="音乐播放器" UseAnimation="False">
                 <Grid Margin="18,34,18,14" Height="270">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -235,7 +235,7 @@
             </local:MyCard>
 
             <!-- 下载器：输入直链，交给多线程下载引擎 -->
-            <local:MyCard Grid.Row="1" Grid.Column="0" Margin="0,0,0,14" Title="下载器" UseAnimation="False">
+            <local:MyCard x:Name="CardDl" Grid.Row="1" Grid.Column="0" Margin="0,0,0,14" Title="下载器" UseAnimation="False">
                 <StackPanel Margin="18,34,18,16">
                     <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
                                Text="用多线程下载任意直链文件，进度会进入右下角任务列表。" />
@@ -365,7 +365,7 @@
             </local:MyCard>
 
             <!-- 内存优化：回收各进程工作集，并给出高占用进程让用户自己决定结束谁 -->
-            <local:MyCard Grid.Row="2" Grid.Column="0" Margin="0,0,0,14" Title="内存优化" UseAnimation="False">
+            <local:MyCard x:Name="CardMem" Grid.Row="2" Grid.Column="0" Margin="0,0,0,14" Title="内存优化" UseAnimation="False">
                 <StackPanel Margin="18,34,18,16">
                     <TextBlock x:Name="LabMemUsage" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
                                Text="正在读取内存占用……" />
@@ -385,7 +385,7 @@
             </local:MyCard>
 
             <!-- 汉化工具：独立副程序，体积大，按需下载 -->
-            <local:MyCard Grid.Row="2" Grid.Column="2" Margin="0,0,0,14" Title="汉化工具" UseAnimation="False">
+            <local:MyCard x:Name="CardI18n" Grid.Row="2" Grid.Column="2" Margin="0,0,0,14" Title="汉化工具" UseAnimation="False">
                 <StackPanel Margin="18,34,18,16">
                     <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
                                Text="解析本地化文本，支持并发翻译与 AI 工作区。" />

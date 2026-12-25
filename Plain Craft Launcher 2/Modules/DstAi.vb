@@ -23,7 +23,7 @@ Friend Module DstAi
     Public ReadOnly Property IsEnabled As Boolean
         Get
             Try
-                Return Settings.Get(Of Boolean)("DstAiEnabled")
+                Return Settings.Get(Of Boolean)("DstAiEnabled") AndAlso Not PageSetupUI.FeatureHidden("UiHiddenToolDeepseek")
             Catch ex As Exception
                 Logger.Warn(ex, "读取 AI 总开关失败")
                 Return False

@@ -641,6 +641,17 @@ Refresh:
     End Property
 
     ''' <summary>
+    ''' 某个功能当前是否被隐藏。按 F12 临时显示期间一律返回 False，恢复其入口或能力。
+    ''' </summary>
+    Public Shared Function FeatureHidden(Key As String) As Boolean
+        Try
+            Return Not HiddenForceShow AndAlso Settings.Get(Of Boolean)(Key)
+        Catch ex As Exception
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>
     ''' 更新功能隐藏带来的显示变化。
     ''' </summary>
     Public Shared Sub HiddenRefresh() Handles Me.Loaded
@@ -659,54 +670,79 @@ Refresh:
             '功能
             FrmLaunchLeft.RefreshButtonsUI()
             If FrmSetupUI IsNot Nothing Then
-                FrmSetupUI.CardSwitch.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenFunctionHidden"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupUI.CardSwitch.Visibility = If(FeatureHidden("UiHiddenFunctionHidden"), Visibility.Collapsed, Visibility.Visible)
             End If
-            '版本设置子页面
+            '版本设置子页面：修改是原版入口，其余六项是 DPCL 新增的管理能力
             If FrmInstanceLeft IsNot Nothing Then
-                FrmInstanceLeft.ItemModify.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenFunctionInstanceModify"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemModify.Visibility = If(FeatureHidden("UiHiddenFunctionInstanceModify"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemModpackVersion.Visibility = If(FeatureHidden("UiHiddenInstanceModpackVersion"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemSaves.Visibility = If(FeatureHidden("UiHiddenInstanceSaves"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemResourcePack.Visibility = If(FeatureHidden("UiHiddenInstanceResourcePack"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemShaderPack.Visibility = If(FeatureHidden("UiHiddenInstanceShaderPack"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemFavorites.Visibility = If(FeatureHidden("UiHiddenInstanceFavorites"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemScreenshot.Visibility = If(FeatureHidden("UiHiddenInstanceScreenshot"), Visibility.Collapsed, Visibility.Visible)
             End If
-            '设置子页面
+            '设置子页面（联机与机器人是 DPCL 恢复/新增的可用入口）
             If FrmSetupLeft IsNot Nothing Then
-                FrmSetupLeft.ItemLaunch.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLaunch"), Visibility.Collapsed, Visibility.Visible)
-                FrmSetupLeft.ItemUI.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi"), Visibility.Collapsed, Visibility.Visible)
-                FrmSetupLeft.ItemLink.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLink"), Visibility.Collapsed, Visibility.Visible)
-                FrmSetupLeft.ItemSystem.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemLaunch.Visibility = If(FeatureHidden("UiHiddenSetupLaunch"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemUI.Visibility = If(FeatureHidden("UiHiddenSetupUi"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemLink.Visibility = If(FeatureHidden("UiHiddenSetupLink"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemSystem.Visibility = If(FeatureHidden("UiHiddenSetupSystem"), Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLeft.ItemDst.Visibility = If(FeatureHidden("UiHiddenSetupDst"), Visibility.Collapsed, Visibility.Visible)
                 '隐藏左边选择卡
                 Dim AvaliableCount As Integer = 0
-                If Not Settings.Get(Of Boolean)("UiHiddenSetupLaunch") Then AvaliableCount += 1
-                If Not Settings.Get(Of Boolean)("UiHiddenSetupUi") Then AvaliableCount += 1
-                'If Not Settings.Get(Of Boolean)("UiHiddenSetupLink") Then AvaliableCount += 1
-                If Not Settings.Get(Of Boolean)("UiHiddenSetupSystem") Then AvaliableCount += 1
+                For Each Key In {"UiHiddenSetupLaunch", "UiHiddenSetupUi", "UiHiddenSetupLink", "UiHiddenSetupSystem", "UiHiddenSetupDst"}
+                    If Not FeatureHidden(Key) Then AvaliableCount += 1
+                Next
                 FrmSetupLeft.PanItem.Visibility = If(AvaliableCount < 2 AndAlso Not HiddenForceShow, Visibility.Collapsed, Visibility.Visible)
             End If
             '更多子页面
             Dim OtherAvaliableCount As Integer = 0
-            If Not Settings.Get(Of Boolean)("UiHiddenOtherHelp") Then OtherAvaliableCount += 1
-            If Not Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then OtherAvaliableCount += 1
-            If Not Settings.Get(Of Boolean)("UiHiddenOtherTest") Then OtherAvaliableCount += 1
-            If Not Settings.Get(Of Boolean)("UiHiddenOtherFeedback") Then OtherAvaliableCount += 1
-            If Not Settings.Get(Of Boolean)("UiHiddenOtherVote") Then OtherAvaliableCount += 1
-            '查看消息 / 查看公告 没有隐藏开关，有远程服务时恒可用
-            If DstBot.HasService Then OtherAvaliableCount += 2
+            For Each Key In {"UiHiddenOtherHelp", "UiHiddenOtherAbout", "UiHiddenOtherTest", "UiHiddenOtherFeedback", "UiHiddenOtherVote"}
+                If Not FeatureHidden(Key) Then OtherAvaliableCount += 1
+            Next
+            'DPCL 云页面只有在存在远程服务时才是可用入口；现在也受各自的隐藏开关控制
+            Dim ShowChatPage As Boolean = DstBot.HasService AndAlso Not FeatureHidden("UiHiddenOtherChat")
+            Dim ShowReportPage As Boolean = DstBot.HasService AndAlso Not FeatureHidden("UiHiddenOtherReport")
+            If ShowChatPage Then OtherAvaliableCount += 1
+            If ShowReportPage Then OtherAvaliableCount += 1
             If FrmOtherLeft IsNot Nothing Then
-                FrmOtherLeft.ItemHelp.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherHelp"), Visibility.Collapsed, Visibility.Visible)
-                FrmOtherLeft.ItemFeedback.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherFeedback"), Visibility.Collapsed, Visibility.Visible)
-                FrmOtherLeft.ItemVote.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherVote"), Visibility.Collapsed, Visibility.Visible)
-                FrmOtherLeft.ItemAbout.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout"), Visibility.Collapsed, Visibility.Visible)
-                FrmOtherLeft.ItemTest.Visibility = If(Not HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenOtherTest"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemHelp.Visibility = If(FeatureHidden("UiHiddenOtherHelp"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemFeedback.Visibility = If(FeatureHidden("UiHiddenOtherFeedback"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemVote.Visibility = If(FeatureHidden("UiHiddenOtherVote"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemAbout.Visibility = If(FeatureHidden("UiHiddenOtherAbout"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemTest.Visibility = If(FeatureHidden("UiHiddenOtherTest"), Visibility.Collapsed, Visibility.Visible)
+                FrmOtherLeft.ItemChat.Visibility = If(ShowChatPage, Visibility.Visible, Visibility.Collapsed)
+                FrmOtherLeft.ItemReport.Visibility = If(ShowReportPage, Visibility.Visible, Visibility.Collapsed)
                 '隐藏左边选择卡
                 FrmOtherLeft.PanItem.Visibility = If(OtherAvaliableCount < 2 AndAlso Not HiddenForceShow, Visibility.Collapsed, Visibility.Visible)
             End If
             If OtherAvaliableCount = 1 AndAlso Not HiddenForceShow Then
-                If Not Settings.Get(Of Boolean)("UiHiddenOtherHelp") Then
+                If Not FeatureHidden("UiHiddenOtherHelp") Then
                     FrmMain.BtnTitleSelect4.Text = "帮助"
-                ElseIf Not Settings.Get(Of Boolean)("UiHiddenOtherAbout") Then
+                ElseIf Not FeatureHidden("UiHiddenOtherAbout") Then
                     FrmMain.BtnTitleSelect4.Text = "关于"
+                ElseIf Not FeatureHidden("UiHiddenOtherTest") Then
+                    FrmMain.BtnTitleSelect4.Text = "百宝箱"
+                ElseIf ShowChatPage Then
+                    FrmMain.BtnTitleSelect4.Text = "消息"
+                ElseIf ShowReportPage Then
+                    FrmMain.BtnTitleSelect4.Text = "公告"
                 Else
                     FrmMain.BtnTitleSelect4.Text = "百宝箱"
                 End If
             Else
                 FrmMain.BtnTitleSelect4.Text = "更多"
+            End If
+            'DPCL 独有工具与入口：隐藏后仍可通过 F12 临时恢复显示
+            If FrmOtherTest IsNot Nothing Then FrmOtherTest.ApplyFeatureVisibility()
+            If FrmInstanceOverall IsNot Nothing Then FrmInstanceOverall.BtnCreateI18n.Visibility = If(FeatureHidden("UiHiddenToolI18n"), Visibility.Collapsed, Visibility.Visible)
+            If FrmLinkMain IsNot Nothing Then FrmLinkMain.BtnLinkSettings.Visibility = If(FeatureHidden("UiHiddenLinkSettings"), Visibility.Collapsed, Visibility.Visible)
+            If FrmSetupLaunch IsNot Nothing Then
+                Dim HideHanhua As Boolean = FeatureHidden("UiHiddenFunctionAutoHanhua")
+                FrmSetupLaunch.LabArgumentHanhua.Visibility = If(HideHanhua, Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLaunch.ComboArgumentHanhua.Visibility = If(HideHanhua, Visibility.Collapsed, Visibility.Visible)
+                FrmSetupLaunch.CheckArgumentRam.Visibility = If(FeatureHidden("UiHiddenToolMemory"), Visibility.Collapsed, Visibility.Visible)
             End If
             '各个页面的入口
             If FrmMain.PageCurrent = FormMain.PageType.InstanceSelect Then FrmSelectRight.BtnEmptyDownload_Loaded()
@@ -728,19 +764,21 @@ Refresh:
             CheckHiddenSetupSystem.Checked = True
             CheckHiddenSetupLink.Checked = True
             CheckHiddenSetupUI.Checked = True
+            CheckHiddenSetupDst.Checked = True
         Else
             '关闭
-            If Settings.Get(Of Boolean)("UiHiddenSetupLaunch") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLink") Then
+            If Settings.Get(Of Boolean)("UiHiddenSetupLaunch") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLink") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupDst") Then
                 CheckHiddenSetupLaunch.Checked = False
                 CheckHiddenSetupSystem.Checked = False
                 CheckHiddenSetupLink.Checked = False
                 CheckHiddenSetupUI.Checked = False
+                CheckHiddenSetupDst.Checked = False
             End If
         End If
     End Sub
-    Private Sub HiddenSetupSub() Handles CheckHiddenSetupLaunch.Change, CheckHiddenSetupSystem.Change, CheckHiddenSetupLink.Change, CheckHiddenSetupUI.Change
+    Private Sub HiddenSetupSub() Handles CheckHiddenSetupLaunch.Change, CheckHiddenSetupSystem.Change, CheckHiddenSetupLink.Change, CheckHiddenSetupUI.Change, CheckHiddenSetupDst.Change
         '设置子页面
-        If Settings.Get(Of Boolean)("UiHiddenSetupLaunch") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLink") Then
+        If Settings.Get(Of Boolean)("UiHiddenSetupLaunch") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLink") AndAlso Settings.Get(Of Boolean)("UiHiddenSetupDst") Then
             '已被全部隐藏
             CheckHiddenPageSetup.Checked = True
         Else
@@ -757,15 +795,20 @@ Refresh:
             CheckHiddenOtherFeedback.Checked = True
             CheckHiddenOtherVote.Checked = True
             CheckHiddenOtherHelp.Checked = True
+            CheckHiddenOtherChat.Checked = True
+            CheckHiddenOtherReport.Checked = True
         Else
             '关闭
             If Settings.Get(Of Boolean)("UiHiddenOtherHelp") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherAbout") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherTest") AndAlso
-                Settings.Get(Of Boolean)("UiHiddenOtherVote") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherFeedback") Then
+                Settings.Get(Of Boolean)("UiHiddenOtherVote") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherFeedback") AndAlso
+                Settings.Get(Of Boolean)("UiHiddenOtherChat") AndAlso Settings.Get(Of Boolean)("UiHiddenOtherReport") Then
                 CheckHiddenOtherAbout.Checked = False
                 CheckHiddenOtherTest.Checked = False
                 CheckHiddenOtherFeedback.Checked = False
                 CheckHiddenOtherVote.Checked = False
                 CheckHiddenOtherHelp.Checked = False
+                CheckHiddenOtherChat.Checked = False
+                CheckHiddenOtherReport.Checked = False
             End If
         End If
     End Sub

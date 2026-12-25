@@ -70,6 +70,7 @@ Public Class PageLoginLegacy
     End Sub
     Private Sub Skin_Click() Handles Skin.Click
         '头像改为进入「我的」页面，不再跳转皮肤设置
+        If PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return
         FrmMain.PageChange(FormMain.PageType.My)
     End Sub
 

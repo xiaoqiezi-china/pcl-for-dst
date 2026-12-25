@@ -91,8 +91,13 @@ Public Class PageLinkMain
     '  页面 UI
     '===============================
 
+    Private Sub PageLinkMain_LoadedFeatureVisibility(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        PageSetupUI.HiddenRefresh()
+    End Sub
+
     ''' <summary>左上角「联机设置」：进入节点设置副页面。</summary>
     Private Sub BtnLinkSettings_Click(sender As Object, e As EventArgs) Handles BtnLinkSettings.Click
+        If PageSetupUI.FeatureHidden("UiHiddenLinkSettings") Then Return
         FrmMain.PageChange(FormMain.PageType.LinkSettings)
     End Sub
 

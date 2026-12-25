@@ -7,6 +7,18 @@ Imports System.Windows.Threading
 ''' </summary>
 Public Class PageOtherTest
 
+    ''' <summary>
+    ''' 功能隐藏面板中的 DPCL 工具开关。只切换可见性，F12 临时显示时同样全部恢复。
+    ''' </summary>
+    Public Sub ApplyFeatureVisibility()
+        CardMusic.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenToolMusic"), Visibility.Collapsed, Visibility.Visible)
+        CardDl.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenToolDownloader"), Visibility.Collapsed, Visibility.Visible)
+        CardDsc.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenToolDeepseek"), Visibility.Collapsed, Visibility.Visible)
+        CardNk.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenToolNokeys"), Visibility.Collapsed, Visibility.Visible)
+        CardMem.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenToolMemory"), Visibility.Collapsed, Visibility.Visible)
+        CardI18n.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenToolI18n"), Visibility.Collapsed, Visibility.Visible)
+    End Sub
+
     '图标路径（自己画的，坐标基准 24×24）
     Private Const IconNote As String =
         "M9,2 L9,16.4 A4.2,4.2 0 1 0 11,20 L11,7.2 L20,5.2 L20,14.4 A4.2,4.2 0 1 0 22,18 L22,2 Z"
@@ -114,6 +126,7 @@ Public Class PageOtherTest
     Private Const RowHeight As Double = 34
 
     Private Sub PageOtherTest_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        ApplyFeatureVisibility()
         BtnMusicSetup.Logo = Logo.IconButtonSetup
         InitVolume()
         PathMusicNote.Data = Geometry.Parse(IconNote)
@@ -131,14 +144,20 @@ Public Class PageOtherTest
             IsLoad = True
             RefreshMusicList()
         End If
-        RefreshI18nUi()
-        RefreshMemoryUi()
+        '被功能隐藏禁用的卡片不再后台探测版本或刷新内容；
+        '状态会在重新显示（取消勾选或按 F12）后由 ThemeRefresh 的 HiddenRefresh 和下次 Loaded 恢复。
+        If CardI18n.Visibility = Visibility.Visible Then RefreshI18nUi()
+        If CardMem.Visibility = Visibility.Visible Then RefreshMemoryUi()
         '卡片里的下拉框绑定的是设置项，切回来时要把它拨到当前值上
         SettingService.RefreshSettings(Me)
-        RefreshDscUi()
-        CheckDscLatestVersion()
-        RefreshNkUi()
-        CheckNkLatestVersion()
+        If CardDsc.Visibility = Visibility.Visible Then
+            RefreshDscUi()
+            CheckDscLatestVersion()
+        End If
+        If CardNk.Visibility = Visibility.Visible Then
+            RefreshNkUi()
+            CheckNkLatestVersion()
+        End If
         TickUpdate(Nothing, Nothing)
     End Sub
 

@@ -10,6 +10,7 @@ Public Class PageSetupLeft
         If ItemUI.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenSetupUi") Then IsHiddenPage = True
         If ItemSystem.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenSetupSystem") Then IsHiddenPage = True
         If ItemLink.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLink") Then IsHiddenPage = True
+        If ItemDst.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenSetupDst") Then IsHiddenPage = True
         If PageSetupUI.HiddenForceShow Then IsHiddenPage = False
         '若页面错误，或尚未加载，则继续
         If IsLoad AndAlso Not IsHiddenPage Then Return
@@ -26,6 +27,8 @@ Public Class PageSetupLeft
             ItemSystem.SetChecked(True, False, False)
         ElseIf Not Settings.Get(Of Boolean)("UiHiddenSetupLink") Then
             ItemLink.SetChecked(True, False, False)
+        ElseIf Not Settings.Get(Of Boolean)("UiHiddenSetupDst") Then
+            ItemDst.SetChecked(True, False, False)
         Else
             ItemLaunch.SetChecked(True, False, False)
         End If
@@ -51,6 +54,8 @@ Public Class PageSetupLeft
             PageID = FormMain.PageSubType.SetupSystem
         ElseIf Not Settings.Get(Of Boolean)("UiHiddenSetupLink") Then
             PageID = FormMain.PageSubType.SetupLink
+        ElseIf Not Settings.Get(Of Boolean)("UiHiddenSetupDst") Then
+            PageID = FormMain.PageSubType.SetupDst
         Else
             PageID = FormMain.PageSubType.SetupLaunch
         End If

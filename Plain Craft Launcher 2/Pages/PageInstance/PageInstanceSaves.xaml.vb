@@ -203,6 +203,7 @@ Public Class PageInstanceSaves
     ''' 打开存档详情子页面。和点击「版本设置」进入的方式完全一致：标题栏会出现返回箭头。
     ''' </summary>
     Private Sub OpenDetail(SaveDir As String)
+        If PageSetupUI.FeatureHidden("UiHiddenFunctionSaveDetail") Then Return
         PageInstanceSaveDetail.TargetSave = SaveDir
         FrmMain.PageChange(FormMain.PageType.InstanceSaveDetail)
     End Sub

@@ -106,7 +106,7 @@
                                 </local:MyTextBox.ValidateRules>
                             </local:MyTextBox>
                         </Grid>
-                        <TextBlock VerticalAlignment="Center" Grid.Row="12" HorizontalAlignment="Left" Text="自动汉化" Margin="0,0,25,0" />
+                        <TextBlock x:Name="LabArgumentHanhua" VerticalAlignment="Center" Grid.Row="12" HorizontalAlignment="Left" Text="自动汉化" Margin="0,0,25,0" />
                         <local:MyComboBox local:SettingService.Key="LaunchArgumentHanhua" x:Name="ComboArgumentHanhua"
                                           Grid.Row="12" Grid.ColumnSpan="2" Grid.Column="1"
                                           ToolTip="启动游戏时自动准备汉化资源包（CFPA 自动构建）与通用拼音搜索模组（Just Enough Characters）。&#xa;&#xa;汉化资源包会写进 options.txt 并启用；拼音搜索模组装进 mods。&#xa;两者都在后台进行，不阻塞游戏启动，本次装不上就下次启动生效。">

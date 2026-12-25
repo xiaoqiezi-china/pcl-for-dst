@@ -5,6 +5,7 @@ Public Class PageInstanceOverall
     Private IsLoad As Boolean = False
     Private PlayTimeTimer As DispatcherTimer
     Private Sub PageSetupLaunch_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        PageSetupUI.HiddenRefresh()
 
         '重复加载部分
         PanBack.ScrollToHome()
