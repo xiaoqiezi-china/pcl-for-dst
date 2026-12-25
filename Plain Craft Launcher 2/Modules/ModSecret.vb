@@ -163,7 +163,17 @@ Friend Module ModSecret
 
 #Region "网络鉴权"
 
+    ''' <summary>
+    ''' DPCL 的 MC 下载总开关。上游 2.99.0.0 默认封禁；DPCL 显式保持启用。
+    ''' </summary>
     Public Const RestrictMcDownload As Boolean = False
+
+    ''' <summary>
+    ''' 上游 2.99.1.0 新增的下载/组件权限门控。DPCL 仍以 <see cref="RestrictMcDownload"/> 为准：
+    ''' 未启用限制时等价于拥有权限；启用限制时与上游的关闭行为一致。
+    ''' </summary>
+    Public Const HasDeveloperKey As Boolean = Not RestrictMcDownload
+
     Friend Function SecretCdnSign(UrlWithMark As String) As String
         If Not UrlWithMark.EndsWithF("{CDN}") Then Return UrlWithMark
         Return UrlWithMark.Replace("{CDN}", "").Replace(" ", "%20")
@@ -329,6 +339,11 @@ Friend Module ModSecret
             Logger.Warn(ex, $"拉起启动器失败：{ExePath}")
         End Try
     End Sub
+
+    Friend Function DownloadLatestPCL(TargetBuildType As BuildTypes, LoaderToSyncProgress As LoaderBase) As String
+        '注意：如果要自行实现这个功能，请换用另一个文件路径，以免与官方版本冲突
+        Return $"{Paths.AppDataThenName}UpdateBase.{TargetBuildType}.exe"
+    End Function
 
 #End Region
 

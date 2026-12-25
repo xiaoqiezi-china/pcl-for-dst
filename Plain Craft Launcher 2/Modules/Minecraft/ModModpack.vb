@@ -12,6 +12,10 @@ Public Module ModModpack
             Hint("为遵守相关法律法规，DPCL 暂时不再提供 MC 下载功能，非常抱歉 qwq……", HintType.Red)
             Return
         End If
+        If Not HasDeveloperKey Then
+            Hint("PCL 不再提供 MC 下载功能，非常抱歉 qwq……", HintType.Red)
+            Return
+        End If
         Dim File As String = Dialogs.SelectFile("选择整合包压缩文件", False, filter:={({"rar", "zip", "mrpack"}, "整合包文件")}).FirstOrDefault() '选择整合包文件
         If String.IsNullOrEmpty(File) Then Return
         RunInThread(
@@ -87,6 +91,7 @@ Public Module ModModpack
             End Try
             '执行对应的安装方法
             If RestrictMcDownload Then Throw New Exception("为遵守相关法律法规，DPCL 暂时不再提供 MC 下载功能，非常抱歉 qwq……")
+            If Not HasDeveloperKey Then Throw New Exception("PCL 不再提供 MC 下载功能，非常抱歉 qwq……")
             Select Case PackType
                 Case 0
                     Logger.Info("整合包种类：CurseForge")
@@ -184,6 +189,27 @@ Public Module ModModpack
             "不兼容的加载器", "取消", $"不安装 {LoaderName} 并继续") = 1 Then Throw New OperationCanceledException
     End Sub
 
+    ''' <summary>
+    ''' 获取安装整合包时使用的版本名。
+    ''' </summary>
+    ''' <param name="AlwaysAsk">版本名可用时是否也弹窗确认。</param>
+    Public Function GetModpackInstanceName(InstanceName As String, Optional AlwaysAsk As Boolean = False) As String
+        Dim Folder = McFolderSelected & "versions"
+        Dim Prompt As String = ""
+        If New ValidateFolderName().Validate(InstanceName) = "" Then
+            Dim AvailableName = PathUtils.GetLastPart(PathUtils.GetNonConflictingPath(Path.Combine(Folder, InstanceName)))
+            If AvailableName <> InstanceName Then
+                Prompt = "版本名称重复，请确认新名称"
+                InstanceName = AvailableName
+            ElseIf Not AlwaysAsk Then
+                Return InstanceName
+            End If
+        End If
+        InstanceName = MyMsgBoxInput("输入版本名称", Prompt, InstanceName, New Collection(Of Validate) From {New ValidateFolderName(Folder)})
+        If String.IsNullOrEmpty(InstanceName) Then Throw New OperationCanceledException
+        Return InstanceName
+    End Function
+
 #Region "不同类型整合包的安装方法"
 
     'CurseForge
@@ -201,13 +227,7 @@ Public Module ModModpack
         If Json("minecraft") Is Nothing OrElse Json("minecraft")("version") Is Nothing Then Throw New Exception("CurseForge 整合包未提供 Minecraft 版本信息")
 
         '获取版本名
-        If InstanceName Is Nothing Then
-            InstanceName = If(Json("name"), "")
-            Dim Validate As New ValidateFolderName(McFolderSelected & "versions")
-            If Validate.Validate(InstanceName) <> "" Then InstanceName = ""
-            If InstanceName = "" Then InstanceName = MyMsgBoxInput("输入版本名称", "", "", New Collection(Of Validate) From {Validate})
-            If String.IsNullOrEmpty(InstanceName) Then Throw New OperationCanceledException
-        End If
+        If InstanceName Is Nothing Then InstanceName = GetModpackInstanceName(Json("name"))
         Dim VersionFolder As String = PathUtils.AddSlashSuffix(Path.Combine(McFolderSelected, "versions", InstanceName) & "\")
 
         '获取 Mod API 版本信息
@@ -302,7 +322,7 @@ Public Module ModModpack
                     If FileList.ContainsKey(Id) Then Continue For
                     '可选 Mod 提示
                     If ModOptionalList.Contains(Id) Then
-                        If MyMsgBox("是否要下载整合包中的可选文件 " & ModJson("displayName").ToString & "？", "下载可选文件", "是", "否") = 2 Then
+                        If MyMsgBox("是否要下载整合包中的可选文件 " & ModJson("fileName").ToString & "？", "下载可选文件", "是", "否") = 2 Then
                             Continue For
                         End If
                     End If
@@ -311,7 +331,7 @@ Public Module ModModpack
                     If ModJson("modules").Any Then 'modules 可能返回 null（#1006）
                         Dim ModuleNames = CType(ModJson("modules"), JArray).Select(Function(l) l("name").ToString).ToList
                         If ModuleNames.Contains("META-INF") OrElse ModuleNames.Contains("mcmod.info") OrElse ModuleNames.Contains("fabric.mod.json") OrElse
-                            ModJson?("FileName")?.ToString.EndsWithF(".jar", True) Then
+                            ModJson?("fileName")?.ToString.EndsWithF(".jar", True) Then
                             TargetFolder = "mods" : Type = ResourceTypes.Mod
                         ElseIf ModuleNames.Contains("pack.mcmeta") Then
                             TargetFolder = "resourcepacks" : Type = ResourceTypes.ResourcePack
@@ -426,13 +446,7 @@ Public Module ModModpack
             End Select
         Next
         '获取版本名
-        If InstanceName Is Nothing Then
-            InstanceName = If(Json("name"), "")
-            Dim Validate As New ValidateFolderName(McFolderSelected & "versions")
-            If Validate.Validate(InstanceName) <> "" Then InstanceName = ""
-            If InstanceName = "" Then InstanceName = MyMsgBoxInput("输入版本名称", "", "", New Collection(Of Validate) From {Validate})
-            If String.IsNullOrEmpty(InstanceName) Then Throw New OperationCanceledException
-        End If
+        If InstanceName Is Nothing Then InstanceName = GetModpackInstanceName(Json("name"))
         Dim VersionFolder As String = Path.Combine(McFolderSelected, "versions", InstanceName) & "\"
         '解压
         Dim InstallTemp As String = RequestTaskTempFolder()
@@ -534,11 +548,7 @@ Public Module ModModpack
             Throw New Exception("HMCL 整合包安装信息存在问题", ex)
         End Try
         '获取版本名
-        Dim InstanceName As String = If(Json("name"), "")
-        Dim Validate As New ValidateFolderName(McFolderSelected & "versions")
-        If Validate.Validate(InstanceName) <> "" Then InstanceName = ""
-        If InstanceName = "" Then InstanceName = MyMsgBoxInput("输入版本名称", "", "", New Collection(Of Validate) From {Validate})
-        If String.IsNullOrEmpty(InstanceName) Then Throw New OperationCanceledException
+        Dim InstanceName As String = GetModpackInstanceName(Json("name"))
         Dim VersionFolder As String = Path.Combine(McFolderSelected, "versions", InstanceName) & "\"
         '解压
         Dim InstallTemp As String = RequestTaskTempFolder()
@@ -584,11 +594,7 @@ Public Module ModModpack
             Throw New Exception("MMC 整合包安装信息存在问题", ex)
         End Try
         '获取版本名
-        Dim InstanceName As String = If(PackInstance.RegexSeek("(?<=\nname\=)[^\n]+"), "")
-        Dim Validate As New ValidateFolderName(McFolderSelected & "versions")
-        If Validate.Validate(InstanceName) <> "" Then InstanceName = ""
-        If InstanceName = "" Then InstanceName = MyMsgBoxInput("输入版本名称", "", "", New Collection(Of Validate) From {Validate})
-        If String.IsNullOrEmpty(InstanceName) Then Throw New OperationCanceledException
+        Dim InstanceName As String = GetModpackInstanceName(PackInstance.RegexSeek("(?m)(?<=^name=)[^\r\n]+"))
         Dim VersionFolder As String = Path.Combine(McFolderSelected, "versions", InstanceName) & "\"
         '解压
         Dim InstallTemp As String = RequestTaskTempFolder()
@@ -725,13 +731,7 @@ Public Module ModModpack
             Throw New Exception("MCBBS 整合包安装信息存在问题", ex)
         End Try
         '获取版本名
-        If InstanceName Is Nothing Then
-            InstanceName = If(Json("name"), "")
-            Dim Validate As New ValidateFolderName(McFolderSelected & "versions")
-            If Validate.Validate(InstanceName) <> "" Then InstanceName = ""
-            If InstanceName = "" Then InstanceName = MyMsgBoxInput("输入版本名称", "", "", New Collection(Of Validate) From {Validate})
-            If String.IsNullOrEmpty(InstanceName) Then Throw New OperationCanceledException
-        End If
+        If InstanceName Is Nothing Then InstanceName = GetModpackInstanceName(Json("name"))
         Dim VersionFolder As String = Path.Combine(McFolderSelected, "versions", InstanceName) & "\"
         '解压
         Dim InstallTemp As String = RequestTaskTempFolder()

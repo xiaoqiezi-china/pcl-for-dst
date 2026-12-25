@@ -163,8 +163,7 @@ Public Module ModDownload
     Public Property AllDrops As List(Of Integer)
         Get
             If _AllDrops Is Nothing Then
-                _AllDrops = Settings.Get(Of String)("CacheDrops").ToString.
-                    Split(",", True).Select(Function(d) CInt(Val(d))).ToList()
+                _AllDrops = Settings.Get(Of String)("CacheDrops").ToString.Split(",", True).Select(Function(d) CInt(Val(d))).ToList()
             End If
             Return If(_AllDrops.Any, _AllDrops, Nothing) '不要将 _AllDrops 再设为 Nothing，以防止反复获取设置尝试初始化
         End Get
@@ -383,7 +382,22 @@ Public Module ModDownload
         ''' 需要的最低 Forge 版本。空字符串为无限制，Nothing 为不兼容，“28.1.56” 表示版本号，“1161” 表示版本号的最后一位。
         ''' </summary>
         Public RequiredForgeVersion As String
+        ''' <summary>
+        ''' 兼容的 NeoForge 版本，格式同 RequiredForgeVersion。
+        ''' </summary>
+        Public RequiredNeoForgeVersion As String
     End Class
+
+    Private Sub SetOptiFineRequiredVersion(Entry As DlOptiFineListEntry, Raw As String)
+        Raw = Raw.Trim()
+        If Raw.Contains("N/A") Then Return
+        Dim Version = Raw.AfterFirst("Forge").TrimStart(" "c, "#"c)
+        If Raw.StartsWithF("NeoForge") Then
+            Entry.RequiredNeoForgeVersion = Version
+        Else
+            Entry.RequiredForgeVersion = Version
+        End If
+    End Sub
 
     ''' <summary>
     ''' OptiFine 版本列表，主加载器。
@@ -433,9 +447,8 @@ Public Module ModDownload
                     .ReleaseTime = {ReleaseTime(i).Split(".")(2), ReleaseTime(i).Split(".")(1), ReleaseTime(i).Split(".")(0)}.Join("/"c),
                     .IsPreview = Name(i).ContainsIgnoreCase("pre"),
                     .Inherit = Name(i).ToString.Split(" ")(0),
-                    .FileName = If(Name(i).ContainsIgnoreCase("pre"), "preview_", "") & "OptiFine_" & Name(i).Replace(" ", "_") & ".jar",
-                    .RequiredForgeVersion = Forge(i).Replace("Forge ", "").Replace("#", "")}
-                If Entry.RequiredForgeVersion.Contains("N/A") Then Entry.RequiredForgeVersion = Nothing
+                    .FileName = If(Name(i).ContainsIgnoreCase("pre"), "preview_", "") & "OptiFine_" & Name(i).Replace(" ", "_") & ".jar"}
+                SetOptiFineRequiredVersion(Entry, Forge(i))
                 Entry.InstanceName = Entry.Inherit & "-OptiFine_" & Name(i).AfterFirst(" ").Replace(" ", "_")
                 Versions.Add(Entry)
             Next
@@ -459,10 +472,9 @@ Public Module ModDownload
                     .ReleaseTime = "",
                     .IsPreview = Token("patch").ToString.ContainsIgnoreCase("pre"),
                     .Inherit = Token("mcversion").ToString,
-                    .FileName = Token("filename").ToString,
-                    .RequiredForgeVersion = If(Token("forge"), "").ToString.Replace("Forge ", "").Replace("#", "")
+                    .FileName = Token("filename").ToString
                 }
-                If Entry.RequiredForgeVersion.Contains("N/A") Then Entry.RequiredForgeVersion = Nothing
+                SetOptiFineRequiredVersion(Entry, If(Token("forge"), "").ToString)
                 Entry.InstanceName = Entry.Inherit & "-OptiFine_" & (Token("type").ToString & " " & Token("patch").ToString).Replace(".0 ", " ").Replace(" ", "_").Replace(Entry.Inherit & "_", "")
                 Versions.Add(Entry)
             Next

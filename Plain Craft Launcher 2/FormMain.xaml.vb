@@ -857,7 +857,8 @@ Public Class FormMain
                     RunInUi(Sub() FrmMain.PageChange(FormMain.PageType.TaskManager))
                     Return
                 Catch ex As Exception
-                    If RestrictMcDownload AndAlso ex.Message = "为遵守相关法律法规，DPCL 暂时不再提供 MC 下载功能，非常抱歉 qwq……" Then
+                    If (RestrictMcDownload AndAlso ex.Message = "为遵守相关法律法规，DPCL 暂时不再提供 MC 下载功能，非常抱歉 qwq……") OrElse
+                       (Not HasDeveloperKey AndAlso ex.Message = "PCL 不再提供 MC 下载功能，非常抱歉 qwq……") Then
                         Hint(ex.Message, HintType.Red)
                         Return
                     End If
@@ -1031,6 +1032,7 @@ Public Class FormMain
         DownloadDataPack = 4
         DownloadResourcePack = 5
         DownloadShader = 6
+        DownloadMap = 7
         DownloadStar = 8
         SetupLaunch = 0
         SetupLink = 1

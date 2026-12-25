@@ -14,9 +14,14 @@ Public Class MyMsgText
             MyConverter = Converter
             LabTitle.Text = Converter.Title
             If Converter.RichContent IsNot Nothing Then
-                LabCaption.Inlines.Clear()
-                Converter.RichContent(LabCaption)
+                '富文本需要 Inlines，只读 TextBox 承载不了；此时改用同位置的 TextBlock。
+                LabCaption.Visibility = Visibility.Collapsed
+                LabCaptionRich.Inlines.Clear()
+                Converter.RichContent(LabCaptionRich)
+                LabCaptionRich.Visibility = Visibility.Visible
             Else
+                LabCaptionRich.Visibility = Visibility.Collapsed
+                LabCaption.Visibility = Visibility.Visible
                 LabCaption.Text = Converter.Text
             End If
             '报错弹窗才给「询问 AI」，普通提示给了也没有可问的内容；
