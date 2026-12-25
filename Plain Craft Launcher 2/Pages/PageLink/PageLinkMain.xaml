@@ -72,10 +72,11 @@
                                  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="18,18,0,0"
                                  Text="联机设置" Padding="14,6" />
                 <StackPanel Grid.Column="1" Grid.Row="1" VerticalAlignment="Center">
-                    <Border x:Name="LabNoAdminHint" Visibility="Collapsed" Background="{DynamicResource ColorBrushRedDark}"
-                            CornerRadius="8" Padding="12,7" Margin="0,0,0,12" Cursor="Hand"
+                    <Border x:Name="LabNoAdminHint" Visibility="Collapsed" Background="#33CE2111"
+                            BorderBrush="{DynamicResource ColorBrushRedDark}" BorderThickness="1"
+                            CornerRadius="0" Padding="12,7" Margin="0,0,0,12" Cursor="Hand"
                             HorizontalAlignment="Center">
-                        <TextBlock Text="当前启动器权限不足,功能可能受限,点击此标签授权" Foreground="White"
+                        <TextBlock Text="当前启动器权限不足,功能可能受限,点击此标签授权" Foreground="{DynamicResource ColorBrushRedDark}"
                                    FontSize="13" TextWrapping="Wrap" TextAlignment="Center" />
                     </Border>
                     <local:MyCard x:Name="PanSelectCreate" CornerRadius="13" VerticalAlignment="Center">

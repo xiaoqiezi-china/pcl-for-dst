@@ -63,6 +63,16 @@ Public Class PageLinkMain
 
     '页面动画兼容
     Private Sub UpdatePanelVisibility() Handles Me.PageEnter
+        ApplyPanelVisibility()
+        RefreshAdminHintUi()
+        If LinkState = LinkStates.Waiting Then PlayHeaderEnterAnimation()
+    End Sub
+
+    Private Sub PageLinkMain_PageExit() Handles Me.PageExit
+        PlayHeaderExitAnimation()
+    End Sub
+
+    Private Sub ApplyPanelVisibility()
         FrmLinkMain.PanSelect.Visibility = If(LinkState = LinkStates.Waiting, Visibility.Visible, Visibility.Collapsed)
         FrmLinkMain.PanFinish.Visibility = If(LinkState = LinkStates.Finished, Visibility.Visible, Visibility.Collapsed)
     End Sub
@@ -82,8 +92,8 @@ Public Class PageLinkMain
         '页面切换
         If OldState <> LinkStates.Finished Then
             '从完成页面退出时，PageOnContentExit 结束会触发 PageEnter 事件，这会调用 UpdatePanelVisibility
-            '如果在现在提前调用了，会丢失完成页面的退出动画
-            UpdatePanelVisibility()
+            '完成页退出动画由 PageOnContentExit 处理；这里只同步子面板，不重播整个页面的入场动画
+            ApplyPanelVisibility()
         End If
         PageOnContentExit()
     End Sub
@@ -484,6 +494,44 @@ Public Class PageLinkMain
             AdminHintShown = True
             Logger.Warn("当前未以管理员身份运行，联机功能受限；等待用户点击权限标签提升权限")
         End If
+    End Sub
+
+    ''' <summary>
+    ''' 权限标签是 Border、联机设置是 MyButton，均不在 MyPageRight 的自动入场动画控件类型内。
+    ''' 复用同一套淡入与三段位移动画，并只处理当前可见的控件。
+    ''' </summary>
+    Private Sub PlayHeaderEnterAnimation()
+        AniStop("Link Header Animation")
+        Dim Controls As FrameworkElement() = {BtnLinkSettings, LabNoAdminHint}
+        Dim Animations As New List(Of AniData)
+        Dim Delay As Integer = 0
+        For Each Control In Controls
+            If Control.Visibility <> Visibility.Visible Then Continue For
+            Control.IsHitTestVisible = True
+            Control.Opacity = 0
+            Control.RenderTransform = New TranslateTransform(0, -16)
+            Animations.Add(AaOpacity(Control, 1, 100, Delay, New AniEaseOutFluent(AniEasePower.Weak)))
+            Animations.Add(AaTranslateY(Control, 5, 250, Delay, New AniEaseOutFluent))
+            Animations.Add(AaTranslateY(Control, 11, 350, Delay, New AniEaseOutBack))
+            Delay += 25
+        Next
+        If Animations.Any() Then AniStart(Animations, "Link Header Animation", True)
+    End Sub
+
+    ''' <summary>页面退出时让这两个额外控件与自动动画的卡片同步淡出上移，不留下静止元素。</summary>
+    Private Sub PlayHeaderExitAnimation()
+        AniStop("Link Header Animation")
+        Dim Controls As FrameworkElement() = {BtnLinkSettings, LabNoAdminHint}
+        Dim Animations As New List(Of AniData)
+        Dim Delay As Integer = 0
+        For Each Control In Controls
+            If Control.Visibility <> Visibility.Visible Then Continue For
+            Control.IsHitTestVisible = False
+            Animations.Add(AaOpacity(Control, -Control.Opacity, 70, Delay))
+            Animations.Add(AaTranslateY(Control, -6, 70, Delay))
+            Delay += 15
+        Next
+        If Animations.Any() Then AniStart(Animations, "Link Header Animation")
     End Sub
 
     ''' <summary>
