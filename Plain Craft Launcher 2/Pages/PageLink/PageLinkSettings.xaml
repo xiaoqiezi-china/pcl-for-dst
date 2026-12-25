@@ -14,7 +14,7 @@
                                 <ColumnDefinition Width="1*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="选择优先使用的节点。选「自动」会先测速再挑最快的。"
+                            <TextBlock Text="选择当前节点"
                                        FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushGray2}" VerticalAlignment="Center" />
                             <local:MyButton Grid.Column="1" x:Name="BtnNodeRefresh" Text="刷新" Padding="13,4" MinWidth="70" Margin="12,0,0,0" />
                         </Grid>
@@ -22,15 +22,13 @@
                         <TextBlock Text="自定义节点" Margin="0,18,0,8" />
                         <local:MyTextBox x:Name="TextCustomNode" Height="32"
                                          HintText="例如 tcp://1.2.3.4:11010，多个用 ，， 分隔" />
-                        <TextBlock Margin="0,8,0,0" FontSize="11" Opacity="0.45" TextWrapping="Wrap"
-                                   Text="填写后优先使用这里的地址，留空则使用上方选择的节点。未知节点可能记录你的连接信息，请只连接信任的地址。" />
                     </StackPanel>
                 </local:MyCard>
 
                 <local:MyCard Margin="0,0,0,15" Title="更多">
                     <StackPanel Margin="25,42,25,20">
                         <TextBlock FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushGray2}"
-                                   Text="「延迟优先 / 优先直连」模式仍在「设置 → 联机」里。修改后下次创建或加入房间时生效。" />
+                                   Text="修改更多联机设置" />
                         <local:MyButton x:Name="BtnOpenLinkSetup" Text="打开完整联机设置" MinWidth="150"
                                         Padding="13,5" Margin="0,12,0,0" HorizontalAlignment="Left" />
                     </StackPanel>
