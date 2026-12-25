@@ -79,6 +79,9 @@ Friend Module ModTheme
     End Property
     Public ColorHue As Integer = 210, ColorSat As Integer = 85, ColorLightAdjust As Integer = 0, ColorHueTopbarDelta As OneOf(Of Integer, Integer()) = 0
     Public ThemeDontClick As Integer = 0
+    '滑稽彩的移动方向与步长只在首次加载时初始化，之后每次刷新都让色相沿原方向移动 4 度
+    Private IsThemeColorfulLoaded As Boolean = False
+    Private ColorHueDelta As Integer = 1
 
     '标题栏标签页（深色标题栏下的选中/未选中状态）
     Public TabSelectedBack As New MyColor(255, 35, 43, 54)
@@ -260,7 +263,8 @@ Friend Module ModTheme
     ''' </para>
     ''' </summary>
     Private Sub ApplyCustomColors()
-        '\xe5\x8f\xaa\xe6\x9c\x8d\xe5\x8a\xa1\xe3\x80\x8c\xe8\x87\xaa\xe5\xae\x9a\xe4\xb9\x89\xe3\x80\x8d\xef\xbc\x8814\xef\xbc\x89\xef\xbc\x9a\xe5\xae\x9a\xe5\x88\xb6\xe4\xb8\xbb\xe9\xa2\x98\xe8\xb5\xb0\xe8\x87\xaa\xe5\xb7\xb1\xe7\x9a\x84\xe5\x88\x86\xe6\x94\xaf\xef\xbc\x8c\xe4\xb8\x8d\xe8\x83\xbd\xe5\x86\x8d\xe8\xa2\xab\xe8\xa6\x86\xe7\x9b\x96\n        If ThemeNow <> 14 Then Return
+        '逐项颜色覆盖只属于 DPCL 的「定制」主题（16）；官方「自定义」（14）始终走完整调色算法。
+        If ThemeNow <> ThemeCustom Then Return
         Dim Picked(9) As MyColor
         For I = 1 To 9
             Picked(I) = GetCustomColor(I)
@@ -326,13 +330,11 @@ Friend Module ModTheme
     ''' </summary>
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1, Optional Force As Boolean = False)
         Try
-            If NewTheme < 0 Then NewTheme = Settings.Get(Of Integer)("UiLauncherTheme")
-            '滑稽彩每 50ms 由主时钟重新调用，需要每次都重算随机色，不做短接
-            If Not Force AndAlso ThemeNow = NewTheme AndAlso NewTheme >= 0 AndAlso ThemeDontClick <> 2 Then Return
-            If NewTheme >= 0 Then
-                ThemeNow = NewTheme
-                ThemeApplyPalette(NewTheme)
-            End If
+            '与官方一致：显式选择同一个主题时不重复计算；主时钟以 NewTheme=-1 调用时仍要推进滑稽彩。
+            If Not Force AndAlso ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
+            If Not ThemeCheckOne(If(NewTheme >= 0, NewTheme, ThemeNow)) Then Return
+            If NewTheme >= 0 Then ThemeNow = NewTheme
+            ThemeApplyPalette(ThemeNow)
 
             '深浅两套配色：1 = 主文字，2~4 = 强调色，5~8 = 由浅到深的面
             Dim Shift As Double = ColorLightAdjust * 0.4
@@ -346,7 +348,7 @@ Friend Module ModTheme
             If IsHighContrast Then
                 ApplyHighContrastPalette()
             ElseIf IsCustomTheme Then
-                '\xe5\xae\x9a\xe5\x88\xb6\xe4\xb8\xbb\xe9\xa2\x98\xef\xbc\x9a\xe4\xb9\x9d\xe4\xb8\xaa\xe9\xa2\x9c\xe8\x89\xb2\xe5\x85\xa8\xe7\x94\xb1\xe7\x94\xa8\xe6\x88\xb7\xe6\x8c\x87\xe5\xae\x9a\xef\xbc\x8c\xe4\xb8\x8d\xe5\x86\x8d\xe6\x8c\x89\xe8\x89\xb2\xe7\x9b\xb8\xe7\xae\x97
+                '定制主题：九个颜色全部由用户指定，不再按色相计算。
                 ApplyCustomThemePalette()
             ElseIf Appearance = AppearanceStyle.Indra Then
                 'Indra 的底色（卡片、面板、灰阶）是一整套写死的深灰，不跟主题走；
@@ -443,23 +445,11 @@ Friend Module ModTheme
                 BubbleMineText = New MyColor(255, 255, 255)
                 BubbleMetaText = New MyColor().FromHSL(ColorHue, 14, 74)
             Else
-                '浅色：完全沿用 PCL 原版的配色算法（FromHSL2），保证观感与官方一致
-                '
-                '自定义主题是例外：FromHSL2 会按色相查表再压一次亮度，
-                '内置主题的色相是挑过的，压完正好；用户自己调出来的色相没被挑过，
-                '蓝色系会被压到 34% 亮度，饱和度拉满也是一片发闷的墨蓝。
-                '自定义就直接用 HSL，让三个滑块如实反映到颜色上。
-                Dim Custom As Boolean = ThemeNow = 14
+                'PCL 浅色的八色阶完全沿用官方 ThemeRefresh 的 FromHSL2 公式，包括自定义主题 14。
                 Color1 = New MyColor().FromHSL2(ColorHue, ColorSat * 0.2, 25 + ColorLightAdjust * 0.3)
-                If Custom Then
-                    Color2 = New MyColor().FromHSL(ColorHue, ColorSat, 45 + ColorLightAdjust)
-                    Color3 = New MyColor().FromHSL(ColorHue, ColorSat, 55 + ColorLightAdjust)
-                    Color4 = New MyColor().FromHSL(ColorHue, ColorSat, 68 + ColorLightAdjust)
-                Else
-                    Color2 = New MyColor().FromHSL2(ColorHue, ColorSat, 45 + ColorLightAdjust)
-                    Color3 = New MyColor().FromHSL2(ColorHue, ColorSat, 55 + ColorLightAdjust)
-                    Color4 = New MyColor().FromHSL2(ColorHue, ColorSat, 65 + ColorLightAdjust)
-                End If
+                Color2 = New MyColor().FromHSL2(ColorHue, ColorSat, 45 + ColorLightAdjust)
+                Color3 = New MyColor().FromHSL2(ColorHue, ColorSat, 55 + ColorLightAdjust)
+                Color4 = New MyColor().FromHSL2(ColorHue, ColorSat, 65 + ColorLightAdjust)
                 Color5 = New MyColor().FromHSL2(ColorHue, ColorSat, 80 + ColorLightAdjust * 0.4)
                 Color6 = New MyColor().FromHSL2(ColorHue, ColorSat, 91 + ColorLightAdjust * 0.1)
                 Color7 = New MyColor().FromHSL2(ColorHue, ColorSat, 95)
@@ -475,7 +465,8 @@ Friend Module ModTheme
                 SetColorBrush("ColorBrushBorderLight", New MyColor(240, 240, 240))
                 SetColorBrush("ColorBrushCardBorder", New MyColor(235, 235, 235))
                 SetColorBrush("ColorBrushInput", New MyColor(255, 255, 255))
-                SetColorBrush("ColorBrushBackgroundTransparentSidebar", New MyColor(235, 245, 245, 245))
+                '侧栏蒙层沿用官方静态色 #F1FFFFFF
+                SetColorBrush("ColorBrushBackgroundTransparentSidebar", New MyColor(241, 255, 255, 255))
                 SetColorBrush("ColorBrushGray1", New MyColor(64, 64, 64))
                 SetColorBrush("ColorBrushGray2", New MyColor(115, 115, 115))
                 SetColorBrush("ColorBrushGray3", New MyColor(140, 140, 140))
@@ -485,11 +476,12 @@ Friend Module ModTheme
                 SetColorBrush("ColorBrushGray7", New MyColor(240, 240, 240))
                 SetColorBrush("ColorBrushGray8", New MyColor(245, 245, 245))
                 SetColorBrush("ColorBrushTitleIcon", New MyColor(Color.FromRgb(255, 255, 255)))
-                SetColorBrush("ColorBrushLaunchSub", New MyColor(Color.FromArgb(215, 255, 255, 255)))
-                '原版恒为白色 10%：白色叠在白卡片上看不见，换成黑色就会变成灰块
-                SetColorBrush("ColorBrushHalfWhite", New MyColor(Color.FromArgb(26, 255, 255, 255)))
-                '原版就是 1/255 的极淡蒙层，直接照搬
-                SetColorBrush("ColorBrushSemiTransparent", New MyColor(1, Color8))
+                '官方启动副标题用 Gray3（#8C8C8C）；深色外观才需要更亮的半透明白
+                SetColorBrush("ColorBrushLaunchSub", New MyColor(255, 140, 140, 140))
+                '官方常量 #55FFFFFF：白色 33% 叠层
+                SetColorBrush("ColorBrushHalfWhite", New MyColor(Color.FromArgb(85, 255, 255, 255)))
+                '官方静态资源 #01EAF2FE，不随主题色变化
+                SetColorBrush("ColorBrushSemiTransparent", New MyColor(1, 234, 242, 254))
                 '窗口最外圈的轮廓：浅色下用半透明黑，压在白底上是一条淡淡的灰边
                 SetColorBrush("ColorBrushWindowBorder", New MyColor(51, 0, 0, 0))
                 BackColorMain = New MyColor(245, 245, 245)
@@ -503,7 +495,10 @@ Friend Module ModTheme
                 BubbleMineText = New MyColor(255, 255, 255)
                 BubbleMetaText = New MyColor(166, 166, 166)
             End If
-            '\xe8\x87\xaa\xe5\xae\x9a\xe4\xb9\x89\xe4\xb8\xbb\xe9\xa2\x98\xe4\xb8\x8b\xe7\x9a\x84\xe9\xa2\x9c\xe8\x89\xb2\xe8\xa6\x86\xe7\x9b\x96\xef\xbc\x9a\xe5\xbf\x85\xe9\xa1\xbb\xe6\x94\xbe\xe5\x9c\xa8\xe5\x86\x99\xe8\xb5\x84\xe6\xba\x90\xe4\xb9\x8b\xe5\x89\x8d\n            ApplyCustomColors()
+            '离开高对比度后要恢复常规主题的白色，否则按钮文字会沿用上一轮的黑色。
+            If Not IsHighContrast Then SetColorBrush("ColorBrushWhite", New MyColor(255, 255, 255))
+            '定制主题的逐项颜色覆盖必须放在写资源之前；官方 0~14 不使用这个覆盖层。
+            ApplyCustomColors()
 
             Application.Current.Resources("ColorObjectGray7") = CType(Application.Current.Resources("ColorBrushGray7"), SolidColorBrush).Color
             Application.Current.Resources("ColorObjectGray8") = CType(Application.Current.Resources("ColorBrushGray8"), SolidColorBrush).Color
@@ -564,14 +559,42 @@ Friend Module ModTheme
             ElseIf Appearance = AppearanceStyle.Indra Then
                 FrmMain.PanTitle.Background = New SolidColorBrush(New MyColor(11, 13, 16))
                 FrmMain.PanTitle.Background.Freeze()
-            Else
-                Dim TitleLight As Integer = If(IsDarkMode, 20, 26)
+            ElseIf IsDarkMode Then
+                'DPCL 深色扩展保留自己的低亮度标题栏，色相仍来自上面的官方主题参数表。
+                Dim TitleLight As Integer = 20
                 Dim TitleSat As Double = ColorSat * 0.5
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL(ColorHue + Deltas(0), TitleSat, TitleLight + ColorLightAdjust)})
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL(ColorHue + Deltas(1), TitleSat, TitleLight + 6 + ColorLightAdjust)})
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL(ColorHue + Deltas(2), TitleSat, TitleLight + ColorLightAdjust)})
                 FrmMain.PanTitle.Background = Brush
                 FrmMain.PanTitle.Background.Freeze()
+            Else
+                'PCL 浅色标题栏：与官方 2.99.2.0 的 ThemeRefreshMain 使用同一组 FromHSL2 渐变。
+                If ThemeNow = 5 Then
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 25)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 15)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 25)})
+                ElseIf ThemeNow <> 12 AndAlso ThemeDontClick <> 2 Then
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue + Deltas(0), ColorSat, 48 + ColorLightAdjust)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL2(ColorHue + Deltas(1), ColorSat, 54 + ColorLightAdjust)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + Deltas(2), ColorSat, 48 + ColorLightAdjust)})
+                Else
+                    '滑稽彩、欧皇彩与特殊点击状态使用四段彩虹渐变。
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue - 21, ColorSat, 53 + ColorLightAdjust)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0.33, .Color = New MyColor().FromHSL2(ColorHue - 7, ColorSat, 47 + ColorLightAdjust)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 0.67, .Color = New MyColor().FromHSL2(ColorHue + 7, ColorSat, 47 + ColorLightAdjust)})
+                    Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + 21, ColorSat, 53 + ColorLightAdjust)})
+                End If
+                FrmMain.PanTitle.Background = Brush
+                FrmMain.PanTitle.Background.Freeze()
+            End If
+            '主题配图只属于随程序打包的 5~13、42；DPCL 的纯色高对比度、定制主题和未定义编号不加载不存在的图片。
+            '与官方一样，图源为空时显式清空，避免从带图主题切走以后残留上一张。
+            If (ThemeNow >= 5 AndAlso ThemeNow <= 13) OrElse ThemeNow = 42 Then
+                FrmMain.ImgTitle.Source = $"{PathImage}Themes/{ThemeNow}.png"
+                FrmMain.ImgTitle.Opacity = If(ThemeNow = 13, 0.25, 0.5)
+            Else
+                FrmMain.ImgTitle.Source = Nothing
             End If
             '主页面背景：高对比度忽略「彩色背景」开关，彩色渐变会破坏对比度
             If IsHighContrast Then
@@ -604,59 +627,73 @@ Friend Module ModTheme
         End Sub)
     End Sub
     ''' <summary>
-    ''' 主题 ID → 调色参数。
+    ''' 主题 ID → 调色参数；官方 0~14 与旧版 42 的取值对齐 PCL 2.99.2.0。
     ''' </summary>
     Private Sub ThemeApplyPalette(Id As Integer)
-        ThemeDontClick = 0
-        ColorHueTopbarDelta = 0
-        ColorLightAdjust = 0
+        '数值逐项对齐官方 PCL 2.99.2.0 的 ThemeRefresh。主题编号不是色相本身：
+        '例如 1 甜柠青是 180°/50%，13 欧皇彩是固定 290°/50% 加三处标题栏色相偏移。
         Select Case Id
-            Case 0 '龙猫蓝（默认，与 PCL 原版一致）
-                'ColorLightAdjust 必须为 0，否则会把浅色主题整体压暗成偏暖的米色
-                '顶栏不做色相偏移，保持原版那种纯蓝渐变
-                ColorHue = 210 : ColorSat = 85
+            Case 0 '龙猫蓝：默认
+                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             Case 1 '甜柠青
-                ColorHue = 168 : ColorSat = 78
+                ColorHue = 180 : ColorSat = 50 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             Case 2 '小草绿
-                ColorHue = 128 : ColorSat = 62
+                ColorHue = 130 : ColorSat = 40 : ColorLightAdjust = 0 : ColorHueTopbarDelta = New Integer() {5, -5, 5}
             Case 3 '菠萝黄
-                ColorHue = 45 : ColorSat = 88
+                ColorHue = 75 : ColorSat = 50 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             Case 4 '橡木棕
-                ColorHue = 28 : ColorSat = 52
+                ColorHue = 35 : ColorSat = 30 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             Case 5 '玄素黑
-                ColorHue = 220 : ColorSat = 0 : ColorLightAdjust = -16
+                ColorHue = 225 : ColorSat = 10 : ColorLightAdjust = -20 : ColorHueTopbarDelta = 0
             Case 6 '铁杆粉
-                ColorHue = 339 : ColorSat = 82
+                ColorHue = 345 : ColorSat = 70 : ColorLightAdjust = 15 : ColorHueTopbarDelta = 0
             Case 7 '神秘紫
-                ColorHue = 268 : ColorSat = 76
+                ColorHue = 285 : ColorSat = 50 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             Case 8 '秋仪金
-                ColorHue = 41 : ColorSat = 62 : ColorLightAdjust = -6 : ColorHueTopbarDelta = 12
+                ColorHue = 50 : ColorSat = 65 : ColorLightAdjust = 10 : ColorHueTopbarDelta = 0
             Case 9 '活跃橙
-                ColorHue = 22 : ColorSat = 92
+                ColorHue = 25 : ColorSat = 75 : ColorLightAdjust = 5 : ColorHueTopbarDelta = 0
             Case 10 '跳票红
-                ColorHue = 358 : ColorSat = 84
+                ColorHue = 5 : ColorSat = 70 : ColorLightAdjust = -5 : ColorHueTopbarDelta = 0
             Case 11 '极客蓝
-                ColorHue = 197 : ColorSat = 96 : ColorLightAdjust = -8
-            Case 12 '滑稽彩，由主时钟 50ms 反复刷新
-                ColorHue = RandomInteger(0, 359) : ColorSat = RandomInteger(70, 100)
-                ThemeDontClick = 2
-            Case 13 '欧皇彩
-                ColorHue = RandomInteger(0, 359) : ColorSat = RandomInteger(55, 100)
+                ColorHue = 230 : ColorSat = 60 : ColorLightAdjust = -5 : ColorHueTopbarDelta = 0
+            Case 12 '滑稽彩：首次随机起点，此后每次刷新沿固定方向移动 4°
+                If Not IsThemeColorfulLoaded Then
+                    IsThemeColorfulLoaded = True
+                    ColorHue = RandomInteger(0, 359)
+                    ColorHueDelta = (RandomInteger(0, 1) * 2 - 1) * 4
+                End If
+                ColorHue = (ColorHue + ColorHueDelta + 360) Mod 360
+                ColorSat = 45 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
+            Case 13 '欧皇彩：固定紫红色相，标题栏两端偏移 -30° 与 +50°
+                ColorHue = 290 : ColorSat = 50 : ColorLightAdjust = 0 : ColorHueTopbarDelta = New Integer() {-30, 10, 50}
             Case 14 '自定义
-                '从设置项读，不读滑块控件：启动时设置页还没创建（FrmSetupUI 为 Nothing），
-                '读控件会静默跳过，结果是自定义主题一重启就掉回默认蓝色。
+                '主题刷新可能先于设置页创建，只能从持久化设置读取，不能读取滑块控件。
                 ColorHue = Settings.Get(Of Integer)("UiLauncherHue")
                 ColorSat = Settings.Get(Of Integer)("UiLauncherSat")
-                ColorHueTopbarDelta = Settings.Get(Of Integer)("UiLauncherDelta")
-                '亮度滑块是 0~40，中点是 20，代表「不做调整」。
-                '直接把滑块值当偏移用，等于默认就把每个颜色都提亮 20，
-                '饱和度拉满也发灰——必须减去中点才是不偏不倚的亮度。
+                ColorHueTopbarDelta = Settings.Get(Of Integer)("UiLauncherDelta") - 90
+                '亮度滑块 0~40，中点 20 代表不调整。
                 ColorLightAdjust = Settings.Get(Of Integer)("UiLauncherLight") - 20
             Case ThemeHighContrast
-                '高对比度不用色相，整套颜色在 ApplyHighContrastPalette 里写死
-                ColorHue = 0 : ColorSat = 0
+                '高对比度不使用色相，完整的黑白黄配色在 ApplyHighContrastPalette 中固定。
+                ColorHue = 0 : ColorSat = 0 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
+            Case ThemeCustom
+                '定制主题的九个颜色由用户逐项指定，这里仅保留深色标题栏使用的基准。
+                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
+            Case 42 '官方保留的旧版主题
+                ColorHue = 225 : ColorSat = 60 : ColorLightAdjust = -15 : ColorHueTopbarDelta = 0
             Case Else
-                ColorHue = 210 : ColorSat = 85
+                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
+        End Select
+
+        '这两个状态来自 PCL 隐藏页的特殊主题效果，只覆盖明亮度/随机色，不改写主题编号。
+        Select Case ThemeDontClick
+            Case 1
+                ColorLightAdjust = 999
+            Case 2
+                ColorHue = RandomInteger(0, 359)
+                ColorSat = RandomInteger(40, 70)
+                ColorLightAdjust = RandomInteger(-20, 20)
         End Select
     End Sub
     ''' <summary>
@@ -766,8 +803,8 @@ Friend Module ModTheme
 
     ''' <summary>主题是否可用。全部开放，但仍然走这套判断，方便以后按需收紧。</summary>
     Friend Function ThemeCheckOne(Id As Integer) As Boolean
-        '0~14 是常规色相主题，15 是高对比度，16 是定制
-        Return Id >= 0 AndAlso Id <= ThemeCustom
+        '0~14 是官方内置主题，15 是高对比度，16 是定制；42 是官方仍认可的旧版主题。
+        Return (Id >= 0 AndAlso Id <= ThemeCustom) OrElse Id = 42
     End Function
 
     ''' <summary>
