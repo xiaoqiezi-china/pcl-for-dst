@@ -40,8 +40,8 @@ DPCL为PCL拓展了非常丰富强大的管理页，以及针对模组等第三�
 - 房主用的节点如果不在公开清单里，成员加入时会弹窗确认是否信任该节点，由使用者自己决定
 - 默认的公益节点覆盖地区有限，不一定能提供满意的网络效果，可以换成自建节点（见「自定义节点」）
 
-### PCL Indra
-在保留了PCL Classic美术风格的同时，提供了一套自由切换的PCL Indra布局，采用了经典的侧边栏布局并以深色为主题。当然，你也可以为PCL经典皮肤切换深色背景
+### DPCL Indra
+在保留了PCL Classic美术风格的同时，提供了一套自由切换的DPCL Indra布局，采用了经典的侧边栏布局并以深色为主题。当然，你也可以为PCL经典皮肤切换深色背景
 
 ### Music Time
 百宝箱新增了基于网易云的音乐功能，这也许可以为性能较弱的设备避免开启另一个音乐软件
@@ -72,15 +72,15 @@ CurseForge Key 写进本地配置，之后就能正常登入正版。
 mods / KubeJS / FTB Quests 语言文件、批量生成 `zh_cn` 译文的独立小程序。
 「版本设置 → 快捷方式 → 创建汉化」会带着该版本实际生效的目录（`PathIndie`）直接启动它。
 
-它不随启动器分发，原因很实在：自包含发布解开后 300 多个文件、约 100 MB，
-塞进启动器会让每次更新都变成一百多兆。启动器只负责「装在哪、怎么启动、怎么装回来」。
+它不随启动器分发。当前版本是约 10 MB 的单文件 exe，启动器只负责「装在哪、怎么启动、怎么装回来」。
 
 - 发布仓库是 [xiaoqiezi-china/DST-i18nPlatform](https://github.com/xiaoqiezi-china/DST-i18nPlatform)，
-  启动器取它的**最新 Release** 里的 `DST-MC-I18n-Tool.zip`
+  启动器取它的**最新 Release** 里的 `DST-MC-I18n-Tool.exe`；1.1.0 及以前的 `DST-MC-I18n-Tool.zip` 也兼容
 - 下载按「官方 → `ghfast.top` → `gh-proxy.com`」测速后从快到慢尝试
-- 有 Release 摘要时用 SHA-256 校验内容；解压前还会确认这确实是个能读的 zip 且里面有主程序，
-  镜像返回的错误页与截断包在这一步就会被丢掉
-- 装在 `PCL/I18nTool/`，想换仓库或换镜像改 `PCL/config.ini` 的 `[Modules]` 段即可，不用重新发版
+- Release 给出摘要时，下载阶段与落盘前都会用 SHA-256 校验，坏包会被丢弃；安装前按文件头确认是 exe 或 zip，
+  zip 还要能正常读取并含有主程序，镜像返回的错误页与截断包在这一步就会被丢掉
+- API 不可用、只取到版本号时，回退到 `releases/latest/download/DST-MC-I18n-Tool.exe` 固定直链
+- 装在 `PCL/I18nTool/`，安装完写入版本记录 `pcl-version.txt`；想换仓库或换镜像改 `PCL/config.ini` 的 `[Modules]` 段即可，不用重新发版
 
 ## QQ 登录（DST-Mode）
 

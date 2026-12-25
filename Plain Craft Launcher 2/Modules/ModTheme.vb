@@ -1,4 +1,4 @@
-' 主题与外观：配色计算、外观风格（PCL / PCL Inder）、以及切换后重启的提示。
+' 主题与外观：配色计算、外观风格（DPCL / DPCL Indra）、以及切换后重启的提示。
 ' 从 ModSecret 拆出来：那是放凭据的基础设施模块，不该同时装着一整套主题引擎。
 ' 成员仍是 Module 级（全程序可见），调用点不需要任何改动。
 Friend Module ModTheme
@@ -88,7 +88,7 @@ Friend Module ModTheme
     Public Enum AppearanceStyle
         ''' <summary>PCL 原版：跟随「浅色/深色」设置，顶部横排导航。</summary>
         Pcl = 0
-        ''' <summary>PCL Indra：写死的现代简约深色，左侧竖排导航。</summary>
+        ''' <summary>DPCL Indra：写死的现代简约深色，左侧竖排导航。</summary>
         Indra = 1
     End Enum
 
@@ -125,7 +125,7 @@ Friend Module ModTheme
         ConfigUtils.SaveAll()
         RunInUi(
         Sub()
-            ShowRestartHint("外观已切换为 " & If(Value = AppearanceStyle.Indra, "DPCL Inder", "DPCL") & "，需要重启启动器才能完全生效。")
+            ShowRestartHint("外观已切换为 " & If(Value = AppearanceStyle.Indra, "DPCL Indra", "DPCL") & "，需要重启启动器才能完全生效。")
         End Sub)
     End Sub
 

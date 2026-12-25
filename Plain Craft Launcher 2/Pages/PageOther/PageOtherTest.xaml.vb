@@ -814,7 +814,7 @@ Public Class PageOtherTest
         BtnI18nStop.Visibility = If(Running, Visibility.Visible, Visibility.Collapsed)
         BtnI18nOpen.Visibility = If(Running, Visibility.Visible, Visibility.Collapsed)
         If Not Installed Then
-            LabI18nState.Text = "还没有安装汉化工具，点「下载此程序」获取（约 50 MB）。"
+            LabI18nState.Text = "还没有安装汉化工具，点「下载此程序」获取（约 10 MB）。"
         ElseIf Running Then
             If LabI18nState.Text = "" OrElse LabI18nState.Text.StartsWithF("还没有安装") Then
                 LabI18nState.Text = "汉化工具正在运行。"

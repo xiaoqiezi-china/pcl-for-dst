@@ -263,8 +263,8 @@ Public Class PageInstanceOverall
 
         If Not DstI18nTool.IsInstalled Then
             '没装：跳到百宝箱那张卡片，并说清楚为什么要下载
-            If MyMsgBox("创建汉化需要一个独立的小程序「汉化工具」，它体积较大（约 50 MB），" & vbCrLf &
-                        "所以没有随启动器一起分发，需要单独下载。" & vbCrLf & vbCrLf &
+            If MyMsgBox("创建汉化需要一个独立的小程序「汉化工具」（约 10 MB），" & vbCrLf &
+                        "它没有随启动器一起分发，需要单独下载。" & vbCrLf & vbCrLf &
                         "要现在去「更多 → 百宝箱 → 汉化工具」下载吗？", "需要先下载汉化工具", "去下载", "取消") = 1 Then
                 FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.Other},
                                    FormMain.PageSubType.OtherTest)

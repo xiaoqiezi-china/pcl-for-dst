@@ -50,7 +50,7 @@
                                               Grid.Column="1" Text="DPCL" x:Name="RadioAppearance0"
                                               ToolTip="DPCL 原版外观：顶部横排导航，跟随下方的深浅设置与主题色。" />
                             <local:MyRadioBox local:SettingService.Key="DstAppearance" local:SettingService.Value="1"
-                                              Grid.Column="2" Text="DPCL Inder" x:Name="RadioAppearance1"
+                                              Grid.Column="2" Text="DPCL Indra" x:Name="RadioAppearance1"
                                               ToolTip="左侧竖排导航、深色简约风格。选定后不跟随主题色与深浅设置。" />
                         </Grid>
                         <Grid Margin="0,0,0,10">

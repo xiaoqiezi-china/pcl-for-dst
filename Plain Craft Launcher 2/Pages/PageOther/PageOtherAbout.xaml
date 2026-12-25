@@ -58,7 +58,7 @@
                             <ColumnDefinition Width="40" />
                             <ColumnDefinition />
                         </Grid.ColumnDefinitions>
-                        <local:MyListItem IsHitTestVisible="False" Title="Trop" Margin="-5,0,0,0" Info="主要赞助者，DPCL Inder 主题设计者" Grid.Column="1" />
+                        <local:MyListItem IsHitTestVisible="False" Title="Trop" Margin="-5,0,0,0" Info="主要赞助者，DPCL Indra 主题设计者" Grid.Column="1" />
                         <Image Source="/Plain Craft Launcher 2;component/Images/Heads/trop.jpg" Margin="3">
                             <Image.Clip>
                                 <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
