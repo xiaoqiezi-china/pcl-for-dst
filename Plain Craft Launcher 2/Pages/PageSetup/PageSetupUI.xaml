@@ -61,7 +61,7 @@
                             <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="弹窗" Margin="0,0,20,0" />
                             <!-- 不挂 SettingService.Key：切到「无弹窗」要先确认，
                                  挂 Key 的话控件会自己先存盘，确认框就没意义了 -->
-                            <local:MyComboBox x:Name="ComboPopupMode" Grid.Column="1" Width="180">
+                            <local:MyComboBox x:Name="ComboPopupMode" Grid.Column="1" Width="180" Padding="13,5,30,5">
                                 <local:MyComboBoxItem Content="无弹窗（谨慎）" />
                                 <local:MyComboBoxItem Content="免打扰" IsSelected="True" />
                                 <local:MyComboBoxItem Content="全部" />
