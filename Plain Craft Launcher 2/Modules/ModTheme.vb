@@ -815,7 +815,9 @@ Friend Module ModTheme
         Color6 = New MyColor(0, 0, 0)
         Color7 = New MyColor(38, 38, 38)      '悬停面
         Color8 = New MyColor(0, 0, 0)         '主背景：纯黑
-        ColorBg0 = New MyColor(0, 0, 0)
+        'ColorBg0 是控件未聚焦时的常态轨道/描边/箭头色，不能与纯黑背景相同；
+        '滑块（MySlider.RefreshColor）、文本框边框与下拉箭头都引用它，高对比度下给纯白。
+        ColorBg0 = New MyColor(255, 255, 255)
         ColorBg1 = New MyColor(0, 0, 0)
 
         SetColorBrush("ColorBrush1", New MyColor(255, 255, 255))
