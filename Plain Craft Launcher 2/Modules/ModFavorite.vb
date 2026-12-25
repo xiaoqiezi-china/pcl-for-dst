@@ -31,8 +31,15 @@ Friend Module ModFavorite
     ''' <summary>两次自动同步之间的最小间隔。</summary>
     Private ReadOnly SyncInterval As TimeSpan = TimeSpan.FromMinutes(3)
 
-    ''' <summary>本地收藏文件。</summary>
+    ''' <summary>本地收藏文件：放在 %AppData%\PCL 下，不随启动器副本移动而分裂。</summary>
     Public ReadOnly Property LocalSavePath As String
+        Get
+            Return Paths.AppDataThenName & "DstFavorites.json"
+        End Get
+    End Property
+
+    ''' <summary>旧版收藏文件：启动器目录下的 PCL\DstFavorites.json，仅在迁移时读取。</summary>
+    Private ReadOnly Property LegacySavePath As String
         Get
             Return Paths.Base & "PCL\DstFavorites.json"
         End Get
@@ -113,14 +120,58 @@ Friend Module ModFavorite
         End SyncLock
     End Sub
 
+    ''' <summary>
+    ''' AppData 没有收藏数据时，把旧启动器目录里的收藏文件迁移过去；AppData 已有数据时绝不覆盖。
+    ''' 文件缺失、空白或空数组视为没有数据；损坏的非空文件保留给读取阶段报错，不擅自替换。
+    ''' </summary>
+    ''' <returns>是否发生了文件迁移。</returns>
+    Public Function MigrateLegacyData() As Boolean
+        SyncLock Lock
+            Try
+                If Not IsDestinationWithoutData() Then Return False
+                If GetFavoriteRecordCount(LegacySavePath) <= 0 Then Return False
+                DirectoryUtils.Create(Paths.AppDataThenName)
+                If FileUtils.Exists(LocalSavePath) Then FileUtils.Delete(LocalSavePath)
+                FileUtils.Move(LegacySavePath, LocalSavePath)
+                Logger.Info($"已迁移旧版收藏夹数据：{LegacySavePath} → {LocalSavePath}")
+                Return True
+            Catch ex As Exception
+                ' 迁移失败保留旧文件；读取阶段仍可回退到旧路径，下次启动再重试。
+                Logger.Warn(ex, "迁移旧版收藏夹数据失败")
+                Return False
+            End Try
+        End SyncLock
+    End Function
+
+    ''' <summary>返回文件里的收藏条数；文件不存在或空白为空，无法解析时返回 -1（视为已有非空内容）。</summary>
+    Private Function GetFavoriteRecordCount(FilePath As String) As Integer
+        If Not FileUtils.Exists(FilePath) Then Return 0
+        Try
+            Dim Raw As String = FileUtils.ReadAsString(FilePath)
+            If String.IsNullOrWhiteSpace(Raw) Then Return 0
+            Return JArray.Parse(Raw).Count
+        Catch ex As Exception
+            Logger.Warn(ex, $"读取收藏文件结构失败：{FilePath}")
+            Return -1
+        End Try
+    End Function
+
+    ''' <summary>AppData 目标是否缺失或没有收藏记录；损坏的非空文件不视为空。</summary>
+    Private Function IsDestinationWithoutData() As Boolean
+        Return GetFavoriteRecordCount(LocalSavePath) = 0
+    End Function
+
     Private Sub EnsureLoaded()
         SyncLock Lock
             If Loaded Then Return
             Loaded = True
         End SyncLock
         Try
-            If FileUtils.Exists(LocalSavePath) Then
-                Deserialize(FileUtils.ReadAsString(LocalSavePath))
+            MigrateLegacyData()
+            ' 迁移失败时旧文件还在，按旧路径读取，避免本次启动直接变空收藏夹。
+            Dim ReadPath As String = If(FileUtils.Exists(LocalSavePath), LocalSavePath, LegacySavePath)
+            If FileUtils.Exists(ReadPath) Then
+                Deserialize(FileUtils.ReadAsString(ReadPath))
                 Return
             End If
             Dim Old As String = Settings.Get(Of String)(LegacyKey)

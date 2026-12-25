@@ -133,6 +133,8 @@ Public Class Application
             ModConfigFile.MigrateLegacyCredentials()
             '自动汉化旧默认档位只迁移一次；必须在首次读取该设置和自动启动前处理。
             Settings.EnsureAutoLocalizationDefaultOff()
+            '收藏夹放在 AppData；启动时若目标没有数据而旧启动器目录有，则迁移过去。
+            ModFavorite.MigrateLegacyData()
             '先把上次成功的预设备份读回来，这样没网也有预设可选
             ModPresetSource.LoadFromBackup()
             '提升主线程优先级
