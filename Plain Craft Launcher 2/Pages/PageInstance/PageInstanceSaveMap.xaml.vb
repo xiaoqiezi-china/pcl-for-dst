@@ -14,8 +14,13 @@ Public Class PageInstanceSaveMap
         End Get
     End Property
 
-    ''' <summary>地图边长（方块数）。</summary>
+    ''' <summary>当前地图缓冲区的边长（方块数，始终为16的倍数且为正方形）。</summary>
     Private MapSize As Integer = 1
+    ''' <summary>当前地图缓冲区左上角对应的世界方块坐标；框选补渲染可向左/上扩展并同步外移。</summary>
+    Private MapOriginX As Integer = 0
+    Private MapOriginZ As Integer = 0
+    ''' <summary>补渲染扩展后的地图边长上限，与原界面允许的最大渲染半径64区块的缓冲区一致。</summary>
+    Private Const MaxMapSize As Integer = 2064
     ''' <summary>地图中心的方块坐标。</summary>
     Private CenterX As Integer = 0
     Private CenterZ As Integer = 0
@@ -122,6 +127,8 @@ Public Class PageInstanceSaveMap
         MapImage = Nothing
         WriteBitmap = Nothing
         MapSize = 1
+        MapOriginX = 0
+        MapOriginZ = 0
         ViewScale = 1.0
         _Pan = New Point(0, 0)
         _DragStart = Nothing
@@ -360,8 +367,8 @@ Public Class PageInstanceSaveMap
             Return
         End If
         '地图像素 → 世界方块坐标
-        Dim BlockX As Integer = CenterX - MaxRing * 16 + Px
-        Dim BlockZ As Integer = CenterZ - MaxRing * 16 + Py
+        Dim BlockX As Integer = MapOriginX + Px
+        Dim BlockZ As Integer = MapOriginZ + Py
         Dim Id As String = SurfaceIds(Py * MapSize + Px)
         Dim IdText As String = If(String.IsNullOrEmpty(Id), "（未读取）", DstNbt.StripNamespace(Id))
         Dim ChunkX As Integer = CInt(Math.Floor(BlockX / 16.0))
@@ -610,8 +617,8 @@ Public Class PageInstanceSaveMap
 
     ''' <summary>屏幕坐标 → 世界方块坐标。</summary>
     Private Function ScreenToBlock(P As Point) As Point
-        Dim Bx As Double = (P.X - _Pan.X) / ViewScale + (CenterX - MaxRing * 16)
-        Dim Bz As Double = (P.Y - _Pan.Y) / ViewScale + (CenterZ - MaxRing * 16)
+        Dim Bx As Double = (P.X - _Pan.X) / ViewScale + MapOriginX
+        Dim Bz As Double = (P.Y - _Pan.Y) / ViewScale + MapOriginZ
         Return New Point(Bx, Bz)
     End Function
 
@@ -630,6 +637,73 @@ Public Class PageInstanceSaveMap
         Return True
     End Function
 
+    ''' <summary>
+    ''' 把地图缓冲区扩展为能容纳框选区块的正方形。左右/上下按16的倍数扩展，旧像素、高度和方块 ID 原位搬移；
+    ''' 新区域先以未渲染深灰占位，再由补渲染写入。仅支持框选超出旧边界时使用。
+    ''' </summary>
+    Private Function ExpandMapForPatch(ByRef Expanded As Boolean) As Boolean
+        Expanded = False
+        Dim SelMinX As Integer = SelectChunkFromX * 16
+        Dim SelMinZ As Integer = SelectChunkFromZ * 16
+        Dim SelMaxXEx As Integer = (SelectChunkToX + 1) * 16
+        Dim SelMaxZEx As Integer = (SelectChunkToZ + 1) * 16
+        Dim Left As Integer = Math.Max(0, MapOriginX - SelMinX)
+        Dim Up As Integer = Math.Max(0, MapOriginZ - SelMinZ)
+        Dim RightEdge As Integer = MapOriginX + MapSize
+        Dim BottomEdge As Integer = MapOriginZ + MapSize
+        Dim Right As Integer = Math.Max(0, SelMaxXEx - RightEdge)
+        Dim Down As Integer = Math.Max(0, SelMaxZEx - BottomEdge)
+        Dim PadLeft As Integer = ((Left + 15) \ 16) * 16
+        Dim PadUp As Integer = ((Up + 15) \ 16) * 16
+        Dim PadRight As Integer = ((Right + 15) \ 16) * 16
+        Dim PadDown As Integer = ((Down + 15) \ 16) * 16
+        Dim NewWidth As Integer = MapSize + PadLeft + PadRight
+        Dim NewHeight As Integer = MapSize + PadUp + PadDown
+        Dim NewSide As Integer = Math.Max(NewWidth, NewHeight)
+        If NewSide > MaxMapSize Then Return False
+        Dim NewOriginX As Integer = MapOriginX - PadLeft
+        Dim NewOriginZ As Integer = MapOriginZ - PadUp
+        If NewSide = MapSize AndAlso NewOriginX = MapOriginX AndAlso NewOriginZ = MapOriginZ Then Return True
+        Try
+            Dim NewLen As Integer = NewSide * NewSide
+            Dim NewPixels(NewLen - 1) As Integer
+            Dim NewSurfaces(NewLen - 1) As String
+            Dim NewBases(NewLen - 1) As Integer
+            Dim NewHeights(NewLen - 1) As Short
+            Dim NewRings(NewLen - 1) As Integer
+            For i = 0 To NewLen - 1
+                NewPixels(i) = &HFF2E2E30
+                NewHeights(i) = -999
+            Next
+            '向左/上扩展时原点外移，旧数据在新缓冲区中的索引起点同步右移/下移。
+            For Y = 0 To MapSize - 1
+                Dim Src As Integer = Y * MapSize
+                Dim Dst As Integer = (Y + PadUp) * NewSide + PadLeft
+                Array.Copy(Pixels, Src, NewPixels, Dst, MapSize)
+                Array.Copy(SurfaceIds, Src, NewSurfaces, Dst, MapSize)
+                Array.Copy(BaseColors, Src, NewBases, Dst, MapSize)
+                Array.Copy(HeightsMap, Src, NewHeights, Dst, MapSize)
+                Array.Copy(RingOf, Src, NewRings, Dst, MapSize)
+            Next
+            Dim FinalPadRight As Integer = PadRight + (NewSide - NewWidth)
+            Dim FinalPadDown As Integer = PadDown + (NewSide - NewHeight)
+            MapOriginX = NewOriginX
+            MapOriginZ = NewOriginZ
+            MapSize = NewSide
+            Pixels = NewPixels
+            SurfaceIds = NewSurfaces
+            BaseColors = NewBases
+            HeightsMap = NewHeights
+            RingOf = NewRings
+            Expanded = True
+            Logger.Info($"[地图] 补渲染扩展缓冲区：新原点={MapOriginX},{MapOriginZ} 尺寸={NewSide}，新增左{PadLeft} 上{PadUp} 右{FinalPadRight} 下{FinalPadDown} 方块")
+            Return True
+        Catch ex As Exception
+            Logger.Error(ex, "扩展地图补渲染缓冲区失败")
+            Return False
+        End Try
+    End Function
+
 #End Region
 
 #Region "渲染流程"
@@ -639,6 +713,8 @@ Public Class PageInstanceSaveMap
         Dim R As Integer = SldRadius.Value
         MaxRing = R
         MapSize = (R * 2 + 1) * 16
+        MapOriginX = CenterX - R * 16
+        MapOriginZ = CenterZ - R * 16
         Pixels = New Integer(MapSize * MapSize - 1) {}
         SurfaceIds = New String(MapSize * MapSize - 1) {}
         BaseColors = New Integer(MapSize * MapSize - 1) {}
@@ -778,6 +854,14 @@ Public Class PageInstanceSaveMap
         LabStatus.Text = "正在补渲染 " & TotalChunks & " 个区块…"
         PanTools.Visibility = Visibility.Collapsed
         BtnReopen.Visibility = Visibility.Collapsed
+        Dim Expanded As Boolean = False
+        If Not ExpandMapForPatch(Expanded) Then
+            Hint($"补渲染后的地图将超过最大范围（{MaxMapSize} × {MaxMapSize} 格），请缩小框选范围", HintType.Red)
+            PanProgress.Visibility = Visibility.Collapsed
+            PanTools.Visibility = Visibility.Visible
+            BtnReopen.Visibility = Visibility.Visible
+            Return
+        End If
         Dim RegionFolder As String = If(CurRegionFolder <> "", CurRegionFolder, DstMapRender.RegionFolderOf(SaveDir, Dimension))
         RunInThread(
         Sub()
@@ -796,6 +880,7 @@ Public Class PageInstanceSaveMap
                     Rendering = False
                     '无论完成还是中途取消，都把已写入的补丁统一光照并整图刷新，避免半成品以原始像素暴露
                     CommitRenderedPixels()
+                    If Expanded Then FitToFrame(False)
                     PanProgress.Visibility = Visibility.Collapsed
                     PanTools.Visibility = Visibility.Visible
                     BtnReopen.Visibility = Visibility.Visible
@@ -830,8 +915,8 @@ Public Class PageInstanceSaveMap
         Dim Under As String() = Nothing
         Dim Heights As Short() = Nothing
         Dim Surface As String() = DstMapRender.ReadChunkSurface(ChunkRoot, Under, Heights)
-        Dim Left As Integer = ChunkX * 16 - (CenterX - MaxRing * 16)
-        Dim Top As Integer = ChunkZ * 16 - (CenterZ - MaxRing * 16)
+        Dim Left As Integer = ChunkX * 16 - MapOriginX
+        Dim Top As Integer = ChunkZ * 16 - MapOriginZ
         For Zz As Integer = 0 To 15
             Dim Py As Integer = Top + Zz
             If Py < 0 OrElse Py >= MapSize Then Continue For
@@ -998,6 +1083,8 @@ Public Class PageInstanceSaveMap
     ''' </summary>
     Private Sub CommitRenderedPixels()
         If Pixels Is Nothing Then Return
+        '补渲染可能扩大缓冲区，位图尺寸必须在这里跟随 MapSize 重建，不能继续写入旧尺寸的位图。
+        EnsureBitmap()
         ApplyHillshade()
         If WriteBitmap IsNot Nothing Then PushPixels(DirectCast(Pixels.Clone(), Integer()), MaxRing)
     End Sub
