@@ -153,8 +153,14 @@ Public Class PageGroupStar
         Dim Count As Integer = View.SelectedKeys.Count
         Dim Selected As Boolean = Count > 0
         If Selected Then LabSelect.Text = $"已选择 {Count} 项"
-        '安装只对 Mod 有意义
-        BtnSelectInstall.IsEnabled = Selected AndAlso CurrentType = CInt(ResourceTypes.Mod)
+        '按当前分类路由安装：Mod/资源包/光影包/地图可用；整合包与数据包没有这里的安装动作，直接隐藏安装按钮。
+        Dim InstallType As ResourceTypes = CType(CurrentType, ResourceTypes)
+        Dim ShowInstall As Boolean = ModFavoriteResourceInstall.IsSupportedType(InstallType)
+        Dim CanInstallNow As Boolean = Selected AndAlso ModFavoriteResourceInstall.CanInstall(InstallType, McInstanceSelected)
+        BtnOpenInstance.Visibility = If(ShowInstall, Visibility.Visible, Visibility.Collapsed)
+        BtnSelectInstall.Visibility = If(ShowInstall, Visibility.Visible, Visibility.Collapsed)
+        BtnOpenInstance.IsEnabled = CanInstallNow
+        BtnSelectInstall.IsEnabled = CanInstallNow
         '给底部操作条预留高度，避免盖住列表
         CardList.Margin = New Thickness(0, 0, 0, If(Selected, 95, 15))
 
@@ -302,13 +308,22 @@ Public Class PageGroupStar
             Return
         End If
         Dim Instance As McInstance = McInstanceSelected
-        If Instance Is Nothing OrElse Not Instance.Modable Then
-            Hint("请先在版本选择里选一个可以安装 Mod 的版本", HintType.Red)
+        Dim InstallType As ResourceTypes = CType(CurrentType, ResourceTypes)
+        If Not ModFavoriteResourceInstall.IsSupportedType(InstallType) Then Return
+        If Not ModFavoriteResourceInstall.CanInstall(InstallType, Instance) Then
+            Hint(If(Instance Is Nothing,
+                "请先在版本选择里选一个要安装到的版本",
+                "请先在版本选择里选一个可以安装 Mod 的版本"), HintType.Red)
             Return
         End If
-        '只保留 Mod 类
+        If InstallType <> ResourceTypes.Mod Then
+            ModFavoriteResourceInstall.Show(Entries, Instance, InstallType)
+            Return
+        End If
+        'Mod 保留前置分析与加载器筛选，继续走原安装流程
         Dim Refs As New List(Of ModFavoriteShare.ShareItem)
         For Each Entry In Entries
+            If Entry.ResourceType <> CInt(ResourceTypes.Mod) Then Continue For
             Dim Project As ResourceProject = ModFavorite.ToProject(Entry)
             If Project Is Nothing Then Continue For
             Refs.Add(New ModFavoriteShare.ShareItem With {.Platform = Project.Platform, .ProjectId = Project.Id})

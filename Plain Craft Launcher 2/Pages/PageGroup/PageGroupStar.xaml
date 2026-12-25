@@ -25,7 +25,7 @@
                                             Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" />
                             <local:MyButton x:Name="BtnSelectAll" Grid.Column="2" MinWidth="110" Text="全选"
                                             Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" />
-                            <local:MyButton x:Name="BtnOpenInstance" Grid.Column="3" MinWidth="110" Text="安装到版本"
+                            <local:MyButton x:Name="BtnOpenInstance" Grid.Column="3" MinWidth="110" Text="安装到版本" IsEnabled="False"
                                             Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" />
                         </Grid>
                     </local:MyCard>

@@ -18,7 +18,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="1*" />
                         </Grid.ColumnDefinitions>
-                        <local:MyButton x:Name="BtnInstall" Grid.Column="0" MinWidth="110" Text="安装到本版本"
+                        <local:MyButton x:Name="BtnInstall" Grid.Column="0" MinWidth="110" Text="安装到本版本" IsEnabled="False"
                                         Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" ColorType="Highlight" />
                         <local:MyButton x:Name="BtnImport" Grid.Column="1" MinWidth="110" Text="导入分享码"
                                         Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" />

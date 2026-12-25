@@ -187,7 +187,8 @@ Public Module ModInstallPlanner
     ''' 从项目的版本列表里挑出最适合当前实例的一个。
     ''' 依次比较：是否支持当前游戏版本 → 加载器是否匹配 → 正式版优先 → 发布时间最新。
     ''' </summary>
-    Private Function PickVersion(Versions As List(Of ResourceVersion), Instance As McInstance) As ResourceVersion
+    Friend Function PickVersion(Versions As List(Of ResourceVersion), Instance As McInstance,
+                                Optional IgnoreLoaders As Boolean = False) As ResourceVersion
         If Versions Is Nothing OrElse Not Versions.Any() Then Return Nothing
         Dim VanillaName As String = Instance.Version.VanillaName
         Dim TargetLoaders As ModLoaders = Instance.Version.ModLoaders
@@ -196,8 +197,9 @@ Public Module ModInstallPlanner
             Function(v)
                 If Not v.DownloadAvailable Then Return False
                 If v.GameVersions Is Nothing OrElse Not v.GameVersions.Contains(VanillaName) Then Return False
-                '版本本身不带加载器信息时（资源包、数据包等）不参与加载器筛选
-                If v.ModLoaders = ModLoaders.None OrElse TargetLoaders = ModLoaders.None Then Return True
+                '版本本身不带加载器信息时（资源包、数据包等）不参与加载器筛选；
+                '资源包、光影包和地图本来就不依赖 Mod 加载器，调用方会显式忽略加载器。
+                If IgnoreLoaders OrElse v.ModLoaders = ModLoaders.None OrElse TargetLoaders = ModLoaders.None Then Return True
                 Return v.ModLoaders.Flags.Intersect(TargetLoaders.Flags).Any()
             End Function).ToList()
         If Not Candidates.Any() Then Return Nothing

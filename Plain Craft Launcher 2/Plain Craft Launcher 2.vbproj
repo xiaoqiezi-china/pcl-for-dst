@@ -242,6 +242,7 @@
     <Compile Include="Modules\Resource\ModInstallPlanner.vb" />
     <Compile Include="Modules\Resource\ModInstallRunner.vb" />
     <Compile Include="Modules\Resource\ModInstallDialog.vb" />
+    <Compile Include="Modules\Resource\ModFavoriteResourceInstall.vb" />
     <Compile Include="Modules\Resource\ResourceSearcher.vb" />
     <Compile Include="Modules\Minecraft\DstMemoryCore.vb" />
     <Compile Include="Modules\Minecraft\ModJava.vb" />
