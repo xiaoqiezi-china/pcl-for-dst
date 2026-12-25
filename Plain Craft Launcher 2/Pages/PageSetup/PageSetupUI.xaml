@@ -67,8 +67,6 @@
                                 <local:MyComboBoxItem Content="全部" />
                             </local:MyComboBox>
                         </Grid>
-                        <local:MyCheckBox x:Name="CheckDarkMode" Text="深色模式" Margin="0,2,0,10"
-                                          ToolTip="取消勾选切换为浅色主题，配色与上面的主题色相自动配套。" />
                         <Grid x:Name="PanLauncherTheme" Height="90" Margin="0,0,0,7">                            <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Name1" />
                                 <ColumnDefinition />
@@ -128,12 +126,15 @@
                         </StackPanel>
                         <local:MyCheckBox local:SettingService.Key="UiLauncherLogo" Text="打开启动器时显示 DPCL 图标" Margin="-1,0,0,1" Height="22" />
                     </StackPanel>
+                    <local:MyCheckBox x:Name="CheckDarkMode" Text="深色模式" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                      Margin="0,0,-1,0" Height="22"
+                                      ToolTip="取消勾选切换为浅色主题，配色与上面的主题色相自动配套。" />
                 </Grid>
             </local:MyCard>
             <local:MyCard x:Name="CardPersonalPack" Margin="0,0,0,15" Title="个性化包">
                 <StackPanel Margin="25,40,25,20">
                     <TextBlock TextWrapping="Wrap" FontSize="12" Opacity="0.65" Margin="0,0,0,12"
-                               Text="把当前的背景图片、自带音乐、主页文件和主题设置打包成一个 .dclart 文件，换机器或分享给别人时一键还原。" />
+                               Text="将个性化设置导出,用于快速分享,功能处于测试阶段" />
                     <Grid Height="35">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />

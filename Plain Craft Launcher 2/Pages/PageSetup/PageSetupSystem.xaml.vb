@@ -5,7 +5,6 @@ Public Class PageSetupSystem
 
         '重复加载部分
         PanBack.ScrollToHome()
-        RefreshSecretStatus()
 
         If BuildType = BuildTypes.Release Then
             PanDonate.Visibility = Visibility.Collapsed
@@ -24,36 +23,7 @@ Public Class PageSetupSystem
         SliderLoad()
         AniControlEnabled -= 1
 
-        '凭据改了要立刻反馈当前状态
-        AddHandler TextMsClientId.TextChanged, Sub() RefreshSecretStatus()
-        AddHandler TextCurseForgeKey.TextChanged, Sub() RefreshSecretStatus()
-
     End Sub
-
-    ''' <summary>把两个凭据的当前来源写在输入框下面，一眼能看出还用不用得了。</summary>
-    Private Sub RefreshSecretStatus()
-        If LabSecretStatus Is Nothing Then Return
-        LabSecretStatus.Text = SecretStateText(TextMsClientId, MsClientIdResolve(), "正版登录") & " · " &
-                               SecretStateText(TextCurseForgeKey, CurseForgeKeyResolve(), "社区资源搜索")
-    End Sub
-
-    ''' <summary>
-    ''' 单个凭据的状态描述。
-    ''' <para>
-    ''' 只说「有没有、从哪来」，绝不回显凭据本身：
-    ''' 它可能来自远程下发或 config.ini，显示出来没有意义还容易泄露。
-    ''' </para>
-    ''' </summary>
-    Private Function SecretStateText(Box As MyTextBox, Effective As String, Usage As String) As String
-        Dim Name As String = If(Box Is TextMsClientId, "微软 ClientId", "CurseForge Key")
-        If Box IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(Box.Text) Then Return Name & "：已手动填写"
-        '没手填时要说清是「预设同步来的」还是「程序自带的」，
-        '否则用户切了预设也不知道生效了没有
-        Dim Synced As String = If(Box Is TextMsClientId, ModSecret.SyncedClientId, ModSecret.SyncedCurseForgeKey)
-        If Not String.IsNullOrWhiteSpace(Synced) Then Return Name & "：使用预设服务器同步值"
-        If Not String.IsNullOrWhiteSpace(Effective) Then Return Name & "：使用启动器内置值"
-        Return Name & "：未配置，" & Usage & "不可用"
-    End Function
 
     Public Sub Reload()
         SettingService.RefreshSettings(Me)

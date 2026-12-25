@@ -19,14 +19,11 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="26" />
                             <RowDefinition Height="26" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <Ellipse x:Name="DotGithub" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center" HorizontalAlignment="Left" />
                         <TextBlock x:Name="LabGithub" Grid.Column="1" VerticalAlignment="Center" Text="GitHub" />
                         <Ellipse x:Name="DotGitee" Grid.Row="1" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center" HorizontalAlignment="Left" />
                         <TextBlock x:Name="LabGitee" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Text="Gitee" />
-                        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" TextWrapping="Wrap" FontSize="12" Opacity="0.6" Margin="0,8,0,0"
-                                   Text="这里的状态决定启动器检查更新与拉取预设时走哪个源。" />
                     </Grid>
                 </StackPanel>
             </local:MyCard>
@@ -77,8 +74,6 @@
                             <local:MyComboBox x:Name="CmbDstPreset" Height="30" />
                             <local:MyButton x:Name="BtnDstPresetRefresh" Grid.Column="1" Text="刷新" Height="30" MinWidth="72" Margin="10,0,0,0" />
                         </Grid>
-                        <local:MyHint x:Name="HintDstTrust" Margin="0,12,0,0" Theme="Yellow"
-                                     Text="请确认下面的服务地址是你信任的服务器。预设的服务地址决定了凭据来源，启动器只能保证它没被本地改动，无法替你判断服务器本身是否可信。" />
                         <Grid Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="DstSetupName" />
