@@ -85,7 +85,7 @@ Public Class PageGroupStar
         '多选条用 PCL 自带的图标，和模组管理保持一致
         BtnSelectInstall.Logo = Logo.IconButtonSave
         BtnSelectShare.Logo = Logo.IconButtonCard
-        BtnSelectDelete.Logo = Logo.IconButtonCross
+        BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
 
         If View Is Nothing Then
@@ -250,6 +250,8 @@ Public Class PageGroupStar
         ClipboardSet(Code, False)
         MyMsgBox($"分享码已复制到剪贴板，共 {Items.Count} 项：{vbCrLf}{vbCrLf}{Code}{vbCrLf}{vbCrLf}对方可以在收藏夹页点「导入分享码」粘贴这段文本。",
                  "分享收藏", "好")
+        '分享码说明弹窗关闭后在窗口左下角再给出复制成功的即时反馈。
+        Hint("已复制到剪贴板", HintType.Green, False)
     End Sub
 
     Private Sub BtnImport_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnImport.Click

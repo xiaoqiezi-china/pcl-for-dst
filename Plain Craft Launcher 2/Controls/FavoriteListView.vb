@@ -132,7 +132,7 @@ Public Class FavoriteListView
             .LogoScale = 1, .Logo = Logo.IconButtonInfo, .ToolTip = "查看详情"}
         AddHandler BtnInfoRes.Click, Sub() RaiseEvent EntryActivated(Entry)
         Dim BtnRemove As New MyIconButton With {
-            .LogoScale = 0.62, .Logo = Logo.IconButtonCross, .ToolTip = "取消收藏"}
+            .LogoScale = 0.8, .Logo = Logo.IconButtonDelete, .ToolTip = "取消收藏"}
         AddHandler BtnRemove.Click, Sub() RaiseEvent EntryRemoved(Entry)
         Item.Buttons = {BtnInfoRes, BtnRemove}
         Return Item
