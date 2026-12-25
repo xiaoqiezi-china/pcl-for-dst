@@ -147,9 +147,10 @@
                 <!-- 常驻进度条：分析、安装等长时间等待且没有任务卡片的流程用它显示进度 -->
                 <local:MyHint x:Name="HintProgress" Visibility="Collapsed" IsHitTestVisible="False" HasBorder="True" Theme="Blue" MaxWidth="420" Grid.ColumnSpan="2"
                               HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,20,20" Grid.RowSpan="2" />
-                <StackPanel x:Name="PanHint" IsHitTestVisible="False" UseLayoutRounding="True" SnapsToDevicePixels="True" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,20" Grid.RowSpan="2" />
                     </Grid>
                 </Grid>
+                <!-- 提示层挂在整窗而非左侧栏内容列，Indra 下负左边距动画才能贴齐窗口左边 -->
+                <StackPanel x:Name="PanHint" IsHitTestVisible="False" UseLayoutRounding="True" SnapsToDevicePixels="True" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,20" Grid.RowSpan="2" />
                 <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Grid.Row="1" Margin="15">
                     <local:MyExtraButton x:Name="BtnExtraOfflineHelp" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="常规模式说明"
                                        Text="?" />
