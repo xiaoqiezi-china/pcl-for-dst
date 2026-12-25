@@ -240,7 +240,9 @@ RetryCacheCheck:
             EnableUnsafeHeaderParsing()
             '设置初始窗口
             If Settings.Get(Of Boolean)("UiLauncherLogo") Then
-                FrmStart = New SplashScreen("Images\icon.ico")
+                '专用 PNG 保留 128×128 的启动画幅；应用图标的各尺寸帧是 PNG 编码的 ICO，
+                'WPF SplashScreen 从这种 ICO 取不到大帧，会只显示 16×16。
+                FrmStart = New SplashScreen("Images\SplashScreen.png")
                 FrmStart.Show(False, True)
             End If
             '基础信息
