@@ -24,7 +24,8 @@ Public Class PageOtherTest
         "M9,2 L9,16.4 A4.2,4.2 0 1 0 11,20 L11,7.2 L20,5.2 L20,14.4 A4.2,4.2 0 1 0 22,18 L22,2 Z"
     Private Const IconPrev As String = "M20,3 L6,12 L20,21 Z M5,3 L2,3 L2,21 L5,21 Z"
     Private Const IconNext As String = "M4,3 L18,12 L4,21 Z M19,3 L22,3 L22,21 L19,21 Z"
-    Private Const IconPlay As String = "M6,3 L20,12 L6,21 Z"
+    'F0 为 EvenOdd 填充：外三角减去内三角，播放键只保留镂空描边，内孔透出按钮底色
+    Private Const IconPlay As String = "F0 M6,3 L20,12 L6,21 Z M8.1,7 L16,12 L8.1,17 Z"
     Private Const IconPause As String = "M6,3 L10,3 L10,21 L6,21 Z M14,3 L18,3 L18,21 L14,21 Z"
 
 #Region "百宝箱遗留接口"
