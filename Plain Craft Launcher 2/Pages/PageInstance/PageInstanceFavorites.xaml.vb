@@ -35,7 +35,7 @@ Public Class PageInstanceFavorites
     End Sub
 
     Private Sub Filter_Check(sender As Object, raiseByMouse As Boolean) Handles BtnFilterMod.Check, BtnFilterModPack.Check,
-            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check
+            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check, BtnFilterMap.Check
         If Not raiseByMouse Then Return
         Dim NewType As Integer = CInt(Val(CType(sender, MyRadioButton).Tag))
         If NewType = CurrentType Then Return
@@ -206,7 +206,10 @@ Public Class PageInstanceFavorites
             For Each Item In Items
                 Try
                     Dim Project = ResourceProject.FromProjectId(Item.ProjectId, Item.Platform)
-                    ModFavorite.Add(Project, If(Project.Types.HasFlagF(ResourceTypes.ModPack), ResourceTypes.ModPack, ResourceTypes.Mod))
+                    Dim Category As ResourceTypes = If(Project.Types.HasFlagF(ResourceTypes.Map),
+                        ResourceTypes.Map,
+                        If(Project.Types.HasFlagF(ResourceTypes.ModPack), ResourceTypes.ModPack, ResourceTypes.Mod))
+                    ModFavorite.Add(Project, Category)
                     Added += 1
                 Catch ex As Exception
                     Logger.Warn(ex, $"导入分享项失败（{Item.ProjectId}）")

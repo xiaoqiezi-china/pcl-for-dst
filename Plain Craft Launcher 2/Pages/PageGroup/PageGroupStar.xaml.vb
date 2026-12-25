@@ -101,7 +101,7 @@ Public Class PageGroupStar
         End If
 
         '按 Tag 决定初始分类
-        Dim Tabs() As MyRadioButton = {BtnFilterMod, BtnFilterModPack, BtnFilterDataPack, BtnFilterResourcePack, BtnFilterShader}
+        Dim Tabs() As MyRadioButton = {BtnFilterMod, BtnFilterModPack, BtnFilterDataPack, BtnFilterResourcePack, BtnFilterShader, BtnFilterMap}
         Dim Hit = Tabs.FirstOrDefault(Function(x) CInt(Val(x.Tag)) = CurrentType)
         If Hit IsNot Nothing Then Hit.SetChecked(True, False, False)
         CheckCloudSync.Checked = ModFavorite.SyncToCloud
@@ -111,7 +111,7 @@ Public Class PageGroupStar
     End Sub
 
     Private Sub Filter_Check(sender As Object, raiseByMouse As Boolean) Handles BtnFilterMod.Check, BtnFilterModPack.Check,
-            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check
+            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check, BtnFilterMap.Check
         If Not raiseByMouse Then Return
         Dim NewType As Integer = CInt(Val(CType(sender, MyRadioButton).Tag))
         If NewType = CurrentType Then Return
@@ -238,7 +238,7 @@ Public Class PageGroupStar
         Next
         Dim Code As String = ModFavoriteShare.Encode(Items)
         If Code = "" Then
-            Hint("这些收藏无法生成分享码（只支持 Mod 与整合包）", HintType.Red)
+            Hint("这些收藏无法生成分享码（缺少有效的社区资源项目 ID）", HintType.Red)
             Return
         End If
         ClipboardSet(Code, False)
@@ -262,8 +262,9 @@ Public Class PageGroupStar
             For Each Item In Items
                 Try
                     Dim Project = ResourceProject.FromProjectId(Item.ProjectId, Item.Platform)
-                    Dim Category As ResourceTypes = If(Project.Types.HasFlagF(ResourceTypes.ModPack),
-                        ResourceTypes.ModPack, ResourceTypes.Mod)
+                    Dim Category As ResourceTypes = If(Project.Types.HasFlagF(ResourceTypes.Map),
+                        ResourceTypes.Map,
+                        If(Project.Types.HasFlagF(ResourceTypes.ModPack), ResourceTypes.ModPack, ResourceTypes.Mod))
                     ModFavorite.Add(Project, Category)
                     Added += 1
                 Catch ex As Exception
