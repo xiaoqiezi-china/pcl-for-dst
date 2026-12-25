@@ -68,42 +68,72 @@ Public Class MyButton
         End Set
     End Property
 
-
-
     '自定义事件
     Private Const AnimationColorIn As Integer = 100
     Private Const AnimationColorOut As Integer = 200
     Private Sub RefreshColor(Optional obj = Nothing, Optional e = Nothing) Handles Me.MouseEnter, Me.MouseLeave, Me.Loaded, Me.IsEnabledChanged
         Try
-            Dim BackRes As String
-            Dim ForeRes As String
-            If Not IsEnabled Then
-                BackRes = "ColorBrushGray8"
-                ForeRes = "ColorBrushGray4"
+            If IsLoaded AndAlso AniControlEnabled = 0 Then '防止默认属性变更触发动画
+
+                If IsEnabled Then
+                    Select Case ColorType
+                        Case ColorState.Normal
+                            If IsMouseOver Then
+                                '指向（Main 3）
+                                AniStart({AaColor(PanFore, Border.BorderBrushProperty, "ColorBrush3", AnimationColorIn)}, "MyButton Color " & Uuid)
+                            Else
+                                '普通（Main 1）
+                                AniStart({AaColor(PanFore, Border.BorderBrushProperty, "ColorBrush1", AnimationColorOut)}, "MyButton Color " & Uuid)
+                            End If
+                        Case ColorState.Highlight
+                            If IsMouseOver Then
+                                '指向（Main 3）
+                                AniStart({AaColor(PanFore, Border.BorderBrushProperty, "ColorBrush3", AnimationColorIn)}, "MyButton Color " & Uuid)
+                            Else
+                                '高亮（Main 2）
+                                AniStart({AaColor(PanFore, Border.BorderBrushProperty, "ColorBrush2", AnimationColorOut)}, "MyButton Color " & Uuid)
+                            End If
+                        Case ColorState.Red
+                            If IsMouseOver Then
+                                '红色指向
+                                AniStart({AaColor(PanFore, Border.BorderBrushProperty, "ColorBrushRedLight", AnimationColorIn)}, "MyButton Color " & Uuid)
+                            Else
+                                '红色
+                                AniStart({AaColor(PanFore, Border.BorderBrushProperty, "ColorBrushRedDark", AnimationColorOut)}, "MyButton Color " & Uuid)
+                            End If
+                    End Select
+                Else
+                    '不可用（Gray 4）
+                    AniStart({AaColor(PanFore, Border.BorderBrushProperty, ColorGray4 - PanFore.BorderBrush, AnimationColorOut)}, "MyButton Color " & Uuid)
+                End If
             Else
-                Select Case ColorType
-                    Case ColorState.Highlight
-                        '主按钮：强调色实心，文字固定纯白（深浅色主题都成立）
-                        BackRes = If(IsMouseOver, "ColorBrush3", "ColorBrush2")
-                        ForeRes = "ColorBrushWhite"
-                    Case ColorState.Red
-                        BackRes = If(IsMouseOver, "ColorBrushRedLight", "ColorBrushRedDark")
-                        ForeRes = "ColorBrushWhite"
-                    Case Else
-                        '次按钮：中性面 + 主文字色，保证对比度
-                        BackRes = If(IsMouseOver, "ColorBrushGray6", "ColorBrushGray7")
-                        ForeRes = "ColorBrush1"
-                End Select
-            End If
-            If IsLoaded AndAlso AniControlEnabled = 0 AndAlso PanFore.Background IsNot Nothing Then
-                AniStart({
-                    AaColor(PanFore, Border.BackgroundProperty, BackRes, AnimationColorIn),
-                    AaColor(PanFore, Border.BorderBrushProperty, ForeRes, AnimationColorIn)
-                }, "MyButton Color " & Uuid)
-            Else
+
                 AniStop("MyButton Color " & Uuid)
-                PanFore.SetResourceReference(Border.BackgroundProperty, BackRes)
-                PanFore.SetResourceReference(Border.BorderBrushProperty, ForeRes)
+                If IsEnabled Then
+                    Select Case ColorType
+                        Case ColorState.Normal
+                            If IsMouseOver Then
+                                PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
+                            Else
+                                PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrush1")
+                            End If
+                        Case ColorState.Highlight
+                            If IsMouseOver Then
+                                PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
+                            Else
+                                PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrush2")
+                            End If
+                        Case ColorState.Red
+                            If IsMouseOver Then
+                                PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrushRedLight")
+                            Else
+                                PanFore.SetResourceReference(Border.BorderBrushProperty, "ColorBrushRedDark")
+                            End If
+                    End Select
+                Else
+                    PanFore.BorderBrush = ColorGray4
+                End If
+
             End If
         Catch ex As Exception
             Logger.Warn(ex, "刷新按钮颜色出错")
@@ -127,7 +157,7 @@ Public Class MyButton
                  }, "MyButton Scale " & Uuid)
     End Sub
     Private Sub Button_MouseEnter() Handles Me.MouseEnter
-        RefreshColor()
+        AniStart(AaColor(PanFore, BackgroundProperty, If(_ColorType = ColorState.Red, "ColorBrushRedBack", "ColorBrush7"), AnimationColorIn), "MyButton Background " & Uuid)
     End Sub
     Private Sub Button_MouseUp() Handles Me.MouseLeftButtonUp
         If Not IsMouseDown Then Return
@@ -137,7 +167,7 @@ Public Class MyButton
            }, "MyButton Scale " & Uuid)
     End Sub
     Private Sub Button_MouseLeave() Handles Me.MouseLeave
-        RefreshColor()
+        AniStart(AaColor(PanFore, BackgroundProperty, "ColorBrushHalfWhite", AnimationColorOut), "MyButton Background " & Uuid)
         If Not IsMouseDown Then Return
         IsMouseDown = False
         AniStart(AaScaleTransform(PanFore, 1 - CType(PanFore.RenderTransform, ScaleTransform).ScaleX, 800,, New AniEaseOutFluent(AniEasePower.Strong)), "MyButton Scale " & Uuid)

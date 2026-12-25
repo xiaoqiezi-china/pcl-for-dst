@@ -259,4 +259,12 @@ Public Class MyRadioButton
         End Try
     End Sub
 
+    ''' <summary>
+    ''' 主题配色替换后立即按当前选中/深浅状态重新着色，不播放交互动画。
+    ''' 标签页使用的是 TabSelectedBack 等字段，并非可以自动跟随的动态画刷资源。
+    ''' </summary>
+    Friend Sub RefreshThemeColors()
+        RefreshColor(Nothing, False)
+    End Sub
+
 End Class

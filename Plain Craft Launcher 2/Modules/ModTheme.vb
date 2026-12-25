@@ -83,9 +83,9 @@ Friend Module ModTheme
     Private IsThemeColorfulLoaded As Boolean = False
     Private ColorHueDelta As Integer = 1
 
-    '标题栏标签页（深色标题栏下的选中/未选中状态）
-    Public TabSelectedBack As New MyColor(255, 35, 43, 54)
-    Public TabTextIdle As New MyColor(255, 147, 160, 174)
+    '标题栏标签页。初始值与 PCL 浅色主题一致；深色外观在 ThemeRefresh 中改用暗色胶囊。
+    Public TabSelectedBack As New MyColor(255, 255, 255, 255)
+    Public TabTextIdle As New MyColor(255, 255, 255, 255)
 
     ''' <summary>界面外观风格。两套是完整的整套外观，不是颜色覆盖。</summary>
     Public Enum AppearanceStyle
@@ -529,11 +529,18 @@ Friend Module ModTheme
             Application.Current.Resources("ColorObjectBg1") = CType(ColorBg1, Color)
 
 
-            '标题栏导航：文字一律用白色系，只有透明度区分选中与未选中。
-            '之前 TabTextIdle 是个写死的灰蓝，在高对比度与深色主题下读不清；
-            '标题栏背景本来就是深色渐变，白字在任何主题下都成立。
-            TabTextIdle = New MyColor(190, 255, 255, 255)
-            TabSelectedBack = If(IsHighContrast, New MyColor(60, 255, 255, 255), New MyColor(255, 35, 43, 54))
+            '标题栏标签页：浅色遵循 PCL 原版的白底胶囊与纯白未选中文字；
+            '深色/Indra 的标题栏本身压暗了，继续用半透明亮文字配深色胶囊，不能跟着刷成白色。
+            If IsHighContrast Then
+                TabTextIdle = New MyColor(190, 255, 255, 255)
+                TabSelectedBack = New MyColor(60, 255, 255, 255)
+            ElseIf Appearance = AppearanceStyle.Indra OrElse Dark Then
+                TabTextIdle = New MyColor(190, 255, 255, 255)
+                TabSelectedBack = New MyColor(255, 35, 43, 54)
+            Else
+                TabTextIdle = New MyColor(255, 255, 255, 255)
+                TabSelectedBack = New MyColor(255, 255, 255, 255)
+            End If
 
             ThemeRefreshMain()
         Catch ex As Exception
@@ -596,6 +603,12 @@ Friend Module ModTheme
             Else
                 FrmMain.ImgTitle.Source = Nothing
             End If
+            '标签页的底色由 TabSelectedBack/TabTextIdle 字段决定，必须主动推一次；
+            '深浅模式热切换后若只改字段，已经选中的标签会继续显示上一套底色。
+            Dim TitleButtons As MyRadioButton() = {FrmMain.BtnTitleSelect0, FrmMain.BtnTitleSelect1, FrmMain.BtnTitleSelect2, FrmMain.BtnTitleSelect3, FrmMain.BtnTitleSelect4}
+            For Each TitleButton In TitleButtons
+                TitleButton.RefreshThemeColors()
+            Next
             '主页面背景：高对比度忽略「彩色背景」开关，彩色渐变会破坏对比度
             If IsHighContrast Then
                 FrmMain.PanForm.Background = New MyColor(0, 0, 0)
