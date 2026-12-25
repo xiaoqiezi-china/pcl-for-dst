@@ -140,7 +140,7 @@
                             <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
                         </Grid.ColumnDefinitions>
                         <local:MyButton x:Name="BtnPersonalExport" MinWidth="140" Text="导出个性化包" Padding="13,0" Margin="0,0,20,0"
-                                        ToolTip="打包成 .dclart 文件（本质是 zip）" />
+                                        ToolTip="打包成 .dclart 文件" />
                         <local:MyButton x:Name="BtnPersonalImport" MinWidth="140" Text="导入个性化包" Padding="13,0" Grid.Column="1"
                                         ToolTip="从 .dclart 文件还原外观与素材" />
                     </Grid>
