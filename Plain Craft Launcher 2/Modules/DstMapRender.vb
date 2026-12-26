@@ -29,6 +29,25 @@ Public Module DstMapRender
     Private UserColorsLoaded As Boolean = False
     Private Const SettingKey As String = "DstMapBlockColors"
 
+    ''' <summary>
+    ''' 没有 FML 注册信息的原版旧存档兜底：标准 1.7.10 数字 ID 到名称。FML 存档始终优先使用 level.dat 的块注册表。
+    ''' </summary>
+    Private ReadOnly LegacyVanillaNames As New Dictionary(Of Integer, String) From {
+        {0, "air"}, {1, "stone"}, {2, "grass"}, {3, "dirt"}, {4, "cobblestone"}, {5, "planks"}, {6, "sapling"},
+        {7, "bedrock"}, {8, "flowing_water"}, {9, "water"}, {10, "flowing_lava"}, {11, "lava"}, {12, "sand"}, {13, "gravel"},
+        {14, "gold_ore"}, {15, "iron_ore"}, {16, "coal_ore"}, {17, "log"}, {18, "leaves"}, {20, "glass"}, {21, "lapis_ore"},
+        {22, "lapis_block"}, {24, "sandstone"}, {31, "tallgrass"}, {35, "white_wool"}, {37, "yellow_flower"}, {38, "red_flower"},
+        {39, "brown_mushroom"}, {40, "red_mushroom"}, {41, "gold_block"}, {42, "iron_block"}, {45, "brick_block"},
+        {48, "mossy_cobblestone"}, {49, "obsidian"}, {50, "torch"}, {52, "mob_spawner"}, {56, "diamond_ore"}, {57, "diamond_block"},
+        {58, "crafting_table"}, {60, "farmland"}, {61, "lit_furnace"}, {62, "furnace"}, {73, "redstone_ore"}, {78, "snow_layer"},
+        {79, "ice"}, {80, "snow"}, {81, "cactus"}, {82, "clay"}, {83, "reeds"}, {86, "pumpkin"}, {87, "netherrack"}, {88, "soul_sand"},
+        {89, "glowstone"}, {98, "stonebrick"}, {103, "melon_block"}, {106, "vine"}, {110, "mycelium"}, {111, "waterlily"},
+        {112, "nether_brick"}, {121, "end_stone"}, {129, "emerald_ore"}, {133, "emerald_block"}, {152, "redstone_block"},
+        {153, "quartz_ore"}, {155, "quartz_block"}, {159, "hardened_clay"}, {161, "leaves2"}, {162, "log2"}, {165, "slime"},
+        {166, "barrier"}, {168, "prismarine"}, {169, "sea_lantern"}, {170, "hay_block"}, {172, "hardened_clay"}, {173, "coal_block"},
+        {174, "packed_ice"}, {175, "double_plant"}, {176, "red_sandstone"}
+    }
+
     ''' <summary>初始化调色板。土壤类按 MC 自己的材质取接近的均值，混凝土与羊毛用官方 16 色。</summary>
     Private Sub InitColors()
         If Colors.Count > 0 Then Return
@@ -311,6 +330,13 @@ Public Module DstMapRender
         AddColor("copper_grate", &HC0694E)
         AddColor("waxed_copper_grate", &HC0694E)
         AddColor("cactus_flower", &HE05A8A)
+        '旧版 GTNH 地表需要的补充颜色
+        AddColor("cracked_stone_bricks", &H777777)
+        AddColor("chiseled_stone_bricks", &H7F7F7F)
+        AddColor("nether_quartz_ore", &H6B3333)
+        AddColor("redstone_lamp", &HB17A4B)
+        AddColor("oil", &H201A18)
+        AddColor("bone_block", &HD8D0BC)
     End Sub
 
     Private Sub AddColor(Name As String, Rgb As Integer)
@@ -578,7 +604,7 @@ Public Module DstMapRender
     ''' Surface 按 z*16+x 排列，是这一列最上层可见方块（可能是水）。
     ''' Under 是同一列里地表下方的第一个不透明方块，用于把水面画成半透明后透出海底。
     ''' </summary>
-    Public Function ReadChunkSurface(ChunkRoot As NbtTag, ByRef Under As String(), ByRef Heights As Short()) As String()
+    Public Function ReadChunkSurface(ChunkRoot As NbtTag, ByRef Under As String(), ByRef Heights As Short(), Optional LegacyNames As IDictionary(Of Integer, String) = Nothing) As String()
         Dim Result(255) As String
         Under = New String(255) {}
         Heights = New Short(255) {}
@@ -606,7 +632,7 @@ Public Module DstMapRender
         Dim Filled(255) As Boolean
         Dim HasFluid(255) As Boolean
         For Each Section In SectionList
-            ParseSection(Section, Result, Under, Heights, Filled, HasFluid)
+            ParseSection(Section, Result, Under, Heights, Filled, HasFluid, LegacyNames)
             Dim AllDone As Boolean = True
             For i = 0 To 255
                 If Not Filled(i) Then
@@ -630,7 +656,8 @@ Public Module DstMapRender
     ''' Filled 表示「地表与水下都已确定」，HasFluid 表示「地表是水、还在找海底」。
     ''' </summary>
     Private Sub ParseSection(Section As NbtTag, ByRef Result As String(), ByRef Under As String(),
-                             ByRef Heights As Short(), ByRef Filled As Boolean(), ByRef HasFluid As Boolean())
+                             ByRef Heights As Short(), ByRef Filled As Boolean(), ByRef HasFluid As Boolean(),
+                             Optional LegacyNames As IDictionary(Of Integer, String) = Nothing)
         Dim SecY As Integer = SectionY(Section)
         Dim BlockStates As NbtTag = DstNbt.CompoundGet(Section, "block_states")
         If BlockStates Is Nothing Then BlockStates = DstNbt.CompoundGet(Section, "block_states")
@@ -644,7 +671,11 @@ Public Module DstMapRender
             PaletteTag = DstNbt.CompoundGet(Section, "Palette")
             DataTag = DstNbt.CompoundGet(Section, "BlockStates")
         End If
-        If PaletteTag Is Nothing Then Return
+        If PaletteTag Is Nothing Then
+            'GTNH / NotEnoughIDs 与 1.13 之前版本没有命名调色板，改读数值方块数组。
+            ParseLegacySection(Section, Result, Under, Heights, Filled, HasFluid, LegacyNames)
+            Return
+        End If
         Dim Palette As New List(Of String)
         For Each Item In DstNbt.Children(PaletteTag)
             Palette.Add(PaletteNameOf(Item))
@@ -744,6 +775,228 @@ Public Module DstMapRender
             End If
         Next
     End Sub
+
+    ''' <summary>
+    ''' 1.13 之前的区块用数值 ID。GTNH 的 NotEnoughIDs 把每个方块保存为 Blocks16 / Data16 两个大端 16 位值；
+    ''' 原版及早期 Forge 则是 Blocks 字节、Data 半字节与可选 Add 高 4 位。按方块列从高到低取地表，规则与现代调色板一致。
+    ''' </summary>
+    Private Sub ParseLegacySection(Section As NbtTag, ByRef Result As String(), ByRef Under As String(),
+                                  ByRef Heights As Short(), ByRef Filled As Boolean(), ByRef HasFluid As Boolean(),
+                                  LegacyNames As IDictionary(Of Integer, String))
+        Dim SecY As Integer = SectionY(Section)
+        Dim Blocks16 As Byte() = LegacyByteArray(Section, "Blocks16")
+        Dim Wide As Boolean = Blocks16 IsNot Nothing AndAlso Blocks16.Length >= 8192
+        Dim Blocks As Byte() = If(Wide, Nothing, LegacyByteArray(Section, "Blocks"))
+        If Not Wide AndAlso (Blocks Is Nothing OrElse Blocks.Length < 4096) Then Return
+        Dim WideData As Byte() = If(Wide, LegacyByteArray(Section, "Data16"), Nothing)
+        Dim NibbleData As Byte() = If(Wide, Nothing, LegacyByteArray(Section, "Data"))
+        Dim NibbleAdd As Byte() = If(Wide, Nothing, LegacyByteArray(Section, "Add"))
+        Dim NameCache As New Dictionary(Of Long, String)
+
+        For i As Integer = 0 To 255
+            If Filled(i) Then Continue For
+            Dim Picked As String = ""
+            Dim PickedY As Integer = 0
+            Dim FluidId As String = ""
+            For Y As Integer = 15 To 0 Step -1
+                Dim Index As Integer = Y * 256 + i
+                Dim Id As Integer, Meta As Integer
+                If Wide Then
+                    Dim Offset As Integer = Index * 2
+                    Id = (CInt(Blocks16(Offset)) << 8) Or CInt(Blocks16(Offset + 1))
+                    If WideData IsNot Nothing AndAlso WideData.Length >= 8192 Then Meta = (CInt(WideData(Offset)) << 8) Or CInt(WideData(Offset + 1))
+                Else
+                    Id = CInt(Blocks(Index))
+                    If NibbleAdd IsNot Nothing AndAlso NibbleAdd.Length >= 2048 Then
+                        Dim AddByte As Integer = CInt(NibbleAdd(Index >> 1))
+                        Id = Id Or (((If((Index And 1) = 0, AddByte And &HF, AddByte >> 4))) << 8)
+                    End If
+                    If NibbleData IsNot Nothing AndAlso NibbleData.Length >= 2048 Then
+                        Dim DataByte As Integer = CInt(NibbleData(Index >> 1))
+                        Meta = If((Index And 1) = 0, DataByte And &HF, DataByte >> 4)
+                    End If
+                End If
+                If Id = 0 Then Continue For
+                Dim CacheKey As Long = (CLng(Id) << 32) Or CLng(Meta And &HFFFF)
+                Dim IdName As String = Nothing
+                If Not NameCache.TryGetValue(CacheKey, IdName) Then
+                    IdName = LegacyBlockName(Id, Meta, LegacyNames)
+                    NameCache(CacheKey) = IdName
+                End If
+                If IdName = "" OrElse IsTransparent(IdName) OrElse IsDecor(IdName) Then Continue For
+                If HasFluid(i) Then
+                    '这一列的水面已经画出，只继续找水下方真正的海底。
+                    If Not IsFluid(IdName) AndAlso Under(i) = "" Then
+                        Under(i) = IdName
+                        Filled(i) = True
+                        If Heights(i) = -999 Then Heights(i) = CShort(SecY * 16 + Y)
+                        Exit For
+                    End If
+                    Continue For
+                End If
+                If FluidId = "" AndAlso IsFluid(IdName) Then
+                    FluidId = IdName
+                    Continue For
+                End If
+                If FluidId <> "" Then
+                    '跳过同段水体，记下海底后仍以水面 ID 作为这一列的地表。
+                    If IsFluid(IdName) Then Continue For
+                    If Under(i) = "" Then Under(i) = IdName
+                    Picked = FluidId
+                    Exit For
+                End If
+                Picked = IdName
+                PickedY = Y
+                Exit For
+            Next
+            If Picked <> "" Then
+                Result(i) = Picked
+                If Heights(i) = -999 Then Heights(i) = CShort(SecY * 16 + PickedY)
+                If FluidId <> "" Then HasFluid(i) = True Else Filled(i) = True
+            ElseIf FluidId <> "" Then
+                If Result(i) = "" Then Result(i) = FluidId
+                HasFluid(i) = True
+            End If
+        Next
+    End Sub
+
+    Private Function LegacyByteArray(Section As NbtTag, Key As String) As Byte()
+        Dim Value As NbtTag = CompoundGet(Section, Key)
+        If Value Is Nothing Then Return Nothing
+        Return TryCast(Value.TagValue, Byte())
+    End Function
+
+    ''' <summary>
+    ''' 读取存档 level.dat 的 FML.ItemData，取块注册表（键首字符 1）建立数值 ID → 带命名空间名称的映射。
+    ''' GTNH 的方块带模组前缀与大小写差异，读取阶段只保留原始注册名，着色时再转为调色板别名。
+    ''' 标准旧版或缺失注册表时返回空表，解析仍继续并使用内置兜底名称。
+    ''' </summary>
+    Public Function LoadLegacyBlockNames(SaveDir As String) As Dictionary(Of Integer, String)
+        Dim Result As New Dictionary(Of Integer, String)
+        Try
+            If String.IsNullOrEmpty(SaveDir) Then Return Result
+            Dim LevelPath As String = PathUtils.AddSlashSuffix(SaveDir) & "level.dat"
+            If Not File.Exists(LevelPath) Then Return Result
+            Dim Root As NbtTag = DstNbt.ReadFile(LevelPath)
+            Dim Fml As NbtTag = CompoundGet(Root, "FML")
+            Dim ItemData As NbtTag = CompoundGet(Fml, "ItemData")
+            For Each Entry As NbtTag In DstNbt.Children(ItemData)
+                Dim KeyTag As NbtTag = CompoundGet(Entry, "K")
+                Dim ValueTag As NbtTag = CompoundGet(Entry, "V")
+                If KeyTag Is Nothing OrElse ValueTag Is Nothing Then Continue For
+                Dim Key As String = TryCast(KeyTag.TagValue, String)
+                If String.IsNullOrEmpty(Key) OrElse Key.Length < 2 OrElse AscW(Key(0)) <> 1 Then Continue For
+                Try
+                    Dim NumericId As Integer = Convert.ToInt32(ValueTag.TagValue)
+                    If NumericId >= 0 AndAlso NumericId <= 65535 Then Result(NumericId) = Key.Substring(1)
+                Catch
+                    Continue For
+                End Try
+            Next
+            If Result.Count > 0 Then Logger.Info($"地图已读取旧版方块注册表：{Result.Count} 项")
+        Catch ex As Exception
+            Logger.Warn(ex, "读取旧版方块注册表失败，将使用内置名称")
+        End Try
+        Return Result
+    End Function
+
+    Private Function LegacyBlockName(Id As Integer, Meta As Integer, Names As IDictionary(Of Integer, String)) As String
+        Dim Raw As String = Nothing
+        If Names IsNot Nothing AndAlso Names.TryGetValue(Id, Raw) AndAlso Not String.IsNullOrEmpty(Raw) Then Return CanonicalLegacyName(Raw, Meta)
+        Dim Builtin As String = Nothing
+        If LegacyVanillaNames.TryGetValue(Id, Builtin) Then Return CanonicalLegacyName(Builtin, Meta)
+        Return "legacy_block_" & Id
+    End Function
+
+    ''' <summary>把旧注册名（含大小写与模组差异）映射到现有颜色表使用的名称，并跳过不应当作地表的植被。</summary>
+    Private Function CanonicalLegacyName(Raw As String, Meta As Integer) As String
+        Dim Full As String = Raw.Trim().ToLowerInvariant()
+        Dim Colon As Integer = Full.IndexOf(":"c)
+        Dim Name As String = If(Colon >= 0, Full.Substring(Colon + 1), Full)
+        'GTNH 模组方块：只处理实际会遮住地表的几类，其余保留下方兜底的稳定中性色。
+        Select Case Full
+            Case "gregtech:gt.blockores" : Return "iron_ore"
+            Case "gregtech:gt.blockgranites" : Return "granite"
+            Case "gregtech:gt.blockstones" : Return "stone"
+            Case "gregtech:gt.blockmachines" : Return "iron_block"
+            Case "buildcraft|energy:blockoil" : Return "oil"
+            Case "dreamcraft:zincgravelore" : Return "zinc_ore"
+            Case "etfuturum:bone" : Return "bone_block"
+            Case "biomesoplenty:colorizedleaves2", "biomesoplenty:leaves4", "thaumcraft:blockmagicalleaves",
+                 "ic2:blockrubleaves", "natura:floraleavesnocolor", "natura:rare leaves" : Return "oak_leaves"
+            Case "biomesoplenty:logs3", "biomesoplenty:logs4", "thaumcraft:blockmagicallog",
+                 "ic2:blockrubwood", "natura:tree", "natura:rarewood" : Return "oak_log"
+            Case "biomesoplenty:foliage", "biomesoplenty:flowers", "biomesoplenty:flowers2", "biomesoplenty:plants",
+                 "biomesoplenty:mushrooms", "biomesoplenty:fruitbop", "natura:berrybush", "harvestcraft:gourdgarden",
+                 "harvestcraft:herbgarden", "harvestcraft:berrygarden", "harvestcraft:stalkgarden", "harvestcraft:leafygarden",
+                 "harvestcraft:tropicalgarden" : Return "short_grass"
+            Case "thaumcraft:blockairy" : Return "air"
+        End Select
+        Select Case Name
+            Case "flowing_water" : Return "water"
+            Case "flowing_lava" : Return "lava"
+            Case "leaves"
+                Select Case Meta And 3
+                    Case 1 : Return "spruce_leaves"
+                    Case 2 : Return "birch_leaves"
+                    Case 3 : Return "jungle_leaves"
+                    Case Else : Return "oak_leaves"
+                End Select
+            Case "leaves2" : Return If((Meta And 1) = 0, "acacia_leaves", "dark_oak_leaves")
+            Case "log"
+                Select Case Meta And 3
+                    Case 1 : Return "spruce_log"
+                    Case 2 : Return "birch_log"
+                    Case 3 : Return "jungle_log"
+                    Case Else : Return "oak_log"
+                End Select
+            Case "log2" : Return If((Meta And 1) = 0, "acacia_log", "dark_oak_log")
+            Case "planks"
+                Dim Wood As String() = {"oak", "spruce", "birch", "jungle", "acacia", "dark_oak"}
+                Dim Index As Integer = Meta And 7
+                Return If(Index < Wood.Length, Wood(Index) & "_planks", "oak_planks")
+            Case "tallgrass", "double_plant", "red_flower", "yellow_flower" : Return "short_grass"
+            Case "reeds" : Return "sugar_cane"
+            Case "waterlily" : Return "lily_pad"
+            Case "deadbush" : Return "dead_bush"
+            Case "snow_layer" : Return "snow"
+            Case "web" : Return "cobweb"
+            Case "stonebrick"
+                Select Case Meta And 3
+                    Case 1 : Return "mossy_stone_bricks"
+                    Case 2, 3 : Return "stone_bricks"
+                    Case Else : Return "stone_bricks"
+                End Select
+            Case "nether_brick" : Return "nether_bricks"
+            Case "brick_block" : Return "bricks"
+            Case "hardened_clay" : Return "terracotta"
+            Case "slime" : Return "slime_block"
+            Case "quartz_ore" : Return "nether_quartz_ore"
+            Case "melon_block" : Return "melon"
+            Case "lit_furnace", "furnace" : Return "furnace"
+            Case "lit_redstone_lamp", "redstone_lamp" : Return "redstone_lamp"
+            Case "snow" : Return "snow_block"
+            Case "wooden_slab" : Return "oak_planks"
+            Case "wooden_stairs" : Return "oak_planks"
+            Case "lilybop", "projectred.exploration.lily" : Return "lily_pad"
+            Case "bluebells" : Return "short_grass"
+            Case "hive", "beehives" : Return "oak_planks"
+            Case "moss" : Return "moss_block"
+            Case "cauldron" : Return "iron_block"
+            Case "portal", "end_portal", "end_gateway" : Return "air"
+            Case "sapling", "mushroom", "wheat", "carrots", "potatoes", "crops", "flower_pot"
+                Return "short_grass"
+        End Select
+        If Name.EndsWith("garden", StringComparison.Ordinal) OrElse Name.EndsWith("sapling", StringComparison.Ordinal) OrElse
+           Name.EndsWith("bush", StringComparison.Ordinal) OrElse Name.EndsWith("crop", StringComparison.Ordinal) OrElse Name.EndsWith("crops", StringComparison.Ordinal) Then Return "short_grass"
+        If Name.StartsWith("amethyst_cluster", StringComparison.Ordinal) Then Return "short_grass"
+        If Name.EndsWith("_stairs", StringComparison.Ordinal) OrElse Name.EndsWith("_slab", StringComparison.Ordinal) Then
+            For Each Wood As String In {"oak", "spruce", "birch", "jungle", "acacia", "dark_oak"}
+                If Name.StartsWith(Wood & "_", StringComparison.Ordinal) Then Return Wood & "_planks"
+            Next
+        End If
+        Return Name
+    End Function
 
 #Region "区域文件读取"
 

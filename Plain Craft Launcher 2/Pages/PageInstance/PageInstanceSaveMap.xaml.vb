@@ -35,6 +35,8 @@ Public Class PageInstanceSaveMap
 
     ''' <summary>每个方块列的地表方块 ID，供鼠标悬停查询。渲染线程写，UI 线程读。</summary>
     Private SurfaceIds As String() = Nothing
+    ''' <summary>当前存档的旧版区块数值 ID → FML 注册名；只含 GTNH / 1.13 前模组存档，现代命名调色板不使用。</summary>
+    Private LegacyBlockNames As Dictionary(Of Integer, String) = Nothing
 
     ''' <summary>每个像素的地表高度，用于算立体光照。</summary>
     Private HeightsMap As Short() = Nothing
@@ -759,6 +761,8 @@ Public Class PageInstanceSaveMap
 
         Dim RegionFolder As String = If(CurRegionFolder <> "", CurRegionFolder, DstMapRender.RegionFolderOf(SaveDir, Dimension))
         Logger.Info("[地图] 开始渲染：目录=" & RegionFolder & " 中心=" & CenterX & "," & CenterZ & " 半径=" & R & " 尺寸=" & MapSize)
+        '在启动渲染线程前一次读完旧版方块注册表；同一存档的各维度 / 补渲染共用这份快照。
+        LegacyBlockNames = DstMapRender.LoadLegacyBlockNames(SaveDir)
         RunInThread(Sub() RenderWorker(RegionFolder))
     End Sub
 
@@ -914,7 +918,7 @@ Public Class PageInstanceSaveMap
         End If
         Dim Under As String() = Nothing
         Dim Heights As Short() = Nothing
-        Dim Surface As String() = DstMapRender.ReadChunkSurface(ChunkRoot, Under, Heights)
+        Dim Surface As String() = DstMapRender.ReadChunkSurface(ChunkRoot, Under, Heights, LegacyBlockNames)
         Dim Left As Integer = ChunkX * 16 - MapOriginX
         Dim Top As Integer = ChunkZ * 16 - MapOriginZ
         For Zz As Integer = 0 To 15
