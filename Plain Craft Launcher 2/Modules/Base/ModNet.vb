@@ -1283,7 +1283,6 @@ Retry:
         Private Sub CancelInternal()
             On Error Resume Next
             Reset()
-            Interlocked.Decrement(NetManager.FileRemain)
         End Sub
 
         '状态改变接口
@@ -1295,7 +1294,6 @@ Retry:
                 If State >= NetState.Finished Then Return
                 State = NetState.Finished
             End SyncLock
-            Interlocked.Decrement(NetManager.FileRemain)
             If PrintLog Then Logger.Info($"{LocalName}：已完成")
             For Each Task In Tasks
                 Task.OnFileFinish(Me)
@@ -1683,6 +1681,8 @@ FinishExCatch:
                 Dim DeltaTime As Long = GetTimeMs() - RefreshStatLast
                 If DeltaTime = 0 Then Return
                 RefreshStatLast += DeltaTime
+                '以注册表中尚未结束的文件为准刷新显示，不把可被取消/并发完成打乱的累计计数作为调度依据。
+                FileRemain = AllFiles.Values.Where(Function(file) file.State < NetState.Finished).Count()
 #Region "刷新整体速度"
                 '计算瞬时速度
                 Static SpeedLast As New List(Of Long) '记录至多最近 30 次下载速度的记录，较新的在前面
@@ -1733,7 +1733,15 @@ FinishExCatch:
                         '获取文件列表
                         Dim WaitingFiles As New List(Of NetFile)
                         Dim OngoingFiles As New List(Of NetFile)
-                        If Id = 0 AndAlso FileRemain = 0 Then AllFiles.Clear() '若已完成，则清空
+                        '只按文件自身状态清理已结束项。不能用汇总计数归零来推断注册表为空：
+                        '取消/重试时计数可能短暂不准，清掉仍在等待的文件会让对应加载任务永远停在 1%。
+                        If Id = 0 Then
+                            For Each Entry In AllFiles.ToArray()
+                                If Entry.Value.State >= NetState.Finished Then
+                                    DirectCast(AllFiles, ICollection(Of KeyValuePair(Of String, NetFile))).Remove(Entry)
+                                End If
+                            Next
+                        End If
                         For Each File As NetFile In AllFiles.Values
                             If File.Uuid Mod 2 = Id Then Continue For
                             If File.State = NetState.WaitingToDownload Then
@@ -1833,7 +1841,6 @@ FinishExCatch:
                     Logger.Trace(Function() $"{File.LocalName}：开始，目标 {File.LocalPath}")
                     AllFiles(File.LocalPath) = File
                     NewFiles.Add(File)
-                    Interlocked.Increment(FileRemain)
                 End If
                 NewFilesList.Add(File)
                 File.Tasks.Add(Task)
