@@ -2,9 +2,13 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:PCL"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d" PanScroll="PanBack">
+    <local:MyPageRight.Resources>
+        <sys:String x:Key="OverlayResetLogo">M9.83,3.17 A1.18,1.18 0 0 1 9.83,4.83 L6.85,7.82 H14.5 A6.68,6.68 0 0 1 14.5,21.18 H11 A1.18,1.18 0 0 1 11,18.82 H14.5 A4.32,4.32 0 0 0 14.5,10.18 H6.85 L9.83,13.17 A1.18,1.18 0 0 1 8.17,14.83 L3.17,9.83 A1.18,1.18 0 0 1 3.17,8.17 L8.17,3.17 A1.18,1.18 0 0 1 9.83,3.17 Z</sys:String>
+    </local:MyPageRight.Resources>
     <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="25,15,25,15">
             <local:MyCard x:Name="CardGameOverlayConfig" Title="游戏时长">
@@ -43,34 +47,49 @@
                             <local:MySwitch x:Name="SwitchOverlayTextRgb" Margin="10,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
-                    <Grid Margin="0,0,0,5">
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="文本颜色" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="SwatchOverlayTextColor" Width="42" Height="24" CornerRadius="4" BorderThickness="1" BorderBrush="#66808080"/>
+                            <local:MyButton x:Name="BtnOverlayTextColor" Text="调色盘" Height="28" MinWidth="78" Padding="10,0" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,7">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock Text="字体类型" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
                         <local:MyComboBox x:Name="ComboOverlayFontFamily" Grid.Column="1" Width="180" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                     </Grid>
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock Text="字体大小" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
                         <local:MySlider x:Name="SliderOverlayFontSize" Grid.Column="1" Width="220" Height="24" MaxValue="40" VerticalAlignment="Center"/>
+                        <local:MyIconButton x:Name="BtnResetOverlayFontSize" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置字体大小"/>
                     </Grid>
-                    <Grid Margin="0,0,0,3">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="背景颜色" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
-                        <TextBlock Grid.Column="1" Text="高斯模糊" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
-                        <local:MySwitch x:Name="SwitchOverlayBackgroundBlur" Grid.Column="1" Margin="70,0,0,0" VerticalAlignment="Center"/>
-                    </Grid>
-                    <Grid Margin="22,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="R" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayBackgroundR" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
-                    <Grid Margin="22,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="G" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayBackgroundG" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
-                    <Grid Margin="22,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="B" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayBackgroundB" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
                     <Grid Margin="0,0,0,7">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="背景颜色" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="SwatchOverlayBackgroundColor" Width="42" Height="24" CornerRadius="4" BorderThickness="1" BorderBrush="#66808080"/>
+                            <local:MyButton x:Name="BtnOverlayBackgroundColor" Text="调色盘" Height="28" MinWidth="78" Padding="10,0" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="毛玻璃" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MySwitch x:Name="SwitchOverlayBackgroundBlur" Grid.Column="1" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock Text="整体缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
                         <local:MySlider x:Name="SliderOverlayOverallScale" Grid.Column="1" Width="220" Height="24" MaxValue="150" VerticalAlignment="Center"/>
+                        <local:MyIconButton x:Name="BtnResetOverlayOverallScale" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置整体缩放"/>
                     </Grid>
                     <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock Text="背景缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
                         <local:MySlider x:Name="SliderOverlayBackgroundScale" Grid.Column="1" Width="220" Height="24" MaxValue="100" VerticalAlignment="Center"/>
+                        <local:MyIconButton x:Name="BtnResetOverlayBackgroundScale" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置背景缩放"/>
                     </Grid>
                 </StackPanel>
             </local:MyCard>

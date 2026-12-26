@@ -79,9 +79,6 @@ Public Class PageGameOverlaySetup
             SwitchOverlayBackground.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowBackground"), False)
             SwitchOverlayTextRgb.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled"), False)
             SwitchOverlayBackgroundBlur.SetOn(Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur"), False)
-            SliderOverlayBackgroundR.Value = ClampSetting("DstGameOverlayBackgroundR", 0, 255, 255)
-            SliderOverlayBackgroundG.Value = ClampSetting("DstGameOverlayBackgroundG", 0, 255, 255)
-            SliderOverlayBackgroundB.Value = ClampSetting("DstGameOverlayBackgroundB", 0, 255, 255)
             SliderOverlayFontSize.Value = ClampSetting("DstGameOverlayFontSize", 8, 48, 18) - 8
             SliderOverlayOverallScale.Value = ClampSetting("DstGameOverlayOverallScale", 50, 200, 100) - 50
             SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 50, 150, 100) - 50
@@ -90,7 +87,40 @@ Public Class PageGameOverlaySetup
         Finally
             AniControlEnabled -= 1
         End Try
+        RefreshOverlayColorSwatches()
         DstGameOverlay.RefreshAppearanceSettings()
+    End Sub
+
+    ''' <summary>同步两个 WinAPI COLORREF 色块；毛玻璃开启时背景色块留空并禁用其调色盘，不显示被忽略的原色。</summary>
+    Private Sub RefreshOverlayColorSwatches()
+        Dim TextColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayTextColor"))
+        SwatchOverlayTextColor.Background = New SolidColorBrush(TextColor)
+        SwatchOverlayTextColor.ToolTip = String.Format("#{0:X2}{1:X2}{2:X2}", TextColor.R, TextColor.G, TextColor.B)
+        Dim Frosted As Boolean = SwitchOverlayBackground.IsOn AndAlso SwitchOverlayBackgroundBlur.IsOn
+        BtnOverlayBackgroundColor.IsEnabled = Not Frosted
+        If Frosted Then
+            SwatchOverlayBackgroundColor.Background = Brushes.Transparent
+            SwatchOverlayBackgroundColor.ToolTip = "毛玻璃启用时使用实时模糊效果，不显示原背景色"
+        Else
+            Dim BackgroundColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayBackgroundColor"))
+            SwatchOverlayBackgroundColor.Background = New SolidColorBrush(BackgroundColor)
+            SwatchOverlayBackgroundColor.ToolTip = String.Format("#{0:X2}{1:X2}{2:X2}", BackgroundColor.R, BackgroundColor.G, BackgroundColor.B)
+        End If
+    End Sub
+
+    Private Sub BtnOverlayTextColor_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnOverlayTextColor.Click
+        Dim Chosen As Integer = Settings.Get(Of Integer)("DstGameOverlayTextColor")
+        If Not DstGameOverlayPalette.PickColor(Window.GetWindow(Me), Chosen) Then Return
+        Settings.Set("DstGameOverlayTextColor", Chosen)
+        RefreshOverlayColorSwatches()
+    End Sub
+
+    Private Sub BtnOverlayBackgroundColor_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnOverlayBackgroundColor.Click
+        If Not BtnOverlayBackgroundColor.IsEnabled Then Return
+        Dim Chosen As Integer = Settings.Get(Of Integer)("DstGameOverlayBackgroundColor")
+        If Not DstGameOverlayPalette.PickColor(Window.GetWindow(Me), Chosen) Then Return
+        Settings.Set("DstGameOverlayBackgroundColor", Chosen)
+        RefreshOverlayColorSwatches()
     End Sub
 
     Private Sub EnsureFontFamilies()
@@ -114,6 +144,7 @@ Public Class PageGameOverlaySetup
     Private Sub SwitchOverlayBackground_Changed(sender As Object, user As Boolean) Handles SwitchOverlayBackground.Changed
         If Not user Then Return
         Settings.Set("DstGameOverlayShowBackground", SwitchOverlayBackground.IsOn)
+        RefreshOverlayColorSwatches()
     End Sub
     Private Sub SwitchOverlayTextRgb_Changed(sender As Object, user As Boolean) Handles SwitchOverlayTextRgb.Changed
         If Not user Then Return
@@ -122,17 +153,7 @@ Public Class PageGameOverlaySetup
     Private Sub SwitchOverlayBackgroundBlur_Changed(sender As Object, user As Boolean) Handles SwitchOverlayBackgroundBlur.Changed
         If Not user Then Return
         Settings.Set("DstGameOverlayBackgroundBlur", SwitchOverlayBackgroundBlur.IsOn)
-    End Sub
-
-    ''' <summary>背景 RGB 滑块直接保存 0..255 颜色通道，由 Settings.OnChanged 逐次刷新背景；文字RGB光效为独立开关。</summary>
-    Private Sub RgbSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayBackgroundR.Change, SliderOverlayBackgroundG.Change, SliderOverlayBackgroundB.Change
-        If AniControlEnabled <> 0 Then Return
-        Dim Slider = DirectCast(sender, MySlider)
-        Select Case Slider.Name
-            Case "SliderOverlayBackgroundR" : Settings.Set("DstGameOverlayBackgroundR", Slider.Value)
-            Case "SliderOverlayBackgroundG" : Settings.Set("DstGameOverlayBackgroundG", Slider.Value)
-            Case "SliderOverlayBackgroundB" : Settings.Set("DstGameOverlayBackgroundB", Slider.Value)
-        End Select
+        RefreshOverlayColorSwatches()
     End Sub
 
     Private Sub ComboOverlayFontFamily_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboOverlayFontFamily.SelectionChanged
@@ -141,6 +162,25 @@ Public Class PageGameOverlaySetup
         Dim FontName As String = TryCast(Item?.Tag, String)
         If String.IsNullOrWhiteSpace(FontName) Then Return
         Settings.Set("DstGameOverlayFontFamily", FontName)
+    End Sub
+
+    Private Sub ResetOverlayNumber(Slider As MySlider, RawDefault As Integer, Key As String, ActualDefault As Integer)
+        AniControlEnabled += 1
+        Try
+            Slider.Value = RawDefault
+        Finally
+            AniControlEnabled -= 1
+        End Try
+        Settings.Set(Key, ActualDefault)
+    End Sub
+    Private Sub BtnResetOverlayFontSize_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayFontSize.Click
+        ResetOverlayNumber(SliderOverlayFontSize, 10, "DstGameOverlayFontSize", 18)
+    End Sub
+    Private Sub BtnResetOverlayOverallScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayOverallScale.Click
+        ResetOverlayNumber(SliderOverlayOverallScale, 50, "DstGameOverlayOverallScale", 100)
+    End Sub
+    Private Sub BtnResetOverlayBackgroundScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScale.Click
+        ResetOverlayNumber(SliderOverlayBackgroundScale, 50, "DstGameOverlayBackgroundScale", 100)
     End Sub
 
     ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、50..150。</summary>

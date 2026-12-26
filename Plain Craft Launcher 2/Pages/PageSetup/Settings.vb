@@ -226,10 +226,9 @@ Public Class Settings
         New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否启用彩色RGB光效：文字流动多色光谱并带同色系柔和光晕；关闭时运行用主题主色、未运行用灰色且无光效
         New Setting("DstGameOverlayFontFamily", "Consolas", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字体族名称
         New Setting("DstGameOverlayFontSize", 18, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字号（8..48）
-        New Setting("DstGameOverlayBackgroundR", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 R（0..255）
-        New Setting("DstGameOverlayBackgroundG", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 G（0..255）
-        New Setting("DstGameOverlayBackgroundB", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 B（0..255）
-        New Setting("DstGameOverlayBackgroundBlur", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否对悬浮窗背景层启用WPF高斯模糊（不影响文字）
+        New Setting("DstGameOverlayTextColor", &H4A3D34, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '普通文字颜色，WinAPI COLORREF（0x00BBGGRR），默认 #343D4A；启用RGB光效时由流动光谱覆盖
+        New Setting("DstGameOverlayBackgroundColor", &HFFFFFF, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '非毛玻璃背景卡片颜色，WinAPI COLORREF，默认白色；毛玻璃时不使用该色
+        New Setting("DstGameOverlayBackgroundBlur", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否启用系统 Acrylic 毛玻璃背景；True 时实时模糊背后内容且不显示自定义原背景色
         New Setting("DstGameOverlayOverallScale", 100, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗整体缩放百分比（50..200），包括文字、背景和阴影留白
         New Setting("DstGameOverlayBackgroundScale", 100, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景层缩放百分比（50..150），文字不随背景缩放
         New Setting("DstGameOverlayMoveMode", "free", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：free=自由移动，follow=跟随游戏
@@ -416,6 +415,26 @@ Public Class Settings
 
     ''' <summary>把旧版本误存于 Setup.ini 的同名悬浮窗键迁到 AppData；跟随坐标旧千分比换算为百分比。</summary>
     Private Shared Function TryMigrateGameOverlaySetting(Key As String, DefaultValue As String) As String
+        If Key = "DstGameOverlayBackgroundColor" Then
+            '旧版本把背景颜色拆成 R/G/B 三键：首次升级时合成 COLORREF 并移除旧键，保留用户原选择。
+            Dim OverlayFile As String = GameOverlayDataPath()
+            Dim OldR As String = ReadIni(OverlayFile, "DstGameOverlayBackgroundR", "")
+            Dim OldG As String = ReadIni(OverlayFile, "DstGameOverlayBackgroundG", "")
+            Dim OldB As String = ReadIni(OverlayFile, "DstGameOverlayBackgroundB", "")
+            If OldR <> "" OrElse OldG <> "" OrElse OldB <> "" Then
+                Dim R As Integer = 255, G As Integer = 255, B As Integer = 255
+                If OldR <> "" Then Integer.TryParse(OldR, NumberStyles.Integer, CultureInfo.InvariantCulture, R)
+                If OldG <> "" Then Integer.TryParse(OldG, NumberStyles.Integer, CultureInfo.InvariantCulture, G)
+                If OldB <> "" Then Integer.TryParse(OldB, NumberStyles.Integer, CultureInfo.InvariantCulture, B)
+                Dim Composed As Integer = Math.Max(0, Math.Min(255, R)) Or (Math.Max(0, Math.Min(255, G)) << 8) Or (Math.Max(0, Math.Min(255, B)) << 16)
+                Dim ComposedText As String = Composed.ToString(CultureInfo.InvariantCulture)
+                WriteIni(OverlayFile, Key, ComposedText)
+                DeleteIniKey(OverlayFile, "DstGameOverlayBackgroundR")
+                DeleteIniKey(OverlayFile, "DstGameOverlayBackgroundG")
+                DeleteIniKey(OverlayFile, "DstGameOverlayBackgroundB")
+                Return ComposedText
+            End If
+        End If
         Dim LegacyKey As String = Key
         If Key = "DstGameOverlayFollowXPercent" Then LegacyKey = "DstGameOverlayFollowXPermille"
         If Key = "DstGameOverlayFollowYPercent" Then LegacyKey = "DstGameOverlayFollowYPermille"

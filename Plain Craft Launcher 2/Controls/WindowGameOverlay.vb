@@ -16,6 +16,9 @@ Public Class WindowGameOverlay
     Public Const CardHeight As Double = 56
     Private Const CardRadius As Double = 16
     Private Const ShadowPadding As Double = 14
+    Private Const CardHorizontalPadding As Double = 12
+    Private Const CardVerticalPadding As Double = 12
+    Private Const FrostedTint As UInteger = &H33FFFFFFUI
     Private Const FastRefreshMilliseconds As Integer = 33
     Private Const NormalRefreshMilliseconds As Integer = 100
     Private Const GWL_EXSTYLE As Integer = -20
@@ -49,6 +52,10 @@ Public Class WindowGameOverlay
     Private _RgbPhaseStartTicks As Long = Stopwatch.GetTimestamp()
     Private _RgbLightEnabled As Boolean = False
     Private ReadOnly BackgroundScaleTransform As New ScaleTransform(1, 1)
+    Private _CardWidth As Double = CardWidth
+    Private _CardHeight As Double = CardHeight
+    Private _BackgroundScale As Double = 1.0
+    Private _FrostedActive As Boolean = False
     Private ShowDuration As Boolean = True
     Private DurationFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
     Private HasRenderedState As Boolean = False
@@ -84,6 +91,56 @@ Public Class WindowGameOverlay
     Private Shared Function SetWindowLong(hWnd As IntPtr, nIndex As Integer, dwNewLong As Integer) As Integer
     End Function
 
+
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure AccentPolicy
+        Public AccentState As Integer
+        Public AccentFlags As Integer
+        Public GradientColor As UInteger
+        Public AnimationId As Integer
+    End Structure
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure WindowCompositionAttributeData
+        Public Attribute As Integer
+        Public Data As IntPtr
+        Public SizeOfData As Integer
+    End Structure
+    <StructLayout(LayoutKind.Sequential)>
+    Private Structure WindowRect
+        Public Left As Integer
+        Public Top As Integer
+        Public Right As Integer
+        Public Bottom As Integer
+        Public ReadOnly Property Width As Integer
+            Get
+                Return Right - Left
+            End Get
+        End Property
+        Public ReadOnly Property Height As Integer
+            Get
+                Return Bottom - Top
+            End Get
+        End Property
+    End Structure
+    <DllImport("user32.dll", EntryPoint:="SetWindowCompositionAttribute")>
+    Private Shared Function SetWindowCompositionAttribute(hWnd As IntPtr, ByRef Data As WindowCompositionAttributeData) As Integer
+    End Function
+    <DllImport("user32.dll")>
+    Private Shared Function GetWindowRect(hWnd As IntPtr, ByRef Rect As WindowRect) As <MarshalAs(UnmanagedType.Bool)> Boolean
+    End Function
+    <DllImport("gdi32.dll")>
+    Private Shared Function CreateRoundRectRgn(Left As Integer, Top As Integer, Right As Integer, Bottom As Integer, Width As Integer, Height As Integer) As IntPtr
+    End Function
+    <DllImport("user32.dll")>
+    Private Shared Function SetWindowRgn(hWnd As IntPtr, RegionHandle As IntPtr, <MarshalAs(UnmanagedType.Bool)> Redraw As Boolean) As Integer
+    End Function
+    <DllImport("gdi32.dll")>
+    Private Shared Function DeleteObject(ObjectHandle As IntPtr) As <MarshalAs(UnmanagedType.Bool)> Boolean
+    End Function
+    <DllImport("dwmapi.dll")>
+    Private Shared Function DwmSetWindowAttribute(hWnd As IntPtr, Attribute As Integer, ByRef Value As Integer, ValueSize As Integer) As Integer
+    End Function
+
     Public Sub New(Optional ShowDuration As Boolean = True, Optional DurationFormat As Integer = 0)
         '窗口只作为承载画布，实际显示的圆角背景和文字都是独立的 WPF 元素。
         WindowStyle = WindowStyle.None
@@ -117,7 +174,7 @@ Public Class WindowGameOverlay
         Card = New Border With {
             .Width = CardWidth,
             .Height = CardHeight,
-            .Padding = New Thickness(12, 0, 12, 0),
+            .Padding = New Thickness(12),
             .Background = Brushes.Transparent,
             .HorizontalAlignment = HorizontalAlignment.Center,
             .VerticalAlignment = VerticalAlignment.Center,
@@ -131,6 +188,7 @@ Public Class WindowGameOverlay
             .HorizontalAlignment = HorizontalAlignment.Center,
             .VerticalAlignment = VerticalAlignment.Center,
             .TextAlignment = TextAlignment.Center,
+            .TextWrapping = TextWrapping.NoWrap,
             .IsHitTestVisible = True
         }
         AddHandler DurationText.MouseLeftButtonDown, AddressOf DurationText_MouseLeftButtonDown
@@ -168,6 +226,7 @@ Public Class WindowGameOverlay
         Dim Handle = New WindowInteropHelper(Me).Handle
         Dim Style = GetWindowLong(Handle, GWL_EXSTYLE)
         SetWindowLong(Handle, GWL_EXSTYLE, Style Or WS_EX_NOACTIVATE)
+        Dispatcher.BeginInvoke(New Action(Sub() UpdateFrostedBackdrop()), DispatcherPriority.Loaded)
     End Sub
 
     Private Shared Function CreateBackgroundShadow() As DropShadowEffect
@@ -272,34 +331,63 @@ Public Class WindowGameOverlay
         End Try
         DurationText.FontSize = Math.Max(8, Math.Min(48, Settings.Get(Of Integer)("DstGameOverlayFontSize")))
 
-        Dim BackgroundColor = Color.FromRgb(ToByteColor(Settings.Get(Of Integer)("DstGameOverlayBackgroundR")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayBackgroundG")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayBackgroundB")))
-        Dim BackgroundBrush As New SolidColorBrush(BackgroundColor)
-        BackgroundBrush.Freeze()
-        BackgroundShape.Background = BackgroundBrush
         BackgroundShape.Visibility = If(ShowBackground, Visibility.Visible, Visibility.Collapsed)
-        Dim UseBlur As Boolean = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
-        If UseBlur Then
-            'WPF 的 BlurEffect 是高斯核；只挂在背景层，文字仍清晰可读。
-            BackgroundShape.Effect = New BlurEffect With {.Radius = 12, .RenderingBias = RenderingBias.Performance}
+        _FrostedActive = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
+        If _FrostedActive Then
+            '毛玻璃完全由系统 Acrylic 实时模糊窗口背后内容；不再把自定义背景色铺在下面，也不叠加 WPF BlurEffect。
+            BackgroundShape.Background = Brushes.Transparent
+            BackgroundShape.Effect = Nothing
+            BackgroundShape.BorderThickness = New Thickness(0)
+            BackgroundShape.CornerRadius = New CornerRadius(0)
         Else
+            BackgroundShape.BorderThickness = New Thickness(1)
+            BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
+            Dim BackgroundColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayBackgroundColor"))
+            Dim BackgroundBrush As New SolidColorBrush(BackgroundColor)
+            BackgroundBrush.Freeze()
+            BackgroundShape.Background = BackgroundBrush
             BackgroundShape.Effect = CreateBackgroundShadow()
+            BackgroundShape.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
         End If
 
-        Dim OverallPercent As Integer = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale")))
-        Dim BackgroundPercent As Integer = Math.Max(50, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale")))
-        _OverallScale = OverallPercent / 100.0
-        Dim BgScale As Double = BackgroundPercent / 100.0
-        BackgroundScaleTransform.ScaleX = BgScale
-        BackgroundScaleTransform.ScaleY = BgScale
-        '窗口范围按实际放大的背景和阴影留白计算；整体缩放作用于整个 LayoutRoot（文字、背景、阴影）。
-        Dim EnvelopeWidth As Double = Math.Max(CardWidth, CardWidth * BgScale) + ShadowPadding * 2
-        Dim EnvelopeHeight As Double = Math.Max(CardHeight, CardHeight * BgScale) + ShadowPadding * 2
+        _OverallScale = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale"))) / 100.0
+        _BackgroundScale = Math.Max(50, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale"))) / 100.0
+        BackgroundScaleTransform.ScaleX = _BackgroundScale
+        BackgroundScaleTransform.ScaleY = _BackgroundScale
+        UpdateCardSize()
+        ApplyTextForeground(LastRunning)
+        UpdateFrostedBackdrop()
+    End Sub
+
+    ''' <summary>按标签实际字体和当前文本测量自然尺寸；宽高只增不减到最小卡片，文字换行关闭，背景与窗口包络随卡片一起更新。</summary>
+    Private Function UpdateCardSize() As Boolean
+        DurationText.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
+        Dim DesiredSize = DurationText.DesiredSize
+        Dim NewWidth As Double = Math.Max(CardWidth, Math.Ceiling(DesiredSize.Width + CardHorizontalPadding * 2 + 2))
+        Dim NewHeight As Double = Math.Max(CardHeight, Math.Ceiling(DesiredSize.Height + CardVerticalPadding * 2 + 2))
+        If NewWidth = _CardWidth AndAlso NewHeight = _CardHeight Then Return False
+        _CardWidth = NewWidth
+        _CardHeight = NewHeight
+        Card.Width = _CardWidth
+        Card.Height = _CardHeight
+        BackgroundShape.Width = _CardWidth
+        BackgroundShape.Height = _CardHeight
+        ApplyLayoutMetrics()
+        If IsVisible Then UpdateFrostedBackdrop()
+        Return True
+    End Function
+
+    ''' <summary>以随标签增长的卡片为基准计算阴影留白、背景缩放和整体缩放后的窗口尺寸。</summary>
+    Private Sub ApplyLayoutMetrics()
+        '毛玻璃下原生 Acrylic 覆盖整个 HWND 并由 DWM 圆角；窗口紧贴最终玻璃外形，不留透明阴影边距。
+        Dim EdgePadding As Double = If(_FrostedActive, 0, ShadowPadding * 2)
+        Dim EnvelopeWidth As Double = Math.Max(_CardWidth, _CardWidth * _BackgroundScale) + EdgePadding
+        Dim EnvelopeHeight As Double = Math.Max(_CardHeight, _CardHeight * _BackgroundScale) + EdgePadding
         LayoutRoot.Width = EnvelopeWidth
         LayoutRoot.Height = EnvelopeHeight
         LayoutRoot.LayoutTransform = New ScaleTransform(_OverallScale, _OverallScale)
         Width = EnvelopeWidth * _OverallScale
         Height = EnvelopeHeight * _OverallScale
-        ApplyTextForeground(LastRunning)
     End Sub
 
     Private Shared Function ToByteColor(Value As Integer) As Byte
@@ -316,11 +404,10 @@ Public Class WindowGameOverlay
         End If
         RgbTimer.Stop()
         DurationText.Effect = Nothing
-        If Running Then
-            DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1")
-        Else
-            DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2")
-        End If
+        Dim ChosenColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayTextColor"))
+        Dim TextBrush As New SolidColorBrush(ChosenColor)
+        TextBrush.Freeze()
+        DurationText.Foreground = TextBrush
     End Sub
 
     ''' <summary>约30fps推进色相：七个色标横跨整段文字，相邻色标相差60°，整个光谱4.8s循环一周；光晕取时间相位偏移后的饱和色。</summary>
@@ -352,6 +439,41 @@ Public Class WindowGameOverlay
         Return Color.FromRgb(CByte(Math.Round((R + Offset) * 255)), CByte(Math.Round((G + Offset) * 255)), CByte(Math.Round((B + Offset) * 255)))
     End Function
 
+    ''' <summary>仅在毛玻璃开启且背景可见时让系统 Acrylic 模糊窗口背后的实时内容；圆角区域取最终显示的玻璃卡片，毛玻璃下忽略更小的背景缩放以免裁切文字。</summary>
+    Private Sub UpdateFrostedBackdrop()
+        Dim Handle = New WindowInteropHelper(Me).Handle
+        If Handle = IntPtr.Zero Then Return
+        Try
+            ApplyNativeAccent(Handle, _FrostedActive)
+        Catch ex As Exception
+            Logger.Warn(ex, "更新悬浮窗毛玻璃失败")
+        End Try
+    End Sub
+
+    Private Shared Sub ApplyNativeAccent(Handle As IntPtr, Enabled As Boolean)
+        'DWM 的窗口圆角作用于最终合成表面；DWMWA_WINDOW_CORNER_PREFERENCE=33，ROUND=2 / DONOTROUND=1。
+        Dim Preference As Integer = If(Enabled, 2, 1)
+        DwmSetWindowAttribute(Handle, 33, Preference, 4)
+        Dim Policy As New AccentPolicy With {
+            .AccentState = If(Enabled, 4, 0),
+            .AccentFlags = If(Enabled, 2, 0),
+            .GradientColor = If(Enabled, FrostedTint, 0UI),
+            .AnimationId = 0
+        }
+        Dim PolicyPointer As IntPtr = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(AccentPolicy)))
+        Try
+            Marshal.StructureToPtr(Policy, PolicyPointer, False)
+            Dim Data As New WindowCompositionAttributeData With {
+                .Attribute = 19,
+                .Data = PolicyPointer,
+                .SizeOfData = Marshal.SizeOf(GetType(AccentPolicy))
+            }
+            SetWindowCompositionAttribute(Handle, Data)
+        Finally
+            Marshal.FreeHGlobal(PolicyPointer)
+        End Try
+    End Sub
+
     ''' <summary>应用「是否显示时长 / 显示方式」。只在悬浮窗可见时运行刷新计时器。</summary>
     Friend Sub ApplyDurationDisplay(ShowDuration As Boolean, DurationFormat As Integer)
         Me.ShowDuration = ShowDuration
@@ -379,6 +501,7 @@ Public Class WindowGameOverlay
             UpdateDuration()
             RestartDurationTimer()
             If _RgbLightEnabled Then RgbTimer.Start()
+            UpdateFrostedBackdrop()
         Else
             DurationTimer.Stop()
             RgbTimer.Stop()
@@ -416,7 +539,10 @@ Public Class WindowGameOverlay
         Else
             NewText = "未运行"
         End If
-        If DurationText.Text <> NewText Then DurationText.Text = NewText
+        If DurationText.Text <> NewText Then
+            DurationText.Text = NewText
+            UpdateCardSize()
+        End If
 
         Dim StateChanged As Boolean = Not HasRenderedState OrElse NewPid <> LastTargetPid OrElse NewRunning <> LastRunning
         If Not StateChanged Then Return

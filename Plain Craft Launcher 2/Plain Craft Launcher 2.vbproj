@@ -322,6 +322,7 @@
   <Compile Include="Modules\DstDelete.vb" />
   <Compile Include="Modules\DstNoKeys.vb" />
   <Compile Include="Modules\DstGameOverlay.vb" />
+  <Compile Include="Modules\DstGameOverlayPalette.vb" />
   <Compile Include="Modules\DstPopup.vb" />
   <Compile Include="Modules\DstDisclaimer.vb" />
   <Compile Include="Modules\DstGuide.vb" />
