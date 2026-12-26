@@ -972,9 +972,8 @@ Public Class PageInstanceSaveDetail
     End Function
 
     ''' <summary>
-    ''' 默认头像：PCL 自带的正版头图。
-    ''' 注意不要从 Images\Skins\Steve.png 里裁 8×8，那张皮肤图最上面八行是空的，
-    ''' 裁出来是一块空白，看上去就像没加载出来。
+    ''' 默认头像：内置的经典史蒂夫正脸，由捆绑 Steve 皮肤的脸部纹理（8,8 起 8×8）最近邻放大到 64×64。
+    ''' 仅用于没有可用外部皮肤头像的玩家；独立资源，不借用 Images\Heads 下的贡献者头像。
     ''' </summary>
     Private Function SteveHead() As ImageSource
         Static Cached As ImageSource = Nothing
@@ -982,7 +981,7 @@ Public Class PageInstanceSaveDetail
         Try
             Dim Bmp As New BitmapImage()
             Bmp.BeginInit()
-            Bmp.UriSource = New Uri(PathImage & "Heads/00ll00.png", UriKind.Absolute)
+            Bmp.UriSource = New Uri(PathImage & "Heads/Steve.png", UriKind.Absolute)
             Bmp.CacheOption = BitmapCacheOption.OnLoad
             Bmp.EndInit()
             Bmp.Freeze()

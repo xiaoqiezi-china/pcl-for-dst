@@ -1086,6 +1086,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Heads\00ll00.png" />
+    <Resource Include="Images\Heads\Steve.png" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Heads\bangbang93.png" />
