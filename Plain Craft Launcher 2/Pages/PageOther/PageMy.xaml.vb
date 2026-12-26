@@ -38,19 +38,32 @@ Public Class PageMy
     Private LayerMenuOpen As Boolean
 
     ''' <summary>
-    ''' 切换到指定分类：0 账号、1 统计、2 衣柜。
+    ''' 切换到指定分类：0 账号、1 统计、2 衣柜、3 GTNH。
     ''' </summary>
     Public Sub SetSection(Id As Integer)
         If PanAccount Is Nothing Then Return
+        'GTNH 是激活后才出现的独立分类；未激活时任何入口都不能打开它。
+        If Id = 3 AndAlso Not GtnhStatisticsIsActivated() Then Id = 0
         Dim Animate As Boolean = IsLoaded
         PanAccount.Visibility = If(Id = 0, Visibility.Visible, Visibility.Collapsed)
         PanStatistics.Visibility = If(Id = 1, Visibility.Visible, Visibility.Collapsed)
         PanWardrobe.Visibility = If(Id = 2, Visibility.Visible, Visibility.Collapsed)
+        PanGtnh.Visibility = If(Id = 3, Visibility.Visible, Visibility.Collapsed)
         '页面切换动画会把当时可见的卡片隐藏；这里还原显示状态，页面内切换时补上同样的进入动画
-        Dim Target As Panel = If(Id = 0, CType(PanAccount, Panel), If(Id = 1, CType(PanStatistics, Panel), CType(PanWardrobe, Panel)))
+        Dim Target As Panel
+        Select Case Id
+            Case 0 : Target = PanAccount
+            Case 1 : Target = PanStatistics
+            Case 2 : Target = PanWardrobe
+            Case Else : Target = PanGtnh
+        End Select
         ShowSectionCards(Target, Animate)
         PanBack.ScrollToHome()
         Select Case Id
+            Case 3
+                RefreshGtnhStatistics(Rebuild:=True)
+                SelectedPaths.Clear()
+                RefreshSelectBar()
             Case 1
                 RefreshStatistics(Rebuild:=True)
             Case 2
@@ -112,6 +125,7 @@ Public Class PageMy
         SetWardrobeAction(MySkin3D.PreviewAction.Idle)
         RefreshAccount()
         RefreshStatistics(Rebuild:=True)
+        RefreshGtnhStatistics(Rebuild:=True)
         '统计信息实时刷新
         If PlayTimeTimer Is Nothing Then
             PlayTimeTimer = New DispatcherTimer With {.Interval = TimeSpan.FromSeconds(1)}
@@ -125,8 +139,10 @@ Public Class PageMy
     End Sub
 
     Private Sub PlayTimeTimer_Tick(sender As Object, e As EventArgs)
-        '只在本分类可见时刷新，避免在账号页做无用功
+        '安装完成后无需重启或重新进入“我的”，GTNH 导航项就应出现。
+        If FrmMyLeft IsNot Nothing AndAlso FrmMyLeft.IsGtnhTabVisible <> GtnhStatisticsIsActivated() Then FrmMyLeft.RefreshGtnhTabVisibility()
         If PanStatistics.Visibility = Visibility.Visible Then RefreshStatistics(Rebuild:=False)
+        If PanGtnh.Visibility = Visibility.Visible Then RefreshGtnhStatistics(Rebuild:=False)
     End Sub
 
 #Region "账号"
@@ -176,7 +192,7 @@ Public Class PageMy
 #Region "统计"
 
     ''' <summary>
-    ''' 刷新 GTNH 汇总、总游戏时长与各版本时长列表。Rebuild 为 False 时只更新文字，避免列表项被反复重建。
+    ''' 刷新总游戏时长与各版本时长列表。Rebuild 为 False 时只更新文字，避免列表项被反复重建。
     ''' </summary>
     Private Sub RefreshStatistics(Rebuild As Boolean)
         '把还在旧格式里的记录迁移到总表；打开或重新进入统计页时，为仍安装着的旧 GTNH 记录补上类型。
@@ -189,18 +205,6 @@ Public Class PageMy
         Next
         LabTotalPlayTime.Text = PlayTimeFormat(Total)
         LabTotalPlayTimeHint.Text = $"已统计 {Entries.Count} 个版本"
-
-        'GTNH 入口采用持久化的一次性激活：首次安装或首次识别到已安装版本后始终显示，不再由版本或时长记录是否存在决定。
-        If Rebuild AndAlso Not GtnhStatisticsIsActivated() Then GtnhStatisticsActivateIfDetected()
-        Dim IsGtnhCardVisible As Boolean = GtnhStatisticsIsActivated()
-        CardGtnh.Visibility = If(IsGtnhCardVisible, Visibility.Visible, Visibility.Collapsed)
-        If IsGtnhCardVisible Then
-            Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
-            LabGtnhTotal.Text = PlayTimeFormat(Gtnh.Total)
-            LabGtnhLaunchCount.Text = $"启动次数  {Gtnh.LaunchCount} 次"
-            LabGtnhLastLaunch.Text = "最后一次启动  " & FormatGtnhLaunchTime(Gtnh.LastLaunch)
-            LabGtnhFirstLaunch.Text = "第一次启动  " & FormatGtnhLaunchTime(Gtnh.FirstLaunch)
-        End If
 
         Dim StructureChanged As Boolean = PlayTimeRows.Count <> Entries.Count
         If Not StructureChanged Then
@@ -219,6 +223,21 @@ Public Class PageMy
                 If PlayTimeRows.TryGetValue(Entry.VersionPath, Item) Then Item.Info = PlayTimeEntryInfo(Entry)
             Next
         End If
+    End Sub
+
+    ''' <summary>
+    ''' 刷新独立的 GTNH 页。只有一次性激活后才允许显示；数据缺失时保留页面并显示零值。
+    ''' </summary>
+    Private Sub RefreshGtnhStatistics(Rebuild As Boolean)
+        If Rebuild AndAlso Not GtnhStatisticsIsActivated() Then GtnhStatisticsActivateIfDetected()
+        If FrmMyLeft IsNot Nothing Then FrmMyLeft.RefreshGtnhTabVisibility()
+        If Not GtnhStatisticsIsActivated() Then Return
+        Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAll()
+        Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
+        LabGtnhTotal.Text = PlayTimeFormat(Gtnh.Total)
+        LabGtnhLaunchCount.Text = $"启动次数  {Gtnh.LaunchCount} 次"
+        LabGtnhLastLaunch.Text = "最后一次启动  " & FormatGtnhLaunchTime(Gtnh.LastLaunch)
+        LabGtnhFirstLaunch.Text = "第一次启动  " & FormatGtnhLaunchTime(Gtnh.FirstLaunch)
     End Sub
 
     ''' <summary>

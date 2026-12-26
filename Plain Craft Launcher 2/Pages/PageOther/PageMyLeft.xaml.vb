@@ -1,12 +1,30 @@
 ''' <summary>
-''' 我的页面的左侧分类：账号、统计、衣柜。
+''' 我的页面的左侧分类：账号、统计、衣柜，以及安装过 GTNH 后出现的独立 GTNH 页。
 ''' </summary>
 Public Class PageMyLeft
 
-    ''' <summary>当前选中的分类：0 账号、1 统计、2 衣柜。</summary>
+    ''' <summary>当前选中的分类：0 账号、1 统计、2 衣柜、3 GTNH。</summary>
     Public PageID As Integer = 0
 
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemAccount.Check, ItemStatistics.Check, ItemWardrobe.Check
+    ''' <summary>GTNH 标签当前是否显示；只取决于一次性持久激活状态。</summary>
+    Public ReadOnly Property IsGtnhTabVisible As Boolean
+        Get
+            Return ItemGtnh IsNot Nothing AndAlso ItemGtnh.Visibility = Visibility.Visible
+        End Get
+    End Property
+
+    Private Sub PageMyLeft_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
+        RefreshGtnhTabVisibility()
+    End Sub
+
+    ''' <summary>按持久激活状态显示或隐藏 GTNH 导航项，并让它使用与卡片相同的站点图标。</summary>
+    Public Sub RefreshGtnhTabVisibility()
+        If ItemGtnh Is Nothing Then Return
+        ItemGtnh.Logo = GetGtnhIconPath()
+        ItemGtnh.Visibility = If(GtnhStatisticsIsActivated(), Visibility.Visible, Visibility.Collapsed)
+    End Sub
+
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemAccount.Check, ItemStatistics.Check, ItemWardrobe.Check, ItemGtnh.Check
         '尚未初始化控件属性时 sender.Tag 为 Nothing
         If sender.Tag Is Nothing Then Return
         PageChange(Val(sender.Tag))
@@ -14,6 +32,7 @@ Public Class PageMyLeft
 
     ''' <summary>切换到某个分类。</summary>
     Public Sub PageChange(Id As Integer)
+        If Id = 3 AndAlso Not GtnhStatisticsIsActivated() Then Return
         PageID = Id
         If FrmMy IsNot Nothing Then FrmMy.SetSection(Id)
     End Sub
@@ -25,6 +44,7 @@ Public Class PageMyLeft
             ItemAccount.Checked = True
             ItemStatistics.Checked = False
             ItemWardrobe.Checked = False
+            ItemGtnh.Checked = False
         End If
         If FrmMy IsNot Nothing Then FrmMy.SetSection(0)
     End Sub

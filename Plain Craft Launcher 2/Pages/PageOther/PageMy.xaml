@@ -31,24 +31,6 @@
                     </local:MyCard>
                 </StackPanel>
                 <StackPanel x:Name="PanStatistics" Visibility="Collapsed">
-                    <local:MyCard x:Name="CardGtnh" Margin="0,15,0,15" Title="GTNH" Visibility="Collapsed">
-                        <Grid Margin="25,42,25,24">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="1*" />
-                            </Grid.ColumnDefinitions>
-                            <Image x:Name="GtnhIcon" Width="72" Height="72" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                   Stretch="Uniform" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality" />
-                            <StackPanel Grid.Column="1" Margin="22,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="总时长" FontSize="11.5" Opacity="0.55" />
-                                <TextBlock x:Name="LabGtnhTotal" Text="0 秒" FontSize="26" FontWeight="Bold" Margin="0,1,0,0"
-                                           Foreground="{DynamicResource ColorBrush1}" />
-                                <TextBlock x:Name="LabGtnhLaunchCount" Text="启动次数  0 次" FontSize="12" Margin="0,5,0,0" Opacity="0.68" />
-                                <TextBlock x:Name="LabGtnhLastLaunch" Text="最后一次启动  暂无记录" FontSize="12" Margin="0,2,0,0" Opacity="0.68" />
-                                <TextBlock x:Name="LabGtnhFirstLaunch" Text="第一次启动  暂无记录" FontSize="12" Margin="0,2,0,0" Opacity="0.68" />
-                            </StackPanel>
-                        </Grid>
-                    </local:MyCard>
                     <local:MyCard Margin="0,15,0,15" Title="总游戏时长">
                         <StackPanel Margin="25,42,25,24">
                             <TextBlock x:Name="LabTotalPlayTime" Text="0 秒" FontSize="26" FontWeight="Bold"
@@ -126,6 +108,26 @@
                     </local:MyCard>
                     <local:MyCard Margin="0,0,0,15" Title="我的皮肤">
                         <WrapPanel x:Name="PanWardrobeList" Margin="20,46,10,10" />
+                    </local:MyCard>
+                </StackPanel>
+                <StackPanel x:Name="PanGtnh" Visibility="Collapsed">
+                    <local:MyCard x:Name="CardGtnh" Margin="0,15,0,15" Title="GTNH">
+                        <Grid Margin="25,42,25,24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="1*" />
+                            </Grid.ColumnDefinitions>
+                            <Image x:Name="GtnhIcon" Width="72" Height="72" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                   Stretch="Uniform" SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <StackPanel Grid.Column="1" Margin="22,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="总时长" FontSize="11.5" Opacity="0.55" />
+                                <TextBlock x:Name="LabGtnhTotal" Text="0 秒" FontSize="26" FontWeight="Bold" Margin="0,1,0,0"
+                                           Foreground="{DynamicResource ColorBrush1}" />
+                                <TextBlock x:Name="LabGtnhLaunchCount" Text="启动次数  0 次" FontSize="12" Margin="0,5,0,0" Opacity="0.68" />
+                                <TextBlock x:Name="LabGtnhLastLaunch" Text="最后一次启动  暂无记录" FontSize="12" Margin="0,2,0,0" Opacity="0.68" />
+                                <TextBlock x:Name="LabGtnhFirstLaunch" Text="第一次启动  暂无记录" FontSize="12" Margin="0,2,0,0" Opacity="0.68" />
+                            </StackPanel>
+                        </Grid>
                     </local:MyCard>
                 </StackPanel>
             </Grid>
