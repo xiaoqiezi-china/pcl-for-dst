@@ -11,9 +11,26 @@ Public Class MySkin
         End Get
         Set(value As String)
             _Address = value
-            ToolTip = If(_Address = "", "加载中", "点击更换皮肤（右键查看更多选项）")
+            UpdateAvatarToolTip()
         End Set
     End Property
+
+    ''' <summary>头像点击用途的自定义提示；为空时沿用皮肤设置的默认提示。</summary>
+    Public Property ActionToolTip As String
+        Get
+            Return _ActionToolTip
+        End Get
+        Set(value As String)
+            _ActionToolTip = If(value, "").Trim()
+            UpdateAvatarToolTip()
+        End Set
+    End Property
+    Private _ActionToolTip As String = ""
+
+    ''' <summary>皮肤地址加载完成会刷新提示，自定义用途的文字不能被默认文案覆盖。</summary>
+    Private Sub UpdateAvatarToolTip()
+        ToolTip = If(_ActionToolTip <> "", _ActionToolTip, If(_Address = "", "加载中", "点击更换皮肤（右键查看更多选项）"))
+    End Sub
     Public Loader As LoaderTask(Of (String, String), String)
 
 

@@ -30,6 +30,15 @@ Public Class PageMyLeft
         PageChange(Val(sender.Tag))
     End Sub
 
+    ''' <summary>
+    ''' 从启动页头像进入「我的 → 统计」。通过现有页面切换建立实例，再选择统计分类。
+    ''' </summary>
+    Public Shared Sub OpenStatisticsPage()
+        If FrmMain Is Nothing OrElse PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return
+        FrmMain.PageChange(FormMain.PageType.My)
+        If FrmMyLeft IsNot Nothing Then FrmMyLeft.PageChange(1)
+    End Sub
+
     ''' <summary>切换到某个分类。</summary>
     Public Sub PageChange(Id As Integer)
         If Id = 3 AndAlso Not GtnhStatisticsIsActivated() Then Return

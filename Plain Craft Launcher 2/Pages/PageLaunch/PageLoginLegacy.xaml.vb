@@ -5,11 +5,11 @@ Public Class PageLoginLegacy
     Public Sub New()
         InitializeComponent()
         Skin.Loader = PageLaunchLeft.SkinLegacy
+        Skin.ActionToolTip = "左键查看统计数据"
     End Sub
     Private Sub PageLoginLegacy_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         Skin.Loader.Start()
-        '头像点击已改为进入「我的」，不再提示更换皮肤；同时避免切换页面时气泡闪到屏幕左上角
-        ToolTipService.SetIsEnabled(Skin, False)
+        ToolTipService.SetIsEnabled(Skin, True)
     End Sub
 
     Public IsReloaded As Boolean = False
@@ -69,9 +69,8 @@ Public Class PageLoginLegacy
         RunInUi(Sub() PanMain.InvalidateMeasure(), True) '由于 WPF 的 Bug，它不一定会自动更新 HintChinese 的大小（#6627）
     End Sub
     Private Sub Skin_Click() Handles Skin.Click
-        '头像改为进入「我的」页面，不再跳转皮肤设置
-        If PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return
-        FrmMain.PageChange(FormMain.PageType.My)
+        '头像左键直达「我的 → 统计」，与悬浮提示一致。
+        PageMyLeft.OpenStatisticsPage()
     End Sub
 
 End Class
