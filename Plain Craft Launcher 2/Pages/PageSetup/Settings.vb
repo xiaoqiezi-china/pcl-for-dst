@@ -223,7 +223,8 @@ Public Class Settings
         New Setting("DstGameOverlayShowDuration", True, Source:=Sources.AppData), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
         New Setting("DstGameOverlayDurationFormat", 0, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
         New Setting("DstGameOverlayShowBackground", True, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗是否绘制背景；False 时仅显示文字
-        New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否启用彩色RGB光效：文字流动多色光谱并带同色系柔和光晕；关闭时运行用主题主色、未运行用灰色且无光效
+        New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '文字彩色开关：开启时前景使用流动多色RGB光谱；关闭时使用DstGameOverlayTextColor实色，与发光开关互相独立
+        New Setting("DstGameOverlayTextRgbGlowEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '文字发光开关：开启时文字外叠加流动彩色RGB光晕；关闭时移除Effect；旧版单开关开启状态首次升级时复制到本项
         New Setting("DstGameOverlayFontFamily", "Consolas", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字体族名称
         New Setting("DstGameOverlayFontSize", 18, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字号（8..48）
         New Setting("DstGameOverlayTextColor", &H4A3D34, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '普通文字颜色，WinAPI COLORREF（0x00BBGGRR），默认 #343D4A；启用RGB光效时由流动光谱覆盖
@@ -415,6 +416,19 @@ Public Class Settings
 
     ''' <summary>把旧版本误存于 Setup.ini 的同名悬浮窗键迁到 AppData；跟随坐标旧千分比换算为百分比。</summary>
     Private Shared Function TryMigrateGameOverlaySetting(Key As String, DefaultValue As String) As String
+        If Key = "DstGameOverlayTextRgbGlowEnabled" Then
+            '旧版本只有一个RGB开关，同时控制彩色和发光；升级时沿用旧开关状态作为发光初值，之后两项独立保存。
+            Dim OverlayFile As String = GameOverlayDataPath()
+            Dim PreviousRgb As String = ReadIni(OverlayFile, "DstGameOverlayTextRgbEnabled", "")
+            If PreviousRgb <> "" Then
+                Dim WasEnabled As Boolean
+                If Boolean.TryParse(PreviousRgb, WasEnabled) Then
+                    Dim Migrated As String = WasEnabled.ToString()
+                    WriteIni(OverlayFile, Key, Migrated)
+                    Return Migrated
+                End If
+            End If
+        End If
         If Key = "DstGameOverlayBackgroundColor" Then
             '旧版本把背景颜色拆成 R/G/B 三键：首次升级时合成 COLORREF 并移除旧键，保留用户原选择。
             Dim OverlayFile As String = GameOverlayDataPath()

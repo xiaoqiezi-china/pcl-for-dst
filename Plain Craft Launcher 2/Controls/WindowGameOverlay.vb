@@ -51,6 +51,8 @@ Public Class WindowGameOverlay
     }
     Private _RgbPhaseStartTicks As Long = Stopwatch.GetTimestamp()
     Private _RgbLightEnabled As Boolean = False
+    Private _RgbColorEnabled As Boolean = False
+    Private _RgbGlowEnabled As Boolean = False
     Private ReadOnly BackgroundScaleTransform As New ScaleTransform(1, 1)
     Private ReadOnly BackgroundShadowScaleTransform As New ScaleTransform(1, 1)
     Private ReadOnly CardCompensationTransform As New ScaleTransform(1, 1)
@@ -331,9 +333,13 @@ Public Class WindowGameOverlay
     ''' <summary>按设置刷新文字光效、字体、背景可见/背景色/模糊及整体/背景缩放。文字大小独立于背景缩放。</summary>
     Friend Sub RefreshAppearance()
         Dim ShowBackground As Boolean = Settings.Get(Of Boolean)("DstGameOverlayShowBackground")
-        Dim EnableRgb As Boolean = Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled")
-        If EnableRgb AndAlso Not _RgbLightEnabled Then _RgbPhaseStartTicks = Stopwatch.GetTimestamp()
-        _RgbLightEnabled = EnableRgb
+        Dim EnableRgbColor As Boolean = Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled")
+        Dim EnableRgbGlow As Boolean = Settings.Get(Of Boolean)("DstGameOverlayTextRgbGlowEnabled")
+        Dim EnableRgbAnimation As Boolean = EnableRgbColor OrElse EnableRgbGlow
+        If EnableRgbAnimation AndAlso Not _RgbLightEnabled Then _RgbPhaseStartTicks = Stopwatch.GetTimestamp()
+        _RgbColorEnabled = EnableRgbColor
+        _RgbGlowEnabled = EnableRgbGlow
+        _RgbLightEnabled = EnableRgbAnimation
         If _RgbLightEnabled Then
             UpdateRgbLighting()
             If IsVisible Then RgbTimer.Start()
@@ -427,21 +433,27 @@ Public Class WindowGameOverlay
         Height = EnvelopeHeight * _OverallScale
     End Sub
 
-    ''' <summary>彩色RGB开启时文字使用同时可见多色的流动光谱，并叠加同色系柔和光晕；关闭时恢复主题前景且不留光效。</summary>
+    ''' <summary>文字彩色与发光互相独立：彩色只控制流动光谱前景，发光只控制RGB DropShadow光晕；关闭彩色时仍使用调色盘选择的文字实色。</summary>
     Private Sub ApplyTextForeground(Running As Boolean)
+        If _RgbColorEnabled Then
+            DurationText.Foreground = RgbGradient
+        Else
+            Dim ChosenColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayTextColor"))
+            Dim TextBrush As New SolidColorBrush(ChosenColor)
+            TextBrush.Freeze()
+            DurationText.Foreground = TextBrush
+        End If
+        If _RgbGlowEnabled Then
+            DurationText.Effect = RgbGlow
+        Else
+            DurationText.Effect = Nothing
+        End If
         If _RgbLightEnabled Then
             UpdateRgbLighting()
-            DurationText.Foreground = RgbGradient
-            DurationText.Effect = RgbGlow
-            If IsVisible Then RgbTimer.Start()
-            Return
+            If IsVisible Then RgbTimer.Start() Else RgbTimer.Stop()
+        Else
+            RgbTimer.Stop()
         End If
-        RgbTimer.Stop()
-        DurationText.Effect = Nothing
-        Dim ChosenColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayTextColor"))
-        Dim TextBrush As New SolidColorBrush(ChosenColor)
-        TextBrush.Freeze()
-        DurationText.Foreground = TextBrush
     End Sub
 
     ''' <summary>约30fps推进色相：七个色标横跨整段文字，相邻色标相差60°，整个光谱4.8s循环一周；光晕取时间相位偏移后的饱和色。</summary>

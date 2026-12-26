@@ -78,6 +78,7 @@ Public Class PageGameOverlaySetup
         Try
             SwitchOverlayBackground.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowBackground"), False)
             SwitchOverlayTextRgb.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled"), False)
+            SwitchOverlayTextRgbGlow.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbGlowEnabled"), False)
             SwitchOverlayBackgroundBlur.SetOn(Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur"), False)
             SliderOverlayFontSize.Value = ClampSetting("DstGameOverlayFontSize", 8, 48, 18) - 8
             SliderOverlayOverallScale.Value = ClampSetting("DstGameOverlayOverallScale", 50, 200, 100) - 50
@@ -149,6 +150,10 @@ Public Class PageGameOverlaySetup
     Private Sub SwitchOverlayTextRgb_Changed(sender As Object, user As Boolean) Handles SwitchOverlayTextRgb.Changed
         If Not user Then Return
         Settings.Set("DstGameOverlayTextRgbEnabled", SwitchOverlayTextRgb.IsOn)
+    End Sub
+    Private Sub SwitchOverlayTextRgbGlow_Changed(sender As Object, user As Boolean) Handles SwitchOverlayTextRgbGlow.Changed
+        If Not user Then Return
+        Settings.Set("DstGameOverlayTextRgbGlowEnabled", SwitchOverlayTextRgbGlow.IsOn)
     End Sub
     Private Sub SwitchOverlayBackgroundBlur_Changed(sender As Object, user As Boolean) Handles SwitchOverlayBackgroundBlur.Changed
         If Not user Then Return
