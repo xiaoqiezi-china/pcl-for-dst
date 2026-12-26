@@ -138,7 +138,7 @@ Public Class PageOtherTest
 
     ''' <summary>按页面进入顺序让新卡片的每个控件依次淡入并回弹到原位。</summary>
     Private Sub PlayGameOverlayEntrance()
-        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, ComboGameOverlayMoveMode, BtnGameOverlaySetup}
+        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, ComboGameOverlayMoveMode, BtnGameOverlaySetup, BtnGameOverlayHelp}
         Dim Animations As New List(Of AniData)
         Dim Delay As Integer = 40
         For Each Control In Controls
@@ -180,6 +180,16 @@ Public Class PageOtherTest
         '图标悬停气泡在切页时不留在旧位置，回到本页后再由原生悬停恢复。
         PageMyLeft.DismissToolTipBeforeNavigation(BtnGameOverlaySetup)
         FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.GameOverlaySetup})
+    End Sub
+
+    Private Sub BtnGameOverlayHelp_Click(sender As Object, e As EventArgs) Handles BtnGameOverlayHelp.Click
+        Dim HelpText As String =
+            "始终显示: 悬浮窗将始终显示" & vbCrLf &
+            "当游戏启动时:当游戏启动后悬浮窗才会显示" & vbCrLf &
+            "自由移动:悬浮窗可以在全局坐标上随意移动" & vbCrLf &
+            "跟随游戏:悬浮窗将跟随游戏窗口，拖动时改变相对位置(支持多窗口)" & vbCrLf & vbCrLf &
+            "右键悬浮窗可以打开菜单，滚轮可以缩放悬浮窗，部分标签可通过双击切换模式"
+        MyMsgBox(HelpText, "悬浮窗说明", "我知道了")
     End Sub
 
 #End Region

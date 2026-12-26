@@ -231,7 +231,7 @@ Public Class Settings
         New Setting("DstGameOverlayBackgroundColor", &HFFFFFF, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '背景卡片颜色，WinAPI COLORREF，默认白色；始终以该实色绘制背景（不再提供毛玻璃/液态玻璃）
         New Setting("DstGameOverlayOverallScale", 100, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗整体缩放百分比（50..200），包括文字、背景和阴影留白
         New Setting("DstGameOverlayBackgroundScale", 65, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景层缩放百分比（15..150），默认65%，文字不随背景缩放
-        New Setting("DstGameOverlayMoveMode", "free", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：free=自由移动，follow=跟随游戏
+        New Setting("DstGameOverlayMoveMode", "follow", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：follow=跟随游戏（默认），free=自由移动
         New Setting("DstGameOverlayFollowXPercent", 82.0, Source:=Sources.AppData), '跟随游戏时悬浮窗中心相对游戏窗口宽度的百分比（0..100，可带小数）
         New Setting("DstGameOverlayFollowYPercent", 16.0, Source:=Sources.AppData), '跟随游戏时悬浮窗中心相对游戏窗口高度的百分比（0..100，可带小数）
         New Setting("DstGameOverlayHasFreePosition", False, Source:=Sources.AppData), '是否已保存过自由移动模式的绝对屏幕位置

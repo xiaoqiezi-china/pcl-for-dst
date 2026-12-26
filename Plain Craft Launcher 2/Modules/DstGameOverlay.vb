@@ -209,7 +209,7 @@ Friend Module DstGameOverlay
 #Region "自由移动 / 跟随游戏"
 
     Private Function GetMoveMode() As String
-        Dim Mode As String = If(Settings.Get(Of String)("DstGameOverlayMoveMode"), "free").Trim().ToLowerInvariant()
+        Dim Mode As String = If(Settings.Get(Of String)("DstGameOverlayMoveMode"), "follow").Trim().ToLowerInvariant()
         Return If(Mode = "follow", "follow", "free")
     End Function
 
