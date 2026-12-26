@@ -243,8 +243,8 @@ Public Class PageMy
         PanGtnhBestData.Visibility = Visibility.Collapsed
         LabGtnhBestStatus.Text = "正在读取任务书进度…"
         LabGtnhBestStatus.Visibility = Visibility.Visible
+        CardGtnhProgressStatus.Visibility = Visibility.Visible
         LabGtnhQuestStatus.Text = "正在读取任务书进度…"
-        LabGtnhQuestStatus.Visibility = Visibility.Visible
         PanGtnhProgressTree.Children.Clear()
         RunInNewThread(
         Sub()
@@ -304,102 +304,115 @@ Public Class PageMy
         Return String.Join(" · ", Parts)
     End Function
 
+    ''' <summary>
+    ''' 使用 PCL 原生的可折叠 MyCard 建立“GTNH 版本 → 存档”分组，玩家作为组内原生 MyListItem 行。
+    ''' 箭头、悬停、展开动画与高度处理全部由 MyCard 负责；本页不绘制自定义折叠符号。
+    ''' </summary>
     Private Sub BuildGtnhQuestProgressTree()
         PanGtnhProgressTree.Children.Clear()
         If GtnhProgressData Is Nothing Then Return
         If GtnhProgressData.Versions.Count = 0 Then
+            CardGtnhProgressStatus.Visibility = Visibility.Visible
             LabGtnhQuestStatus.Text = "未找到 GTNH 版本或存档"
-            LabGtnhQuestStatus.Visibility = Visibility.Visible
             Return
         End If
-        LabGtnhQuestStatus.Visibility = Visibility.Collapsed
+        CardGtnhProgressStatus.Visibility = Visibility.Collapsed
         For Each Version As GtnhProgressVersion In GtnhProgressData.Versions
-            Dim VersionKey As String = Version.VersionPath
-            Dim VersionOpen As Boolean = GtnhExpandedVersions.Contains(VersionKey)
-            Dim VersionRow As New MyListItem With {
-                .Type = MyListItem.CheckType.Clickable,
-                .Height = 44,
-                .Logo = GetGtnhIconPath(),
-                .Title = If(VersionOpen, "▼ ", "▶ ") & Version.VersionName,
-                .Info = Version.Saves.Count & " 个存档",
-                .Margin = New Thickness(0, 0, 0, 4)
-            }
-            AddHandler VersionRow.Click, Sub(sender As Object, e As MouseButtonEventArgs)
-                                                ToggleGtnhVersion(VersionKey)
-                                            End Sub
-            PanGtnhProgressTree.Children.Add(VersionRow)
-            If Not VersionOpen Then Continue For
-            Dim VersionPanel As New StackPanel With {.Margin = New Thickness(24, 0, 0, 5)}
-            PanGtnhProgressTree.Children.Add(VersionPanel)
-            If Version.Saves.Count = 0 Then
-                VersionPanel.Children.Add(GtnhProgressHint("没有存档"))
-                Continue For
-            End If
-            For Each Save As GtnhProgressSave In Version.Saves
-                Dim SaveKey As String = VersionKey & "|" & Save.SavePath
-                Dim SaveOpen As Boolean = GtnhExpandedSaves.Contains(SaveKey)
-                Dim SaveInfo As String
-                If Save.Readable Then
-                    SaveInfo = Save.Players.Count & " 名玩家"
-                ElseIf Save.ErrorText <> "" Then
-                    SaveInfo = "读取失败"
-                Else
-                    SaveInfo = "没有任务书进度"
-                End If
-                Dim SaveRow As New MyListItem With {
-                    .Type = MyListItem.CheckType.Clickable,
-                    .Height = 42,
-                    .Title = If(SaveOpen, "▼ ", "▶ ") & Save.SaveName,
-                    .Info = SaveInfo,
-                    .Margin = New Thickness(0, 0, 0, 3)
-                }
-                AddHandler SaveRow.Click, Sub(sender As Object, e As MouseButtonEventArgs)
-                                                ToggleGtnhSave(SaveKey)
-                                            End Sub
-                VersionPanel.Children.Add(SaveRow)
-                If Not SaveOpen Then Continue For
-                Dim SavePanel As New StackPanel With {.Margin = New Thickness(24, 0, 0, 6)}
-                VersionPanel.Children.Add(SavePanel)
-                If Not Save.Readable Then
-                    SavePanel.Children.Add(GtnhProgressHint(If(Save.ErrorText <> "", "读取这个存档的任务书失败", "这个存档没有任务书进度")))
-                    Continue For
-                End If
-                If Save.Players.Count = 0 Then
-                    SavePanel.Children.Add(GtnhProgressHint("没有可显示的任务进度"))
-                    Continue For
-                End If
-                For Each Player As GtnhQuestPlayerProgress In Save.Players
-                    SavePanel.Children.Add(New MyListItem With {
-                        .Type = MyListItem.CheckType.None,
-                        .Height = 46,
-                        .Title = Player.PlayerName,
-                        .Info = GtnhPlayerProgressInfo(Player),
-                        .IsMouseOverAnimationEnabled = False,
-                        .Margin = New Thickness(0, 0, 0, 2)
-                    })
-                Next
-            Next
+            PanGtnhProgressTree.Children.Add(BuildGtnhVersionCard(Version))
         Next
     End Sub
+
+    Private Function GtnhCardContentPanel(Left As Double, Right As Double) As StackPanel
+        Return New StackPanel With {
+            .Margin = New Thickness(Left, MyCard.SwapedHeight, Right, 0),
+            .VerticalAlignment = VerticalAlignment.Top,
+            .RenderTransform = New TranslateTransform(0, 0)
+        }
+    End Function
+
+    ''' <summary>一个 GTNH 版本就是一张原生分组卡片，展开时才建立该版本的全部存档卡片。</summary>
+    Private Function BuildGtnhVersionCard(Version As GtnhProgressVersion) As MyCard
+        Dim VersionKey As String = Version.VersionPath
+        Dim Content As StackPanel = GtnhCardContentPanel(20, 18)
+        Dim Card As New MyCard With {.Title = Version.VersionName, .Margin = New Thickness(0, 0, 0, 15)}
+        Card.Children.Add(Content)
+        Card.SwapControl = Content
+        Card.SetContentBuilder(Sub(Stack As Panel)
+                                   If Version.Saves.Count = 0 Then
+                                       Stack.Children.Add(GtnhProgressHint("没有存档"))
+                                       Return
+                                   End If
+                                   For Each Save As GtnhProgressSave In Version.Saves
+                                       Stack.Children.Add(BuildGtnhSaveCard(VersionKey, Save))
+                                   Next
+                                   Stack.Children.Add(New FrameworkElement With {.Height = 8})
+                               End Sub)
+        'MyCard 默认展开；持久化的展开集合含它时立即构建内容，否则使用原生折叠态。
+        If GtnhExpandedVersions.Contains(VersionKey) Then
+            Card.BuildContent()
+        Else
+            Card.IsSwapped = True
+        End If
+        AddHandler Card.Swap, Sub(sender As Object, e As RouteEventArgs)
+                                  If Card.IsSwapped Then
+                                      GtnhExpandedVersions.Remove(VersionKey)
+                                  Else
+                                      GtnhExpandedVersions.Add(VersionKey)
+                                  End If
+                              End Sub
+        Return Card
+    End Function
+
+    ''' <summary>版本内每个存档同样是原生 MyCard；展开后按玩家数据生成普通的 PCL 列表行。</summary>
+    Private Function BuildGtnhSaveCard(VersionKey As String, Save As GtnhProgressSave) As MyCard
+        Dim SaveKey As String = VersionKey & "|" & Save.SavePath
+        Dim Content As StackPanel = GtnhCardContentPanel(16, 12)
+        Dim Card As New MyCard With {.Title = Save.SaveName, .Margin = New Thickness(0, 0, 0, 12)}
+        Card.Children.Add(Content)
+        Card.SwapControl = Content
+        Card.SetContentBuilder(Sub(Stack As Panel)
+                                   If Not Save.Readable Then
+                                       Stack.Children.Add(GtnhProgressHint(If(Save.ErrorText <> "", "读取这个存档的任务书失败", "这个存档没有任务书进度")))
+                                       Return
+                                   End If
+                                   If Save.Players.Count = 0 Then
+                                       Stack.Children.Add(GtnhProgressHint("没有可显示的任务进度"))
+                                       Return
+                                   End If
+                                   For Each Player As GtnhQuestPlayerProgress In Save.Players
+                                       Stack.Children.Add(New MyListItem With {
+                                           .Type = MyListItem.CheckType.None,
+                                           .Height = 42,
+                                           .Title = Player.PlayerName,
+                                           .Info = GtnhPlayerProgressInfo(Player),
+                                           .IsMouseOverAnimationEnabled = False,
+                                           .Margin = New Thickness(0, 0, 0, 2)
+                                       })
+                                   Next
+                               End Sub)
+        If GtnhExpandedSaves.Contains(SaveKey) Then
+            Card.BuildContent()
+        Else
+            Card.IsSwapped = True
+        End If
+        AddHandler Card.Swap, Sub(sender As Object, e As RouteEventArgs)
+                                  If Card.IsSwapped Then
+                                      GtnhExpandedSaves.Remove(SaveKey)
+                                  Else
+                                      GtnhExpandedSaves.Add(SaveKey)
+                                  End If
+                              End Sub
+        Return Card
+    End Function
 
     Private Function GtnhProgressHint(Text As String) As TextBlock
         Return New TextBlock With {
             .Text = Text,
             .FontSize = 11.5,
             .Opacity = 0.5,
-            .Margin = New Thickness(8, 5, 0, 8)
+            .Margin = New Thickness(8, 5, 0, 10)
         }
     End Function
-
-    Private Sub ToggleGtnhVersion(Key As String)
-        If Not GtnhExpandedVersions.Add(Key) Then GtnhExpandedVersions.Remove(Key)
-        BuildGtnhQuestProgressTree()
-    End Sub
-
-    Private Sub ToggleGtnhSave(Key As String)
-        If Not GtnhExpandedSaves.Add(Key) Then GtnhExpandedSaves.Remove(Key)
-        BuildGtnhQuestProgressTree()
-    End Sub
 
     ''' <summary>齿轮打开现有输入弹窗；不存在时由业务校验保留弹窗并触发红色边框与错误文案。留空确定清除指定，恢复搜索全部玩家。</summary>
     Private Sub BtnGtnhBestFilter_Click(sender As Object, e As RoutedEventArgs) Handles BtnGtnhBestFilter.Click

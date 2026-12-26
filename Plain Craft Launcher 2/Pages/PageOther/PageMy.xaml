@@ -150,13 +150,14 @@
                                                 ToolTip="指定玩家" IsEnabled="False" />
                         </Grid>
                     </local:MyCard>
-                    <local:MyCard Margin="0,0,0,15" Title="GTNH 任务进度">
+                    <local:MyCard x:Name="CardGtnhProgressStatus" Margin="0,0,0,15" Title="GTNH 任务进度">
                         <StackPanel Margin="20,44,18,18">
                             <TextBlock x:Name="LabGtnhQuestStatus" Text="正在读取任务书进度…" FontSize="12" Opacity="0.55"
                                        Margin="10,2,0,12" TextWrapping="Wrap" />
-                            <StackPanel x:Name="PanGtnhProgressTree" />
                         </StackPanel>
                     </local:MyCard>
+                    <!--版本、存档与玩家组使用与下载页相同的原生 MyCard 折叠组和 MyListItem 行，由代码按真实数据建立。-->
+                    <StackPanel x:Name="PanGtnhProgressTree" />
                 </StackPanel>
             </Grid>
         </local:MyScrollViewer>
