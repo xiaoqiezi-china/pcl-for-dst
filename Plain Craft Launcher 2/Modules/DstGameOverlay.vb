@@ -449,9 +449,7 @@ Friend Module DstGameOverlay
         If MaxLeft < GameRect.Left Then DesiredLeft = GameRect.Left Else DesiredLeft = Math.Max(GameRect.Left, Math.Min(MaxLeft, DesiredLeft))
         If MaxTop < GameRect.Top Then DesiredTop = GameRect.Top Else DesiredTop = Math.Max(GameRect.Top, Math.Min(MaxTop, DesiredTop))
         Dim AboveGame = GetWindow(GameWindow, GW_HWNDPREV)
-        '毛玻璃底层是紧贴悬浮窗下方的独立原生窗口，同样视为悬浮窗仍位于游戏正上方。
-        Dim BackdropHandle As IntPtr = If(_Window IsNot Nothing, _Window.FrostedBackdropHandle, IntPtr.Zero)
-        Dim AlreadyDirectlyAbove As Boolean = AboveGame = OverlayHandle OrElse (BackdropHandle <> IntPtr.Zero AndAlso AboveGame = BackdropHandle)
+        Dim AlreadyDirectlyAbove As Boolean = AboveGame = OverlayHandle
         Dim PositionSame As Boolean = (OverlayRect.Left = DesiredLeft AndAlso OverlayRect.Top = DesiredTop)
         If PositionSame AndAlso AlreadyDirectlyAbove Then Return
         Dim Flags As UInteger = SWP_NOSIZE Or SWP_NOACTIVATE Or SWP_NOOWNERZORDER
@@ -464,7 +462,6 @@ Friend Module DstGameOverlay
         End If
         'SetWindowPos 把悬浮窗插到“原本紧邻游戏上方的窗口”之后，即游戏的正上方：不置顶，用户的其他前台窗口仍可遮挡。
         SetWindowPos(OverlayHandle, InsertAfter, DesiredLeft, DesiredTop, 0, 0, Flags)
-        If _Window IsNot Nothing Then _Window.RefreshFrostedPlacement()
     End Sub
 
     ''' <summary>跟随模式中完成一次鼠标拖动：以实际前台锁定游戏的窗口矩形重算中心相对坐标并保存。</summary>

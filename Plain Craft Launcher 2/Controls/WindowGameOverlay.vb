@@ -18,17 +18,6 @@ Public Class WindowGameOverlay
     Private Const ShadowPadding As Double = 14
     Private Const CardHorizontalPadding As Double = 12
     Private Const CardVerticalPadding As Double = 12
-    'Acrylic 的 GradientColor 是 AABBGGRR；强度同时提高着色灰度与Alpha：低强度是薄而通透的浅灰雾，高强度趋近乳白。
-    Private Const FrostedMinGray As Integer = 204
-    Private Const FrostedMaxGray As Integer = 255
-    Private Const FrostedMinAlpha As Integer = 8
-    Private Const FrostedMaxAlpha As Integer = 200
-    Private Const WS_EX_TRANSPARENT As Integer = &H20
-    Private Const WS_EX_TOOLWINDOW As Integer = &H80
-    Private Const BackdropWindowStyle As UInteger = &H80000004UI
-    Private Const NativeSWP_NOACTIVATE As UInteger = &H10UI
-    Private Const NativeSWP_SHOWWINDOW As UInteger = &H40UI
-    Private Const NativeSWP_NOOWNERZORDER As UInteger = &H200UI
     Private Const FastRefreshMilliseconds As Integer = 33
     Private Const NormalRefreshMilliseconds As Integer = 100
     Private Const GWL_EXSTYLE As Integer = -20
@@ -44,9 +33,6 @@ Public Class WindowGameOverlay
 
     Private ReadOnly DurationTimer As DispatcherTimer
     Private ReadOnly RgbTimer As DispatcherTimer
-    Private _FrostedWindow As Window = Nothing
-    Private _FrostedBackdropHandle As IntPtr = IntPtr.Zero
-    Private ReadOnly FrostedSyncTimer As DispatcherTimer
     Private ReadOnly OverlayContextMenu As ContextMenu
     Private Const OverallZoomWheelStep As Integer = 5
     Private Const RgbRefreshMilliseconds As Integer = 33
@@ -57,12 +43,6 @@ Public Class WindowGameOverlay
         .MappingMode = BrushMappingMode.RelativeToBoundingBox,
         .SpreadMethod = GradientSpreadMethod.Pad
     }
-    Private ReadOnly LiquidGradient As New LinearGradientBrush
-    Private ReadOnly LiquidBorderBrush As New LinearGradientBrush
-    Private ReadOnly LiquidTranslate As New TranslateTransform
-    Private ReadOnly LiquidTimer As DispatcherTimer
-    Private _LiquidGlassActive As Boolean = False
-    Private _LiquidPhaseStartTicks As Long = Stopwatch.GetTimestamp()
     Private ReadOnly RgbGlow As New DropShadowEffect With {
         .Color = Colors.Red,
         .BlurRadius = 18,
@@ -81,7 +61,6 @@ Public Class WindowGameOverlay
     Private _CardWidth As Double = CardWidth
     Private _CardHeight As Double = CardHeight
     Private _BackgroundScale As Double = 1.0
-    Private _FrostedActive As Boolean = False
     Private ShowDuration As Boolean = True
     Private DurationFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
     Private HasRenderedState As Boolean = False
@@ -109,12 +88,6 @@ Public Class WindowGameOverlay
             Return _IsExitAnimating
         End Get
     End Property
-    ''' <summary>毛玻璃使用独立原生底层窗口时它的HWND；非毛玻璃或未创建时为0，供跟随定位维持Z-order。</summary>
-    Friend ReadOnly Property FrostedBackdropHandle As IntPtr
-        Get
-            Return _FrostedBackdropHandle
-        End Get
-    End Property
 
     <DllImport("user32.dll", EntryPoint:="GetWindowLongW")>
     Private Shared Function GetWindowLong(hWnd As IntPtr, nIndex As Integer) As Integer
@@ -123,67 +96,6 @@ Public Class WindowGameOverlay
     Private Shared Function SetWindowLong(hWnd As IntPtr, nIndex As Integer, dwNewLong As Integer) As Integer
     End Function
 
-
-    <StructLayout(LayoutKind.Sequential)>
-    Private Structure AccentPolicy
-        Public AccentState As Integer
-        Public AccentFlags As Integer
-        Public GradientColor As UInteger
-        Public AnimationId As Integer
-    End Structure
-    <StructLayout(LayoutKind.Sequential)>
-    Private Structure WindowCompositionAttributeData
-        Public Attribute As Integer
-        Public Data As IntPtr
-        Public SizeOfData As Integer
-    End Structure
-    <StructLayout(LayoutKind.Sequential)>
-    Private Structure WindowRect
-        Public Left As Integer
-        Public Top As Integer
-        Public Right As Integer
-        Public Bottom As Integer
-        Public ReadOnly Property Width As Integer
-            Get
-                Return Right - Left
-            End Get
-        End Property
-        Public ReadOnly Property Height As Integer
-            Get
-                Return Bottom - Top
-            End Get
-        End Property
-    End Structure
-    <DllImport("user32.dll", EntryPoint:="SetWindowCompositionAttribute")>
-    Private Shared Function SetWindowCompositionAttribute(hWnd As IntPtr, ByRef Data As WindowCompositionAttributeData) As Integer
-    End Function
-    <DllImport("user32.dll")>
-    Private Shared Function GetWindowRect(hWnd As IntPtr, ByRef Rect As WindowRect) As <MarshalAs(UnmanagedType.Bool)> Boolean
-    End Function
-    <DllImport("gdi32.dll")>
-    Private Shared Function CreateRoundRectRgn(Left As Integer, Top As Integer, Right As Integer, Bottom As Integer, Width As Integer, Height As Integer) As IntPtr
-    End Function
-    <DllImport("user32.dll")>
-    Private Shared Function SetWindowRgn(hWnd As IntPtr, RegionHandle As IntPtr, <MarshalAs(UnmanagedType.Bool)> Redraw As Boolean) As Integer
-    End Function
-    <DllImport("gdi32.dll")>
-    Private Shared Function DeleteObject(ObjectHandle As IntPtr) As <MarshalAs(UnmanagedType.Bool)> Boolean
-    End Function
-    <DllImport("dwmapi.dll")>
-    Private Shared Function DwmSetWindowAttribute(hWnd As IntPtr, Attribute As Integer, ByRef Value As Integer, ValueSize As Integer) As Integer
-    End Function
-    <DllImport("user32.dll", EntryPoint:="CreateWindowExW", CharSet:=CharSet.Unicode, SetLastError:=True)>
-    Private Shared Function CreateWindowEx(dwExStyle As UInteger, lpClassName As String, lpWindowName As String, dwStyle As UInteger, X As Integer, Y As Integer, Width As Integer, Height As Integer, hWndParent As IntPtr, hMenu As IntPtr, hInstance As IntPtr, lpParam As IntPtr) As IntPtr
-    End Function
-    <DllImport("user32.dll")>
-    Private Shared Function DestroyWindow(hWnd As IntPtr) As <MarshalAs(UnmanagedType.Bool)> Boolean
-    End Function
-    <DllImport("user32.dll")>
-    Private Shared Function ShowWindow(hWnd As IntPtr, nCmdShow As Integer) As <MarshalAs(UnmanagedType.Bool)> Boolean
-    End Function
-    <DllImport("user32.dll")>
-    Private Shared Function SetWindowPos(hWnd As IntPtr, hWndInsertAfter As IntPtr, X As Integer, Y As Integer, cx As Integer, cy As Integer, uFlags As UInteger) As <MarshalAs(UnmanagedType.Bool)> Boolean
-    End Function
 
     Public Sub New(Optional ShowDuration As Boolean = True, Optional DurationFormat As Integer = 0)
         '窗口只作为承载画布，实际显示的圆角背景和文字都是独立的 WPF 元素。
@@ -277,39 +189,8 @@ Public Class WindowGameOverlay
         For Index = 0 To 6
             RgbGradient.GradientStops.Add(New GradientStop(Colors.Red, Index / 6.0))
         Next
-        '液态玻璃：真实的系统背后模糊保留，WPF叠加缓慢流动的斜向镜面高光、冷色折射边与柔和外发光。
-        LiquidGradient.StartPoint = New Point(0, 0)
-        LiquidGradient.EndPoint = New Point(1, 1)
-        LiquidGradient.MappingMode = BrushMappingMode.RelativeToBoundingBox
-        LiquidGradient.SpreadMethod = GradientSpreadMethod.Reflect
-        LiquidGradient.RelativeTransform = LiquidTranslate
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(4, 255, 255, 255), 0.0))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(8, 255, 255, 255), 0.18))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(112, 255, 255, 255), 0.32))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(22, 255, 255, 255), 0.41))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(0, 255, 255, 255), 0.55))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(64, 225, 243, 255), 0.7))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(142, 255, 255, 255), 0.82))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(28, 224, 242, 255), 0.91))
-        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(4, 255, 240, 250), 1.0))
-        LiquidBorderBrush.StartPoint = New Point(0, 0)
-        LiquidBorderBrush.EndPoint = New Point(1, 1)
-        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(235, 255, 255, 255), 0.0))
-        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(42, 255, 255, 255), 0.3))
-        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(205, 209, 238, 255), 0.52))
-        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(36, 255, 255, 255), 0.76))
-        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(225, 255, 240, 250), 1.0))
-        LiquidTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(33)}
-        AddHandler LiquidTimer.Tick, Sub(sender, args) UpdateLiquidGlassPhase()
         RgbTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(RgbRefreshMilliseconds)}
         AddHandler RgbTimer.Tick, Sub(sender, args) UpdateRgbLighting()
-        FrostedSyncTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(220)}
-        AddHandler FrostedSyncTimer.Tick, Sub(sender, args)
-                                                  FrostedSyncTimer.Stop()
-                                                  If _FrostedActive AndAlso IsVisible Then UpdateFrostedBackdrop()
-                                              End Sub
-        AddHandler Me.LocationChanged, Sub(sender, args) If _FrostedActive AndAlso IsVisible Then UpdateFrostedBackdrop()
-        AddHandler Me.SizeChanged, Sub(sender, args) If _FrostedActive AndAlso IsVisible Then UpdateFrostedBackdrop()
         DurationTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(NormalRefreshMilliseconds)}
         AddHandler DurationTimer.Tick, AddressOf DurationTimer_Tick
         RefreshAppearance()
@@ -322,7 +203,6 @@ Public Class WindowGameOverlay
         Dim Handle = New WindowInteropHelper(Me).Handle
         Dim Style = GetWindowLong(Handle, GWL_EXSTYLE)
         SetWindowLong(Handle, GWL_EXSTYLE, Style Or WS_EX_NOACTIVATE)
-        Dispatcher.BeginInvoke(New Action(Sub() UpdateFrostedBackdrop()), DispatcherPriority.Loaded)
     End Sub
 
     Private Shared Function CreateBackgroundShadow() As DropShadowEffect
@@ -351,10 +231,6 @@ Public Class WindowGameOverlay
         EnterScale.BeginAnimation(ScaleTransform.ScaleXProperty, New DoubleAnimation With {.From = 0.92, .To = 1, .Duration = EnterDuration, .EasingFunction = EaseOut})
         EnterScale.BeginAnimation(ScaleTransform.ScaleYProperty, New DoubleAnimation With {.From = 0.92, .To = 1, .Duration = EnterDuration, .EasingFunction = EaseOut})
         EnterTranslate.BeginAnimation(TranslateTransform.YProperty, New DoubleAnimation With {.From = 6, .To = 0, .Duration = EnterDuration, .EasingFunction = EaseOut})
-        If _FrostedActive Then
-            FrostedSyncTimer.Stop()
-            FrostedSyncTimer.Start()
-        End If
     End Sub
     ''' <summary>以淡出 + 轻微缩小/下沉退出，完成后才 Hide；可被 ShowAnimated 中断。</summary>
     Friend Sub HideAnimated()
@@ -437,53 +313,7 @@ Public Class WindowGameOverlay
 
         '背景盒永远不折叠：隐藏背景只隐藏其视觉绘制，内部的标签继续可见并可拖动。
         BackgroundShape.Visibility = Visibility.Visible
-        _FrostedActive = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
-        If _FrostedActive Then
-            '液态玻璃保留系统 Acrylic 的真实背景模糊，叠加缓慢流动的斜向高光、折射色边和外层柔光。
-            '强度0完全透明只留不可见命中层；100纯白不透明；1..99显示液态玻璃。
-            Dim Strength As Integer = GetFrostedStrength()
-            LiquidTimer.Stop()
-            If Strength >= 100 Then
-                _LiquidGlassActive = False
-                BackgroundShape.BorderThickness = New Thickness(0)
-                BackgroundShape.Background = Brushes.White
-                BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
-                ShadowLayer.Visibility = Visibility.Collapsed
-            ElseIf Strength <= 0 Then
-                _LiquidGlassActive = False
-                BackgroundShape.BorderThickness = New Thickness(0)
-                Dim HitGlass As New SolidColorBrush(Color.FromArgb(1, 255, 255, 255))
-                HitGlass.Freeze()
-                BackgroundShape.Background = HitGlass
-                BackgroundShape.CornerRadius = New CornerRadius(0)
-                ShadowLayer.Visibility = Visibility.Collapsed
-            Else
-                If Not _LiquidGlassActive Then _LiquidPhaseStartTicks = Stopwatch.GetTimestamp()
-                _LiquidGlassActive = True
-                UpdateLiquidGlassPhase()
-                BackgroundShape.BorderThickness = New Thickness(1)
-                BackgroundShape.BorderBrush = LiquidBorderBrush
-                BackgroundShape.CornerRadius = New CornerRadius(8)
-                BackgroundShape.Background = LiquidGradient
-                ShadowLayer.Width = _CardWidth
-                ShadowLayer.Height = _CardHeight
-                ShadowLayer.CornerRadius = New CornerRadius(8)
-                Dim GlowFill As New SolidColorBrush(Color.FromArgb(44, 232, 246, 255))
-                GlowFill.Freeze()
-                ShadowLayer.Background = GlowFill
-                ShadowLayer.Effect = New DropShadowEffect With {
-                    .Color = Color.FromRgb(221, 242, 255),
-                    .BlurRadius = 20,
-                    .ShadowDepth = 0,
-                    .Opacity = 0.62,
-                    .RenderingBias = RenderingBias.Performance
-                }
-                ShadowLayer.Visibility = Visibility.Visible
-                If IsVisible Then LiquidTimer.Start()
-            End If
-        ElseIf ShowBackground Then
-            _LiquidGlassActive = False
-            LiquidTimer.Stop()
+        If ShowBackground Then
             BackgroundShape.BorderThickness = New Thickness(1)
             BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
             Dim BackgroundColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayBackgroundColor"))
@@ -497,8 +327,6 @@ Public Class WindowGameOverlay
             ShadowLayer.Visibility = Visibility.Visible
         Else
             '无背景：只有标签裸露；背景盒保留透明命中区域供拖动。
-            _LiquidGlassActive = False
-            LiquidTimer.Stop()
             BackgroundShape.Background = Brushes.Transparent
             BackgroundShape.BorderThickness = New Thickness(0)
             BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
@@ -516,7 +344,6 @@ Public Class WindowGameOverlay
         CardCompensationTransform.ScaleY = 1.0 / _BackgroundScale
         UpdateCardSize()
         ApplyTextForeground(LastRunning)
-        UpdateFrostedBackdrop()
     End Sub
 
     ''' <summary>让 WPF 从标签自然测量透明层再传给背景 Border（含Padding/MinWidth/MinHeight），整体盒只需容纳该背景盒及其缩放后的外形。</summary>
@@ -530,7 +357,6 @@ Public Class WindowGameOverlay
         If NewWidth = _CardWidth AndAlso NewHeight = _CardHeight Then
             '背景缩放或边距变化时自然尺寸可能不变，但整体盒仍必须按新的缩放/留白重算。
             ApplyLayoutMetrics()
-            If IsVisible Then UpdateFrostedBackdrop()
             Return False
         End If
         _CardWidth = NewWidth
@@ -539,16 +365,13 @@ Public Class WindowGameOverlay
         ShadowLayer.Width = _CardWidth
         ShadowLayer.Height = _CardHeight
         ApplyLayoutMetrics()
-        If IsVisible Then UpdateFrostedBackdrop()
         Return True
     End Function
 
     ''' <summary>以随标签增长的卡片为基准计算阴影留白、背景缩放和整体缩放后的窗口尺寸。</summary>
     Private Sub ApplyLayoutMetrics()
-        '毛玻璃下原生 Acrylic 覆盖整个 HWND 并由 DWM 圆角；窗口紧贴最终玻璃外形，不留透明阴影边距。
-        Dim EdgePadding As Double = If(_FrostedActive, 0, ShadowPadding * 2)
-        Dim EnvelopeWidth As Double = Math.Max(_CardWidth, _CardWidth * _BackgroundScale) + EdgePadding
-        Dim EnvelopeHeight As Double = Math.Max(_CardHeight, _CardHeight * _BackgroundScale) + EdgePadding
+        Dim EnvelopeWidth As Double = Math.Max(_CardWidth, _CardWidth * _BackgroundScale) + ShadowPadding * 2
+        Dim EnvelopeHeight As Double = Math.Max(_CardHeight, _CardHeight * _BackgroundScale) + ShadowPadding * 2
         LayoutRoot.Width = EnvelopeWidth
         LayoutRoot.Height = EnvelopeHeight
         LayoutRoot.LayoutTransform = New ScaleTransform(_OverallScale, _OverallScale)
@@ -591,17 +414,6 @@ Public Class WindowGameOverlay
         RgbGlow.Color = HsvToRgb((Phase + 180.0) Mod 360.0, 1.0, 1.0)
     End Sub
 
-    ''' <summary>液态光泽缓慢游移：高光斜率保持不变，镜面亮带在两个不同周期上轻微漂移，避免机械直线感。</summary>
-    Private Sub UpdateLiquidGlassPhase()
-        If Not _LiquidGlassActive Then
-            LiquidTimer.Stop()
-            Return
-        End If
-        Dim Seconds As Double = (Stopwatch.GetTimestamp() - _LiquidPhaseStartTicks) / Stopwatch.Frequency
-        LiquidTranslate.X = 0.32 * Math.Sin(Seconds / 6.4 * 2 * Math.PI)
-        LiquidTranslate.Y = 0.16 * Math.Sin(Seconds / 8.1 * 2 * Math.PI + 1.15)
-    End Sub
-
     Private Shared Function HsvToRgb(Hue As Double, Saturation As Double, Value As Double) As Color
         Dim NormalHue As Double = ((Hue Mod 360.0) + 360.0) Mod 360.0
         Dim Chroma As Double = Value * Saturation
@@ -618,111 +430,6 @@ Public Class WindowGameOverlay
         End Select
         Return Color.FromRgb(CByte(Math.Round((R + Offset) * 255)), CByte(Math.Round((G + Offset) * 255)), CByte(Math.Round((B + Offset) * 255)))
     End Function
-
-    ''' <summary>毛玻璃由独立、不可命中的原生Acrylic底层窗口绘制；大小/圆角严格取实际BackgroundShape渲染范围，不随外层透明留白或整体盒扩张。强度映射为中性灰tint的Alpha(8..64)。</summary>
-    Private Sub UpdateFrostedBackdrop()
-        Dim Handle = New WindowInteropHelper(Me).Handle
-        If Handle = IntPtr.Zero Then Return
-        Try
-            ApplyNativeAccent(Handle, False, 0)
-            Dim Strength As Integer = GetFrostedStrength()
-            '强度0完全透明、100完全纯白，两个端点都不需要原生Acrylic宿主。
-            If Not _FrostedActive OrElse Not IsVisible OrElse Strength <= 0 OrElse Strength >= 100 Then
-                If _FrostedBackdropHandle <> IntPtr.Zero Then ShowWindow(_FrostedBackdropHandle, 0)
-                Return
-            End If
-            Dim Backdrop = EnsureFrostedBackdrop()
-            If Backdrop = IntPtr.Zero Then Return
-            If BackgroundShape.ActualWidth <= 0 OrElse BackgroundShape.ActualHeight <= 0 Then Return
-            Dim Bounds As Rect = BackgroundShape.TransformToAncestor(Me).TransformBounds(New Rect(0, 0, BackgroundShape.ActualWidth, BackgroundShape.ActualHeight))
-            Dim TopLeft As Point = PointToScreen(Bounds.TopLeft)
-            Dim BottomRight As Point = PointToScreen(Bounds.BottomRight)
-            Dim PixelWidth As Integer = Math.Max(1, CInt(Math.Round(BottomRight.X - TopLeft.X)))
-            Dim PixelHeight As Integer = Math.Max(1, CInt(Math.Round(BottomRight.Y - TopLeft.Y)))
-            Dim X As Integer = CInt(Math.Round(TopLeft.X))
-            Dim Y As Integer = CInt(Math.Round(TopLeft.Y))
-            Dim RadiusX As Integer = CInt(Math.Round(CardRadius * (BottomRight.X - TopLeft.X) / Math.Max(1.0, BackgroundShape.ActualWidth)))
-            Dim RadiusY As Integer = CInt(Math.Round(CardRadius * (BottomRight.Y - TopLeft.Y) / Math.Max(1.0, BackgroundShape.ActualHeight)))
-            Dim DiameterX As Integer = Math.Max(1, Math.Min(PixelWidth, RadiusX * 2))
-            Dim DiameterY As Integer = Math.Max(1, Math.Min(PixelHeight, RadiusY * 2))
-            SetWindowPos(Backdrop, Handle, X, Y, PixelWidth, PixelHeight, NativeSWP_NOACTIVATE Or NativeSWP_SHOWWINDOW Or NativeSWP_NOOWNERZORDER)
-            ApplyNativeAccent(Backdrop, True, GetFrostedTint())
-        Catch ex As Exception
-            Logger.Warn(ex, "更新悬浮窗毛玻璃失败")
-        End Try
-    End Sub
-
-    Private Function EnsureFrostedBackdrop() As IntPtr
-        If _FrostedBackdropHandle <> IntPtr.Zero Then Return _FrostedBackdropHandle
-        Try
-            '旧版 SetWindowCompositionAttribute Acrylic 在普通原生窗口上会退化为不透明白底；使用与主窗相同的透明分层 WPF 宿主才能由DWM合成模糊。
-            _FrostedWindow = New Window With {
-                .WindowStyle = WindowStyle.None,
-                .AllowsTransparency = True,
-                .Background = Brushes.Transparent,
-                .ShowInTaskbar = False,
-                .ShowActivated = False,
-                .ResizeMode = ResizeMode.NoResize,
-                .WindowStartupLocation = WindowStartupLocation.Manual,
-                .Width = 1,
-                .Height = 1
-            }
-            _FrostedWindow.Show()
-            _FrostedBackdropHandle = New WindowInteropHelper(_FrostedWindow).Handle
-            If _FrostedBackdropHandle <> IntPtr.Zero Then
-                Dim Style = GetWindowLong(_FrostedBackdropHandle, GWL_EXSTYLE)
-                SetWindowLong(_FrostedBackdropHandle, GWL_EXSTYLE, Style Or WS_EX_NOACTIVATE Or WS_EX_TRANSPARENT Or WS_EX_TOOLWINDOW)
-            End If
-        Catch ex As Exception
-            Logger.Warn(ex, "创建毛玻璃底层宿主失败")
-        End Try
-        Return _FrostedBackdropHandle
-    End Function
-
-    Private Shared Function GetFrostedStrength() As Integer
-        Return Math.Max(0, Math.Min(100, Settings.Get(Of Integer)("DstGameOverlayBackgroundBlurStrength")))
-    End Function
-
-    Private Shared Function GetFrostedTint() As UInteger
-        Dim Strength As Integer = GetFrostedStrength()
-        If Strength <= 0 Then Return 0UI
-        If Strength >= 100 Then Return &HFFFFFFFFUI
-        Dim Ratio As Double = Strength / 100.0
-        'Intermediate 1..99 interpolates from nearly clear to almost opaque white; endpoints are handled without native tint.
-        Dim Alpha As Integer = Math.Max(1, Math.Min(254, CInt(Math.Round(255 * Ratio))))
-        Dim Gray As Integer = FrostedMinGray + CInt(Math.Round((FrostedMaxGray - FrostedMinGray) * Ratio))
-        Dim GrayBits As UInteger = CUInt(Gray)
-        Return (CUInt(Alpha) << 24) Or (GrayBits << 16) Or (GrayBits << 8) Or GrayBits
-    End Function
-
-    Private Shared Sub ApplyNativeAccent(Handle As IntPtr, Enabled As Boolean, Gradient As UInteger)
-        'DWM 的窗口圆角作用于最终合成表面；毛玻璃独立底层使用圆角区域裁剪，主透明窗口禁系统圆角。
-        Dim Preference As Integer = If(Enabled, 2, 1)
-        DwmSetWindowAttribute(Handle, 33, Preference, 4)
-        Dim Policy As New AccentPolicy With {
-            .AccentState = If(Enabled, 4, 0),
-            .AccentFlags = If(Enabled, 2, 0),
-            .GradientColor = If(Enabled, Gradient, 0UI),
-            .AnimationId = 0
-        }
-        Dim PolicyPointer As IntPtr = Marshal.AllocHGlobal(Marshal.SizeOf(GetType(AccentPolicy)))
-        Try
-            Marshal.StructureToPtr(Policy, PolicyPointer, False)
-            Dim Data As New WindowCompositionAttributeData With {
-                .Attribute = 19,
-                .Data = PolicyPointer,
-                .SizeOfData = Marshal.SizeOf(GetType(AccentPolicy))
-            }
-            SetWindowCompositionAttribute(Handle, Data)
-        Finally
-            Marshal.FreeHGlobal(PolicyPointer)
-        End Try
-    End Sub
-
-    ''' <summary>跟随模式下由定位器显式同步底层位置与Z-order。</summary>
-    Friend Sub RefreshFrostedPlacement()
-        If _FrostedActive AndAlso IsVisible Then UpdateFrostedBackdrop()
-    End Sub
 
 
 
@@ -753,14 +460,9 @@ Public Class WindowGameOverlay
             UpdateDuration()
             RestartDurationTimer()
             If _RgbLightEnabled Then RgbTimer.Start()
-            If _LiquidGlassActive Then LiquidTimer.Start()
-            UpdateFrostedBackdrop()
         Else
             DurationTimer.Stop()
             RgbTimer.Stop()
-            LiquidTimer.Stop()
-            FrostedSyncTimer.Stop()
-            UpdateFrostedBackdrop()
         End If
     End Sub
     Protected Overrides Sub OnClosed(e As EventArgs)
@@ -768,14 +470,6 @@ Public Class WindowGameOverlay
         _IsExitAnimating = False
         DurationTimer.Stop()
         RgbTimer.Stop()
-        LiquidTimer.Stop()
-        FrostedSyncTimer.Stop()
-        If _FrostedBackdropHandle <> IntPtr.Zero Then ShowWindow(_FrostedBackdropHandle, 0)
-        _FrostedBackdropHandle = IntPtr.Zero
-        If _FrostedWindow IsNot Nothing Then
-            _FrostedWindow.Close()
-            _FrostedWindow = Nothing
-        End If
         MyBase.OnClosed(e)
     End Sub
 
