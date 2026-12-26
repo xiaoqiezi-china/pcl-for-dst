@@ -1,3 +1,4 @@
+Imports System.Diagnostics
 Imports System.Runtime.InteropServices
 Imports System.Windows.Interop
 Imports System.Windows.Media.Animation
@@ -29,14 +30,30 @@ Public Class WindowGameOverlay
     Public ReadOnly Property DurationText As TextBlock
 
     Private ReadOnly DurationTimer As DispatcherTimer
+    Private ReadOnly RgbTimer As DispatcherTimer
+    Private Const RgbRefreshMilliseconds As Integer = 33
+    Private Const RgbCycleSeconds As Double = 4.8
+    Private ReadOnly RgbGradient As New LinearGradientBrush With {
+        .StartPoint = New Point(0, 0.5),
+        .EndPoint = New Point(1, 0.5),
+        .MappingMode = BrushMappingMode.RelativeToBoundingBox,
+        .SpreadMethod = GradientSpreadMethod.Pad
+    }
+    Private ReadOnly RgbGlow As New DropShadowEffect With {
+        .Color = Colors.Red,
+        .BlurRadius = 18,
+        .ShadowDepth = 0,
+        .Opacity = 0.92,
+        .RenderingBias = RenderingBias.Performance
+    }
+    Private _RgbPhaseStartTicks As Long = Stopwatch.GetTimestamp()
+    Private _RgbLightEnabled As Boolean = False
     Private ReadOnly BackgroundScaleTransform As New ScaleTransform(1, 1)
     Private ShowDuration As Boolean = True
     Private DurationFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
     Private HasRenderedState As Boolean = False
     Private LastTargetPid As Integer = -1
     Private LastRunning As Boolean = False
-    Private _CustomTextEnabled As Boolean = False
-    Private _CustomTextColor As Color = Color.FromRgb(52, 61, 74)
     Private _OverallScale As Double = 1.0
     Private ReadOnly EnterScale As New ScaleTransform(1, 1)
     Private ReadOnly EnterTranslate As New TranslateTransform(0, 0)
@@ -134,6 +151,11 @@ Public Class WindowGameOverlay
         AddHandler LayoutRoot.LostMouseCapture, AddressOf LayoutRoot_LostMouseCapture
         Content = LayoutRoot
 
+        For Index = 0 To 6
+            RgbGradient.GradientStops.Add(New GradientStop(Colors.Red, Index / 6.0))
+        Next
+        RgbTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(RgbRefreshMilliseconds)}
+        AddHandler RgbTimer.Tick, Sub(sender, args) UpdateRgbLighting()
         DurationTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(NormalRefreshMilliseconds)}
         AddHandler DurationTimer.Tick, AddressOf DurationTimer_Tick
         RefreshAppearance()
@@ -229,11 +251,18 @@ Public Class WindowGameOverlay
         Me.Top = Top
     End Sub
 
-    ''' <summary>按设置刷新两枚颜色、字体、背景可见/模糊及整体/背景缩放。文字颜色与大小独立于背景缩放。</summary>
+    ''' <summary>按设置刷新文字光效、字体、背景可见/背景色/模糊及整体/背景缩放。文字大小独立于背景缩放。</summary>
     Friend Sub RefreshAppearance()
         Dim ShowBackground As Boolean = Settings.Get(Of Boolean)("DstGameOverlayShowBackground")
-        _CustomTextEnabled = Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled")
-        _CustomTextColor = Color.FromRgb(ToByteColor(Settings.Get(Of Integer)("DstGameOverlayTextR")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayTextG")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayTextB")))
+        Dim EnableRgb As Boolean = Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled")
+        If EnableRgb AndAlso Not _RgbLightEnabled Then _RgbPhaseStartTicks = Stopwatch.GetTimestamp()
+        _RgbLightEnabled = EnableRgb
+        If _RgbLightEnabled Then
+            UpdateRgbLighting()
+            If IsVisible Then RgbTimer.Start()
+        Else
+            RgbTimer.Stop()
+        End If
         Dim FontName As String = If(Settings.Get(Of String)("DstGameOverlayFontFamily"), "").Trim()
         If FontName = "" Then FontName = "Consolas"
         Try
@@ -276,17 +305,52 @@ Public Class WindowGameOverlay
     Private Shared Function ToByteColor(Value As Integer) As Byte
         Return CByte(Math.Max(0, Math.Min(255, Value)))
     End Function
+    ''' <summary>彩色RGB开启时文字使用同时可见多色的流动光谱，并叠加同色系柔和光晕；关闭时恢复主题前景且不留光效。</summary>
     Private Sub ApplyTextForeground(Running As Boolean)
-        If _CustomTextEnabled Then
-            Dim CustomBrush As New SolidColorBrush(_CustomTextColor)
-            CustomBrush.Freeze()
-            DurationText.Foreground = CustomBrush
-        ElseIf Running Then
+        If _RgbLightEnabled Then
+            UpdateRgbLighting()
+            DurationText.Foreground = RgbGradient
+            DurationText.Effect = RgbGlow
+            If IsVisible Then RgbTimer.Start()
+            Return
+        End If
+        RgbTimer.Stop()
+        DurationText.Effect = Nothing
+        If Running Then
             DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1")
         Else
             DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2")
         End If
     End Sub
+
+    ''' <summary>约30fps推进色相：七个色标横跨整段文字，相邻色标相差60°，整个光谱4.8s循环一周；光晕取时间相位偏移后的饱和色。</summary>
+    Private Sub UpdateRgbLighting()
+        If Not _RgbLightEnabled Then Return
+        Dim ElapsedSeconds As Double = (Stopwatch.GetTimestamp() - _RgbPhaseStartTicks) / Stopwatch.Frequency
+        Dim Phase As Double = (ElapsedSeconds / RgbCycleSeconds * 360.0) Mod 360.0
+        If Phase < 0 Then Phase += 360.0
+        For Index = 0 To RgbGradient.GradientStops.Count - 1
+            RgbGradient.GradientStops(Index).Color = HsvToRgb((Phase + Index * 60.0) Mod 360.0, 1.0, 0.92)
+        Next
+        RgbGlow.Color = HsvToRgb((Phase + 180.0) Mod 360.0, 1.0, 1.0)
+    End Sub
+
+    Private Shared Function HsvToRgb(Hue As Double, Saturation As Double, Value As Double) As Color
+        Dim NormalHue As Double = ((Hue Mod 360.0) + 360.0) Mod 360.0
+        Dim Chroma As Double = Value * Saturation
+        Dim Secondary As Double = Chroma * (1 - Math.Abs((NormalHue / 60.0) Mod 2 - 1))
+        Dim Offset As Double = Value - Chroma
+        Dim R As Double = 0, G As Double = 0, B As Double = 0
+        Select Case CInt(Math.Floor(NormalHue / 60.0))
+            Case 0 : R = Chroma : G = Secondary
+            Case 1 : R = Secondary : G = Chroma
+            Case 2 : G = Chroma : B = Secondary
+            Case 3 : G = Secondary : B = Chroma
+            Case 4 : R = Secondary : B = Chroma
+            Case Else : R = Chroma : B = Secondary
+        End Select
+        Return Color.FromRgb(CByte(Math.Round((R + Offset) * 255)), CByte(Math.Round((G + Offset) * 255)), CByte(Math.Round((B + Offset) * 255)))
+    End Function
 
     ''' <summary>应用「是否显示时长 / 显示方式」。只在悬浮窗可见时运行刷新计时器。</summary>
     Friend Sub ApplyDurationDisplay(ShowDuration As Boolean, DurationFormat As Integer)
@@ -314,14 +378,17 @@ Public Class WindowGameOverlay
         If IsVisible Then
             UpdateDuration()
             RestartDurationTimer()
+            If _RgbLightEnabled Then RgbTimer.Start()
         Else
             DurationTimer.Stop()
+            RgbTimer.Stop()
         End If
     End Sub
     Protected Overrides Sub OnClosed(e As EventArgs)
         _ExitGeneration += 1
         _IsExitAnimating = False
         DurationTimer.Stop()
+        RgbTimer.Stop()
         MyBase.OnClosed(e)
     End Sub
 

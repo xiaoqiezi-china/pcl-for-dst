@@ -223,10 +223,7 @@ Public Class Settings
         New Setting("DstGameOverlayShowDuration", True, Source:=Sources.AppData), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
         New Setting("DstGameOverlayDurationFormat", 0, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
         New Setting("DstGameOverlayShowBackground", True, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗是否绘制背景；False 时仅显示文字
-        New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否用自定义RGB文本颜色覆盖默认主题色/未运行灰色
-        New Setting("DstGameOverlayTextR", 52, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 R（0..255）
-        New Setting("DstGameOverlayTextG", 61, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 G（0..255）
-        New Setting("DstGameOverlayTextB", 74, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 B（0..255）
+        New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否启用彩色RGB光效：文字流动多色光谱并带同色系柔和光晕；关闭时运行用主题主色、未运行用灰色且无光效
         New Setting("DstGameOverlayFontFamily", "Consolas", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字体族名称
         New Setting("DstGameOverlayFontSize", 18, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字号（8..48）
         New Setting("DstGameOverlayBackgroundR", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 R（0..255）

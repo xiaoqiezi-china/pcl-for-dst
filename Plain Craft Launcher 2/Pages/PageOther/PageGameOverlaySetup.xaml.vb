@@ -79,9 +79,6 @@ Public Class PageGameOverlaySetup
             SwitchOverlayBackground.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowBackground"), False)
             SwitchOverlayTextRgb.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled"), False)
             SwitchOverlayBackgroundBlur.SetOn(Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur"), False)
-            SliderOverlayTextR.Value = ClampSetting("DstGameOverlayTextR", 0, 255, 52)
-            SliderOverlayTextG.Value = ClampSetting("DstGameOverlayTextG", 0, 255, 61)
-            SliderOverlayTextB.Value = ClampSetting("DstGameOverlayTextB", 0, 255, 74)
             SliderOverlayBackgroundR.Value = ClampSetting("DstGameOverlayBackgroundR", 0, 255, 255)
             SliderOverlayBackgroundG.Value = ClampSetting("DstGameOverlayBackgroundG", 0, 255, 255)
             SliderOverlayBackgroundB.Value = ClampSetting("DstGameOverlayBackgroundB", 0, 255, 255)
@@ -93,7 +90,6 @@ Public Class PageGameOverlaySetup
         Finally
             AniControlEnabled -= 1
         End Try
-        UpdateRgbSlidersEnabled()
         DstGameOverlay.RefreshAppearanceSettings()
     End Sub
 
@@ -115,20 +111,12 @@ Public Class PageGameOverlaySetup
         ComboOverlayFontFamily.SelectedIndex = 0
     End Sub
 
-    Private Sub UpdateRgbSlidersEnabled()
-        Dim Enabled As Boolean = SwitchOverlayTextRgb.IsOn
-        SliderOverlayTextR.IsEnabled = Enabled
-        SliderOverlayTextG.IsEnabled = Enabled
-        SliderOverlayTextB.IsEnabled = Enabled
-    End Sub
-
     Private Sub SwitchOverlayBackground_Changed(sender As Object, user As Boolean) Handles SwitchOverlayBackground.Changed
         If Not user Then Return
         Settings.Set("DstGameOverlayShowBackground", SwitchOverlayBackground.IsOn)
     End Sub
     Private Sub SwitchOverlayTextRgb_Changed(sender As Object, user As Boolean) Handles SwitchOverlayTextRgb.Changed
         If Not user Then Return
-        UpdateRgbSlidersEnabled()
         Settings.Set("DstGameOverlayTextRgbEnabled", SwitchOverlayTextRgb.IsOn)
     End Sub
     Private Sub SwitchOverlayBackgroundBlur_Changed(sender As Object, user As Boolean) Handles SwitchOverlayBackgroundBlur.Changed
@@ -136,14 +124,11 @@ Public Class PageGameOverlaySetup
         Settings.Set("DstGameOverlayBackgroundBlur", SwitchOverlayBackgroundBlur.IsOn)
     End Sub
 
-    ''' <summary>RGB 滑块直接保存 0..255 颜色通道，由 Settings.OnChanged 逐次刷新颜色。</summary>
-    Private Sub RgbSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayTextR.Change, SliderOverlayTextG.Change, SliderOverlayTextB.Change, SliderOverlayBackgroundR.Change, SliderOverlayBackgroundG.Change, SliderOverlayBackgroundB.Change
+    ''' <summary>背景 RGB 滑块直接保存 0..255 颜色通道，由 Settings.OnChanged 逐次刷新背景；文字RGB光效为独立开关。</summary>
+    Private Sub RgbSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayBackgroundR.Change, SliderOverlayBackgroundG.Change, SliderOverlayBackgroundB.Change
         If AniControlEnabled <> 0 Then Return
         Dim Slider = DirectCast(sender, MySlider)
         Select Case Slider.Name
-            Case "SliderOverlayTextR" : Settings.Set("DstGameOverlayTextR", Slider.Value)
-            Case "SliderOverlayTextG" : Settings.Set("DstGameOverlayTextG", Slider.Value)
-            Case "SliderOverlayTextB" : Settings.Set("DstGameOverlayTextB", Slider.Value)
             Case "SliderOverlayBackgroundR" : Settings.Set("DstGameOverlayBackgroundR", Slider.Value)
             Case "SliderOverlayBackgroundG" : Settings.Set("DstGameOverlayBackgroundG", Slider.Value)
             Case "SliderOverlayBackgroundB" : Settings.Set("DstGameOverlayBackgroundB", Slider.Value)
