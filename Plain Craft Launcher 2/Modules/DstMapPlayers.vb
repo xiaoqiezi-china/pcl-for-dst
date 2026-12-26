@@ -6,8 +6,8 @@ Public Class MapPlayer
     Public Uuid As String = ""
     ''' <summary>显示名。</summary>
     Public Name As String = ""
-    ''' <summary>所在维度：overworld / nether / end。</summary>
-    Public Dimension As String = "overworld"
+    ''' <summary>所在维度的规范键：现代资源位置，或旧版数字维度 legacy:dim_数字。</summary>
+    Public Dimension As String = "minecraft:overworld"
     ''' <summary>X 坐标（方块）。</summary>
     Public X As Integer = 0
     ''' <summary>Z 坐标（方块）。</summary>
@@ -114,35 +114,42 @@ Public Module DstMapPlayers
         Return Result
     End Function
 
-    ''' <summary>资源位置形式的维度 → 内部键。</summary>
+    ''' <summary>资源位置形式的维度 → 规范键；旧调用方的 overworld / nether / end 简写也接受。</summary>
     Public Function DimensionKeyOf(Id As String) As String
-        If Id Is Nothing Then Return "overworld"
-        If Id.EndsWith("the_nether", StringComparison.OrdinalIgnoreCase) Then Return "nether"
-        If Id.EndsWith("the_end", StringComparison.OrdinalIgnoreCase) Then Return "end"
-        Return "overworld"
+        If String.IsNullOrEmpty(Id) Then Return "minecraft:overworld"
+        Dim Lower As String = Id.ToLowerInvariant()
+        If Lower = "overworld" OrElse Lower = "minecraft:overworld" Then Return "minecraft:overworld"
+        If Lower = "nether" OrElse Lower.EndsWith(":the_nether", StringComparison.Ordinal) Then Return "minecraft:the_nether"
+        If Lower = "end" OrElse Lower.EndsWith(":the_end", StringComparison.Ordinal) Then Return "minecraft:the_end"
+        '原版 1.16.2+ 与整合包自定义维度都保留完整资源位置，交给维度列表按规范键匹配。
+        Return Lower
     End Function
 
-    ''' <summary>数字形式的维度 → 内部键。</summary>
+    ''' <summary>数字形式的维度 → 规范键；-1/0/1 是原版三界，其余是 GTNH 等旧版整合包的数字维度。</summary>
     Public Function DimensionKeyOfId(Id As Integer) As String
         Select Case Id
             Case -1
-                Return "nether"
+                Return "minecraft:the_nether"
+            Case 0
+                Return "minecraft:overworld"
             Case 1
-                Return "end"
+                Return "minecraft:the_end"
             Case Else
-                Return "overworld"
+                Return "legacy:dim_" & Id.ToString(Globalization.CultureInfo.InvariantCulture)
         End Select
     End Function
 
-    ''' <summary>内部键 → 显示名。</summary>
+    ''' <summary>规范键（兼容旧简写）→ 界面显示名，与地图维度下拉框使用同一份名称表。</summary>
     Public Function DimensionName(Key As String) As String
         Select Case Key
+            Case "overworld"
+                Return "主世界"
             Case "nether"
                 Return "下界"
             Case "end"
                 Return "末地"
             Case Else
-                Return "主世界"
+                Return DstMapDimensions.FriendlyName(Key)
         End Select
     End Function
 

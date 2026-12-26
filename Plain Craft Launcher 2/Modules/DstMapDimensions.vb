@@ -1,6 +1,6 @@
 ''' <summary>存档里的一个维度。</summary>
 Public Class MapDimension
-    ''' <summary>内部键：overworld / nether / end，或自定义维度的资源位置。</summary>
+    ''' <summary>规范键：minecraft:overworld / minecraft:the_nether / minecraft:the_end，现代自定义维度资源位置，或旧版数字维度的 legacy:dim_数字。</summary>
     Public Key As String = "overworld"
     ''' <summary>显示名。</summary>
     Public DisplayName As String = "主世界"
@@ -20,16 +20,22 @@ End Class
 ''' </summary>
 Public Module DstMapDimensions
 
-    ''' <summary>已知维度的友好名。</summary>
+    ''' <summary>已知维度的友好名；GTNH 自定义维度的文件夹名直接给出了名称或数字 ID。</summary>
     Private ReadOnly KnownNames As New Dictionary(Of String, String) From {
         {"minecraft:overworld", "主世界"},
         {"minecraft:the_nether", "下界"},
-        {"minecraft:the_end", "末地"}
+        {"minecraft:the_end", "末地"},
+        {"legacy:dim_3", "空间站 3"},
+        {"legacy:dim_4", "空间站 4"},
+        {"legacy:dim_5", "母舰"},
+        {"legacy:dim_7", "暮色森林"},
+        {"legacy:dim_181", "个人维度 181"},
+        {"legacy:dim_182", "个人维度 182"}
     }
 
     ''' <summary>
     ''' 扫描存档，返回所有有区域文件的维度。
-    ''' 新结构（26.1+）走 dimensions\*，旧结构走根目录 / DIM-1 / DIM1。
+    ''' 新结构（26.1+）走 dimensions\*；旧结构识别根目录 / DIM-1 / DIM1，以及 GTNH 等整合包的 DIM* / PERSONAL_DIM_* 数字维度。
     ''' </summary>
     Public Function Scan(SaveDir As String) As List(Of MapDimension)
         Dim Result As New List(Of MapDimension)
@@ -81,11 +87,34 @@ Public Module DstMapDimensions
             })
         Next
 
-        '主世界排最前，其余按名字
+        '旧版整合包（GTNH 等）自定义维度：DIM7 / DIM_SPACESTATION3 / PERSONAL_DIM_181 等，直接位于存档根目录。
+        '-1 / 0 / 1 已分别由标准下界、主世界、末地入口处理，不再重复列出。
+        For Each Item In DstSavePaths.LegacyDimensionFolders(Base)
+            Dim DimensionId As Integer
+            If Not DstSavePaths.LegacyDimensionIdOfKey(Item.Key, DimensionId) Then Continue For
+            If DimensionId = -1 OrElse DimensionId = 0 OrElse DimensionId = 1 Then Continue For
+            If Not Seen.Add(Item.Key) Then Continue For
+            Dim Count As Integer = CountMca(Item.Value)
+            If Count = 0 Then Continue For
+            Result.Add(New MapDimension With {
+                .Key = Item.Key,
+                .DisplayName = FriendlyName(Item.Key),
+                .RegionFolder = Item.Value,
+                .FileCount = Count
+            })
+        Next
+
+        '主世界排最前；下界、末地之后是旧版数字维度（按数字升序），其余自定义维度按名字。
         Result.Sort(
             Function(A, B)
                 If A.Key = "minecraft:overworld" Then Return -1
                 If B.Key = "minecraft:overworld" Then Return 1
+                Dim AId As Integer, BId As Integer
+                Dim ALegacy As Boolean = DstSavePaths.LegacyDimensionIdOfKey(A.Key, AId)
+                Dim BLegacy As Boolean = DstSavePaths.LegacyDimensionIdOfKey(B.Key, BId)
+                If ALegacy AndAlso BLegacy Then Return AId.CompareTo(BId)
+                If ALegacy Then Return 1
+                If BLegacy Then Return -1
                 Return String.Compare(A.DisplayName, B.DisplayName, StringComparison.OrdinalIgnoreCase)
             End Function)
         Return Result
@@ -108,14 +137,16 @@ Public Module DstMapDimensions
     Public Function FriendlyName(Id As String) As String
         Dim Known As String = ""
         If KnownNames.TryGetValue(Id, Known) Then Return Known
-        '自定义维度：取冒号后面那段，把下划线换成空格
+        Dim LegacyId As Integer
+        If DstSavePaths.LegacyDimensionIdOfKey(Id, LegacyId) Then Return "维度 " & LegacyId.ToString(Globalization.CultureInfo.InvariantCulture)
+        '现代自定义维度：取冒号后面那段，把下划线换成空格
         Dim Idx As Integer = Id.IndexOf(":"c)
         Dim Part As String = If(Idx >= 0, Id.Substring(Idx + 1), Id)
         Return Part.Replace("_", " ")
     End Function
 
     ''' <summary>
-    ''' 兼容旧的三选一：把内部键映射成维度 ID。
+    ''' 把旧调用方的三选一简写归一为规范维度键；现代资源位置、GTNH 数字维度键原样返回。
     ''' </summary>
     Public Function KeyToId(Key As String) As String
         Select Case Key
@@ -123,8 +154,10 @@ Public Module DstMapDimensions
                 Return "minecraft:the_nether"
             Case "end"
                 Return "minecraft:the_end"
-            Case Else
+            Case "overworld", ""
                 Return "minecraft:overworld"
+            Case Else
+                Return Key
         End Select
     End Function
 

@@ -337,6 +337,36 @@ Public Module DstMapRender
         AddColor("redstone_lamp", &HB17A4B)
         AddColor("oil", &H201A18)
         AddColor("bone_block", &HD8D0BC)
+        'GTNH 维度/星球地表与空间设施的近似配色（不是原版材质采样，仅用于俯视图辨识）。
+        AddColor("gt_moon_rock", &H96958E)
+        AddColor("gt_mars_rock", &HB55D3D)
+        AddColor("gt_asteroid_rock", &H675C53)
+        AddColor("gt_makemake_surface", &HA8786A)
+        AddColor("gt_centauri_hot", &H8C3B2A)
+        AddColor("gt_centauri_dark", &H733022)
+        AddColor("gt_europa_ice", &HB9D8E6)
+        AddColor("gt_mercury_rock", &H8A8178)
+        AddColor("gt_venus_cloud", &HC9A85C)
+        AddColor("gt_ceres_rock", &H92958D)
+        AddColor("gt_callisto_rock", &H6E6257)
+        AddColor("gt_pluto_ice", &HA48A77)
+        AddColor("gt_barnard_e_rock", &H98795F)
+        AddColor("gt_barnard_f_rock", &H7996A4)
+        AddColor("gt_vega_b_rock", &H687D9A)
+        AddColor("gt_haumea_ice", &HA8C0C8)
+        AddColor("gt_base_ground", &H7B7568)
+        AddColor("gt_base_falling", &HC2AE80)
+        AddColor("gt_cosmetic_opaque", &HAFB5B8)
+        AddColor("gt_conduit_bundle", &H4B4F55)
+        AddColor("gt_wireless_machine", &H71818B)
+        AddColor("gt_quantum_ring", &H758999)
+        AddColor("gt_creative_energy_cell", &H50B8A6)
+        AddColor("gt_personal_portal", &H8D4BD1)
+        AddColor("gt_travel_anchor", &H4F7780)
+        AddColor("gt_eldritch_rock", &H4E2B66)
+        AddColor("gt_darkworld_ground", &H3D3936)
+        AddColor("gt_corrupted_energy", &H6D3A9C)
+        AddColor("gt_soft_cloud", &HE5ECF2)
     End Sub
 
     Private Sub AddColor(Name As String, Rgb As Integer)
@@ -935,6 +965,45 @@ Public Module DstMapRender
         Select Case Name
             Case "flowing_water" : Return "water"
             Case "flowing_lava" : Return "lava"
+            'Galacticraft / GalaxySpace 等维度：方块注册名是旧版的 tile.* 或星球表面名，按材质语义近似着色。
+            Case "tile.gcblockcore", "metalsblock", "tile.machines2", "tile.msboosters1" : Return "iron_block"
+            Case "tile.baseblockrock" : Return "stone"
+            Case "tile.baseblockground" : Return "gt_base_ground"
+            Case "tile.basefalling" : Return "gt_base_falling"
+            Case "tile.moonblock" : Return "gt_moon_rock"
+            Case "tile.mars" : Return "gt_mars_rock"
+            Case "tile.asteroidsblock" : Return "gt_asteroid_rock"
+            Case "makemakegrunt" : Return "gt_makemake_surface"
+            Case "acentauribbgrunt" : Return "gt_centauri_hot"
+            Case "acentauribbsubgrunt" : Return "gt_centauri_dark"
+            Case "europagrunt" : Return "gt_europa_ice"
+            Case "mercuryblocks" : Return "gt_mercury_rock"
+            Case "venusblocks" : Return "gt_venus_cloud"
+            Case "ceresblocks" : Return "gt_ceres_rock"
+            Case "callistoblocks" : Return "gt_callisto_rock"
+            Case "plutoblocks" : Return "gt_pluto_ice"
+            Case "barnardaegrunt" : Return "gt_barnard_e_rock"
+            Case "barnardafgrunt" : Return "gt_barnard_f_rock"
+            Case "vegabgrunt" : Return "gt_vega_b_rock"
+            Case "haumeablocks" : Return "gt_haumea_ice"
+            Case "barnardacgrass" : Return "grass"
+            Case "barnardacleaves" : Return "oak_leaves"
+            'Twilight Forest、空间站设施与个人维度中会直接暴露在地表的方块。
+            Case "tile.tfleaves" : Return "oak_leaves"
+            Case "tile.tfhedge" : Return "spruce_leaves"
+            Case "tile.blockquantumring" : Return "gt_quantum_ring"
+            Case "tile.blockcreativeenergycell" : Return "gt_creative_energy_cell"
+            Case "wireless" : Return "gt_wireless_machine"
+            Case "blockconduitbundle" : Return "gt_conduit_bundle"
+            Case "personalportal" : Return "gt_personal_portal"
+            Case "blocktravelanchor" : Return "gt_travel_anchor"
+            Case "blockcosmeticopaque" : Return "gt_cosmetic_opaque"
+            Case "bw_glasblocks" : Return "glass"
+            Case "blockdarkworldground" : Return "gt_darkworld_ground"
+            Case "blockeldritch" : Return "gt_eldritch_rock"
+            Case "obsidian_end" : Return "obsidian"
+            Case "corrupted_energy_low" : Return "gt_corrupted_energy"
+            Case "cloud" : Return "gt_soft_cloud"
             Case "leaves"
                 Select Case Meta And 3
                     Case 1 : Return "spruce_leaves"
@@ -970,6 +1039,7 @@ Public Module DstMapRender
             Case "nether_brick" : Return "nether_bricks"
             Case "brick_block" : Return "bricks"
             Case "hardened_clay" : Return "terracotta"
+            Case "double_stone_slab" : Return "stone"
             Case "slime" : Return "slime_block"
             Case "quartz_ore" : Return "nether_quartz_ore"
             Case "melon_block" : Return "melon"
