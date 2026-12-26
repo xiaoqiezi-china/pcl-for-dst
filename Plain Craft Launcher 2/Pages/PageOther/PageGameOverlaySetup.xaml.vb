@@ -103,7 +103,7 @@ Public Class PageGameOverlaySetup
         BtnOverlayBackgroundColor.IsEnabled = Not Frosted
         If Frosted Then
             SwatchOverlayBackgroundColor.Background = Brushes.Transparent
-            SwatchOverlayBackgroundColor.ToolTip = "毛玻璃启用时使用实时模糊效果，不显示原背景色"
+            SwatchOverlayBackgroundColor.ToolTip = "液态玻璃启用时使用实时模糊与流动高光，不显示原背景色"
         Else
             Dim BackgroundColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayBackgroundColor"))
             SwatchOverlayBackgroundColor.Background = New SolidColorBrush(BackgroundColor)

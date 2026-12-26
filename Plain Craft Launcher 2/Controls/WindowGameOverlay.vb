@@ -57,6 +57,12 @@ Public Class WindowGameOverlay
         .MappingMode = BrushMappingMode.RelativeToBoundingBox,
         .SpreadMethod = GradientSpreadMethod.Pad
     }
+    Private ReadOnly LiquidGradient As New LinearGradientBrush
+    Private ReadOnly LiquidBorderBrush As New LinearGradientBrush
+    Private ReadOnly LiquidTranslate As New TranslateTransform
+    Private ReadOnly LiquidTimer As DispatcherTimer
+    Private _LiquidGlassActive As Boolean = False
+    Private _LiquidPhaseStartTicks As Long = Stopwatch.GetTimestamp()
     Private ReadOnly RgbGlow As New DropShadowEffect With {
         .Color = Colors.Red,
         .BlurRadius = 18,
@@ -271,6 +277,30 @@ Public Class WindowGameOverlay
         For Index = 0 To 6
             RgbGradient.GradientStops.Add(New GradientStop(Colors.Red, Index / 6.0))
         Next
+        '液态玻璃：真实的系统背后模糊保留，WPF叠加缓慢流动的斜向镜面高光、冷色折射边与柔和外发光。
+        LiquidGradient.StartPoint = New Point(0, 0)
+        LiquidGradient.EndPoint = New Point(1, 1)
+        LiquidGradient.MappingMode = BrushMappingMode.RelativeToBoundingBox
+        LiquidGradient.SpreadMethod = GradientSpreadMethod.Reflect
+        LiquidGradient.RelativeTransform = LiquidTranslate
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(4, 255, 255, 255), 0.0))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(8, 255, 255, 255), 0.18))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(112, 255, 255, 255), 0.32))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(22, 255, 255, 255), 0.41))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(0, 255, 255, 255), 0.55))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(64, 225, 243, 255), 0.7))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(142, 255, 255, 255), 0.82))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(28, 224, 242, 255), 0.91))
+        LiquidGradient.GradientStops.Add(New GradientStop(Color.FromArgb(4, 255, 240, 250), 1.0))
+        LiquidBorderBrush.StartPoint = New Point(0, 0)
+        LiquidBorderBrush.EndPoint = New Point(1, 1)
+        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(235, 255, 255, 255), 0.0))
+        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(42, 255, 255, 255), 0.3))
+        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(205, 209, 238, 255), 0.52))
+        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(36, 255, 255, 255), 0.76))
+        LiquidBorderBrush.GradientStops.Add(New GradientStop(Color.FromArgb(225, 255, 240, 250), 1.0))
+        LiquidTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(33)}
+        AddHandler LiquidTimer.Tick, Sub(sender, args) UpdateLiquidGlassPhase()
         RgbTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(RgbRefreshMilliseconds)}
         AddHandler RgbTimer.Tick, Sub(sender, args) UpdateRgbLighting()
         FrostedSyncTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(220)}
@@ -409,32 +439,66 @@ Public Class WindowGameOverlay
         BackgroundShape.Visibility = Visibility.Visible
         _FrostedActive = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
         If _FrostedActive Then
-            '毛玻璃由系统 Acrylic 实时模糊背后内容；自定义原色不绘制。
-            '强度0保留1/255白命中层确保整块玻璃可拖拽（视觉上完全透明）；中间为透明，100为纯白不透明。
+            '液态玻璃保留系统 Acrylic 的真实背景模糊，叠加缓慢流动的斜向高光、折射色边和外层柔光。
+            '强度0完全透明只留不可见命中层；100纯白不透明；1..99显示液态玻璃。
             Dim Strength As Integer = GetFrostedStrength()
-            BackgroundShape.BorderThickness = New Thickness(0)
-            ShadowLayer.Visibility = Visibility.Collapsed
+            LiquidTimer.Stop()
             If Strength >= 100 Then
+                _LiquidGlassActive = False
+                BackgroundShape.BorderThickness = New Thickness(0)
                 BackgroundShape.Background = Brushes.White
                 BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
-            Else
+                ShadowLayer.Visibility = Visibility.Collapsed
+            ElseIf Strength <= 0 Then
+                _LiquidGlassActive = False
+                BackgroundShape.BorderThickness = New Thickness(0)
                 Dim HitGlass As New SolidColorBrush(Color.FromArgb(1, 255, 255, 255))
                 HitGlass.Freeze()
                 BackgroundShape.Background = HitGlass
                 BackgroundShape.CornerRadius = New CornerRadius(0)
+                ShadowLayer.Visibility = Visibility.Collapsed
+            Else
+                If Not _LiquidGlassActive Then _LiquidPhaseStartTicks = Stopwatch.GetTimestamp()
+                _LiquidGlassActive = True
+                UpdateLiquidGlassPhase()
+                BackgroundShape.BorderThickness = New Thickness(1)
+                BackgroundShape.BorderBrush = LiquidBorderBrush
+                BackgroundShape.CornerRadius = New CornerRadius(8)
+                BackgroundShape.Background = LiquidGradient
+                ShadowLayer.Width = _CardWidth
+                ShadowLayer.Height = _CardHeight
+                ShadowLayer.CornerRadius = New CornerRadius(8)
+                Dim GlowFill As New SolidColorBrush(Color.FromArgb(44, 232, 246, 255))
+                GlowFill.Freeze()
+                ShadowLayer.Background = GlowFill
+                ShadowLayer.Effect = New DropShadowEffect With {
+                    .Color = Color.FromRgb(221, 242, 255),
+                    .BlurRadius = 20,
+                    .ShadowDepth = 0,
+                    .Opacity = 0.62,
+                    .RenderingBias = RenderingBias.Performance
+                }
+                ShadowLayer.Visibility = Visibility.Visible
+                If IsVisible Then LiquidTimer.Start()
             End If
         ElseIf ShowBackground Then
+            _LiquidGlassActive = False
+            LiquidTimer.Stop()
             BackgroundShape.BorderThickness = New Thickness(1)
             BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
             Dim BackgroundColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayBackgroundColor"))
             Dim BackgroundBrush As New SolidColorBrush(BackgroundColor)
             BackgroundBrush.Freeze()
             BackgroundShape.Background = BackgroundBrush
-            ShadowLayer.Background = BackgroundBrush
-            ShadowLayer.Visibility = Visibility.Visible
             BackgroundShape.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
+            ShadowLayer.Background = BackgroundBrush
+            ShadowLayer.CornerRadius = New CornerRadius(CardRadius)
+            ShadowLayer.Effect = CreateBackgroundShadow()
+            ShadowLayer.Visibility = Visibility.Visible
         Else
             '无背景：只有标签裸露；背景盒保留透明命中区域供拖动。
+            _LiquidGlassActive = False
+            LiquidTimer.Stop()
             BackgroundShape.Background = Brushes.Transparent
             BackgroundShape.BorderThickness = New Thickness(0)
             BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
@@ -525,6 +589,17 @@ Public Class WindowGameOverlay
             RgbGradient.GradientStops(Index).Color = HsvToRgb((Phase + Index * 60.0) Mod 360.0, 1.0, 0.92)
         Next
         RgbGlow.Color = HsvToRgb((Phase + 180.0) Mod 360.0, 1.0, 1.0)
+    End Sub
+
+    ''' <summary>液态光泽缓慢游移：高光斜率保持不变，镜面亮带在两个不同周期上轻微漂移，避免机械直线感。</summary>
+    Private Sub UpdateLiquidGlassPhase()
+        If Not _LiquidGlassActive Then
+            LiquidTimer.Stop()
+            Return
+        End If
+        Dim Seconds As Double = (Stopwatch.GetTimestamp() - _LiquidPhaseStartTicks) / Stopwatch.Frequency
+        LiquidTranslate.X = 0.32 * Math.Sin(Seconds / 6.4 * 2 * Math.PI)
+        LiquidTranslate.Y = 0.16 * Math.Sin(Seconds / 8.1 * 2 * Math.PI + 1.15)
     End Sub
 
     Private Shared Function HsvToRgb(Hue As Double, Saturation As Double, Value As Double) As Color
@@ -678,10 +753,12 @@ Public Class WindowGameOverlay
             UpdateDuration()
             RestartDurationTimer()
             If _RgbLightEnabled Then RgbTimer.Start()
+            If _LiquidGlassActive Then LiquidTimer.Start()
             UpdateFrostedBackdrop()
         Else
             DurationTimer.Stop()
             RgbTimer.Stop()
+            LiquidTimer.Stop()
             FrostedSyncTimer.Stop()
             UpdateFrostedBackdrop()
         End If
@@ -691,6 +768,7 @@ Public Class WindowGameOverlay
         _IsExitAnimating = False
         DurationTimer.Stop()
         RgbTimer.Stop()
+        LiquidTimer.Stop()
         FrostedSyncTimer.Stop()
         If _FrostedBackdropHandle <> IntPtr.Zero Then ShowWindow(_FrostedBackdropHandle, 0)
         _FrostedBackdropHandle = IntPtr.Zero

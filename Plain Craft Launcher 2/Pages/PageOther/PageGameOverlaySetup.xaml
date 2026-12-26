@@ -78,14 +78,14 @@
                     </Grid>
                     <Grid Margin="0,0,0,7">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="毛玻璃" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <TextBlock Text="液态玻璃" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
                         <local:MySwitch x:Name="SwitchOverlayBackgroundBlur" Grid.Column="1" VerticalAlignment="Center"/>
                     </Grid>
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="毛玻璃强度" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <TextBlock Text="液态玻璃强度" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
                         <local:MySlider x:Name="SliderOverlayBackgroundBlurStrength" Grid.Column="1" Width="220" Height="24" MaxValue="100" VerticalAlignment="Center"/>
-                        <local:MyIconButton x:Name="BtnResetOverlayBackgroundBlurStrength" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置毛玻璃强度"/>
+                        <local:MyIconButton x:Name="BtnResetOverlayBackgroundBlurStrength" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置液态玻璃强度"/>
                     </Grid>
                     <Grid Margin="0,0,0,7">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
