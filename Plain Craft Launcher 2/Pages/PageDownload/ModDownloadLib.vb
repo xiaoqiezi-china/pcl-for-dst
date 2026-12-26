@@ -1896,6 +1896,13 @@ Retry:
         If Not Request.IsIntermediateOutput Then
             LoaderList.Add(New LoaderTask(Of Integer, Integer)("删除忽略标识", Sub() FileUtils.Delete(VersionFolder & ".pclignore")) With {.Show = False})
         End If
+        'GTNH 的最终版本 JSON、运行库、依赖下载与安装清单均已完成后，才激活一次性的统计入口。
+        If Request.GtnhProfile IsNot Nothing AndAlso Not Request.IsIntermediateOutput Then
+            LoaderList.Add(New LoaderTask(Of Integer, Integer)("激活 GTNH 统计",
+            Sub()
+                GtnhStatisticsActivateFromInstalledVersion(VersionFolder, Request.GtnhProfile.PackVersion)
+            End Sub) With {.Show = False, .ProgressWeight = 0.01})
+        End If
         '总加载器
         Return LoaderList
     End Function

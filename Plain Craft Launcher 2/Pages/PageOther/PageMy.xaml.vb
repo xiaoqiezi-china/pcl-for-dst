@@ -20,10 +20,6 @@ Public Class PageMy
     ''' 多选时保存被选中版本的路径。
     ''' </summary>
     Private ReadOnly SelectedPaths As New HashSet(Of String)
-    ''' <summary>最近一次检查已安装 GTNH 版本的时间；用于安装完成后无需重启即可显示卡片。</summary>
-    Private LastGtnhScanAt As Date = Date.MinValue
-    ''' <summary>没有已分类记录时，当前目录是否扫描到 GTNH 版本。</summary>
-    Private HasInstalledGtnh As Boolean = False
 
     '衣柜
     ''' <summary>
@@ -194,15 +190,12 @@ Public Class PageMy
         LabTotalPlayTime.Text = PlayTimeFormat(Total)
         LabTotalPlayTimeHint.Text = $"已统计 {Entries.Count} 个版本"
 
-        '汇总所有带有 GTNH 类型的记录。还没启动过的新安装版本没有记录，但仍需显示零值卡片。
-        Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
-        If Gtnh.VersionCount = 0 AndAlso (Rebuild OrElse LastGtnhScanAt = Date.MinValue OrElse (Date.Now - LastGtnhScanAt).TotalSeconds >= 3) Then
-            HasInstalledGtnh = HasInstalledGtnhRuntime()
-            LastGtnhScanAt = Date.Now
-        End If
-        Dim ShowGtnhCard As Boolean = Gtnh.VersionCount > 0 OrElse HasInstalledGtnh
-        CardGtnh.Visibility = If(ShowGtnhCard, Visibility.Visible, Visibility.Collapsed)
-        If ShowGtnhCard Then
+        'GTNH 入口采用持久化的一次性激活：首次安装或首次识别到已安装版本后始终显示，不再由版本或时长记录是否存在决定。
+        If Rebuild AndAlso Not GtnhStatisticsIsActivated() Then GtnhStatisticsActivateIfDetected()
+        Dim IsGtnhCardVisible As Boolean = GtnhStatisticsIsActivated()
+        CardGtnh.Visibility = If(IsGtnhCardVisible, Visibility.Visible, Visibility.Collapsed)
+        If IsGtnhCardVisible Then
+            Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
             LabGtnhTotal.Text = PlayTimeFormat(Gtnh.Total)
             LabGtnhLaunchCount.Text = $"启动次数  {Gtnh.LaunchCount} 次"
             LabGtnhLastLaunch.Text = "最后一次启动  " & FormatGtnhLaunchTime(Gtnh.LastLaunch)

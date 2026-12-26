@@ -166,6 +166,7 @@ Public Class FormMain
             Try
                 JavaInit() '延后到同意协议后再执行，避免在初次启动时进行进程操作
                 PlayTimeInitialize() '接续上次启动器关闭时仍在运行的游戏计时
+                GtnhStatisticsInitialize() '已安装过 GTNH 时一次性激活统计入口
                 Thread.Sleep(100)
                 DlClientListMojangLoader.Start(1) 'PCL 会同时根据这里的加载结果决定是否使用官方源进行下载
                 RunCountSub()

@@ -246,6 +246,7 @@
     <Compile Include="Modules\Resource\ResourceSearcher.vb" />
     <Compile Include="Modules\Minecraft\DstMemoryCore.vb" />
     <Compile Include="Modules\Minecraft\ModGtnh.vb" />
+    <Compile Include="Modules\Minecraft\ModGtnhStatistics.vb" />
     <Compile Include="Modules\Minecraft\ModJava.vb" />
     <Compile Include="Modules\Resource\LocalResourceLoaders.vb" />
     <Compile Include="Modules\Minecraft\ModModpack.vb" />
