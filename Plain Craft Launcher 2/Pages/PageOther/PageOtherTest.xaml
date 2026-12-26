@@ -428,23 +428,23 @@
 
             <!-- 游戏悬浮窗：当前只有设置入口与界面状态，悬浮窗本体尚未实现。 -->
             <local:MyCard x:Name="CardGameOverlay" Grid.Row="3" Grid.Column="0" Margin="0,0,0,14" Title="游戏悬浮窗">
-                <StackPanel Margin="18,34,18,16">
-                    <TextBlock x:Name="LabGameOverlayStage" Text="测试阶段功能" Foreground="{DynamicResource ColorBrushRedDark}"
-                               FontSize="11.5" FontWeight="SemiBold" />
-                    <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
-                        <local:MySwitch x:Name="SwitchGameOverlay" VerticalAlignment="Center" />
-                        <local:MyComboBox x:Name="ComboGameOverlayMode" Width="140" Height="28" Margin="8,0,0,0" VerticalAlignment="Center">
+                <Grid>
+                    <StackPanel Margin="18,34,18,16">
+                        <TextBlock x:Name="LabGameOverlayStage" Text="测试阶段功能" Foreground="{DynamicResource ColorBrushRedDark}"
+                                   FontSize="11.5" FontWeight="SemiBold" />
+                        <local:MySwitch x:Name="SwitchGameOverlay" Margin="0,9,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        <local:MyComboBox x:Name="ComboGameOverlayMode" Width="140" Height="28" Margin="0,9,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
                             <local:MyComboBoxItem Content="始终显示" Tag="resident" />
                             <local:MyComboBoxItem Content="当游戏启动时" Tag="game" IsSelected="True" />
                         </local:MyComboBox>
-                        <local:MyIconButton x:Name="BtnGameOverlaySetup" Width="28" Height="28" Margin="8,0,0,0"
-                                            VerticalAlignment="Center" LogoScale="0.85" ToolTip="悬浮窗设置" />
+                        <local:MyComboBox x:Name="ComboGameOverlayMoveMode" Width="140" Height="28" Margin="0,9,0,0" HorizontalAlignment="Left">
+                            <local:MyComboBoxItem Content="自由移动" Tag="free" IsSelected="True" />
+                            <local:MyComboBoxItem Content="跟随游戏" Tag="follow" />
+                        </local:MyComboBox>
                     </StackPanel>
-                    <local:MyComboBox x:Name="ComboGameOverlayMoveMode" Width="140" Height="28" Margin="0,9,0,0" HorizontalAlignment="Left">
-                        <local:MyComboBoxItem Content="自由移动" Tag="free" IsSelected="True" />
-                        <local:MyComboBoxItem Content="跟随游戏" Tag="follow" />
-                    </local:MyComboBox>
-                </StackPanel>
+                    <local:MyIconButton x:Name="BtnGameOverlaySetup" Width="28" Height="28" Margin="0,12,16,0"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" LogoScale="0.85" ToolTip="悬浮窗设置" />
+                </Grid>
             </local:MyCard>
 
         </Grid>

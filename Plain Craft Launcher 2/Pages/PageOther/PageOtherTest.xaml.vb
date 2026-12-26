@@ -138,7 +138,7 @@ Public Class PageOtherTest
 
     ''' <summary>按页面进入顺序让新卡片的每个控件依次淡入并回弹到原位。</summary>
     Private Sub PlayGameOverlayEntrance()
-        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, BtnGameOverlaySetup, ComboGameOverlayMoveMode}
+        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, ComboGameOverlayMoveMode, BtnGameOverlaySetup}
         Dim Animations As New List(Of AniData)
         Dim Delay As Integer = 40
         For Each Control In Controls
