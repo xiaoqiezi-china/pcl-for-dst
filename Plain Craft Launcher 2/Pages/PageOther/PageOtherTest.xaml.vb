@@ -112,6 +112,62 @@ Public Class PageOtherTest
 
 #End Region
 
+#Region "游戏悬浮窗"
+
+    '只保存界面状态，不在这里创建悬浮窗或监听游戏启动；具体功能由后续实现接手这些设置项。
+    Private Const GameOverlayEntranceName As String = "GameOverlay Elements Enter"
+
+    ''' <summary>回填悬浮窗开关和显示时机，设置图标复用 PCL 原生图标资源。</summary>
+    Private Sub InitGameOverlayUi()
+        BtnGameOverlaySetup.Logo = Logo.IconButtonSetup
+        Dim Enabled As Boolean = Settings.Get(Of Boolean)("DstGameOverlayEnabled")
+        Dim InGameOnly As Boolean = Settings.Get(Of String)("DstGameOverlayMode") = "game"
+        '回填不播交互动画，也不把设置写入当作一次用户选择。
+        AniControlEnabled += 1
+        Try
+            SwitchGameOverlay.SetOn(Enabled, False)
+            BtnGameOverlayAlways.SetChecked(Not InGameOnly, False, False)
+            BtnGameOverlayInGame.SetChecked(InGameOnly, False, False)
+        Finally
+            AniControlEnabled -= 1
+        End Try
+        PlayGameOverlayEntrance()
+    End Sub
+
+    ''' <summary>按页面进入顺序让新卡片的每个控件依次淡入并回弹到原位。</summary>
+    Private Sub PlayGameOverlayEntrance()
+        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, BtnGameOverlaySetup, BtnGameOverlayAlways, BtnGameOverlayInGame}
+        Dim Animations As New List(Of AniData)
+        Dim Delay As Integer = 40
+        For Each Control In Controls
+            Control.Opacity = 0
+            Control.RenderTransform = New TranslateTransform(0, -10)
+            Animations.Add(AaOpacity(Control, 1, 120, Delay, New AniEaseOutFluent(AniEasePower.Weak)))
+            Animations.Add(AaTranslateY(Control, 4, 220, Delay, New AniEaseOutFluent))
+            Animations.Add(AaTranslateY(Control, 6, 300, Delay, New AniEaseOutBack(AniEasePower.Weak)))
+            Delay += 24
+        Next
+        AniStart(Animations, GameOverlayEntranceName, True)
+    End Sub
+
+    Private Sub SwitchGameOverlay_Changed(sender As Object, user As Boolean) Handles SwitchGameOverlay.Changed
+        If Not user Then Return
+        Settings.Set("DstGameOverlayEnabled", SwitchGameOverlay.IsOn)
+    End Sub
+
+    Private Sub BtnGameOverlayMode_Check(sender As Object, raiseByMouse As Boolean) Handles BtnGameOverlayAlways.Check, BtnGameOverlayInGame.Check
+        If Not raiseByMouse Then Return
+        Settings.Set("DstGameOverlayMode", If(sender Is BtnGameOverlayInGame, "game", "resident"))
+    End Sub
+
+    Private Sub BtnGameOverlaySetup_Click(sender As Object, e As EventArgs) Handles BtnGameOverlaySetup.Click
+        '图标悬停气泡在切页时不留在旧位置，回到本页后再由原生悬停恢复。
+        PageMyLeft.DismissToolTipBeforeNavigation(BtnGameOverlaySetup)
+        FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.GameOverlaySetup})
+    End Sub
+
+#End Region
+
 #Region "播放器"
 
     Private Timer As DispatcherTimer
@@ -128,6 +184,7 @@ Public Class PageOtherTest
 
     Private Sub PageOtherTest_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         ApplyFeatureVisibility()
+        InitGameOverlayUi()
         BtnMusicSetup.Logo = Logo.IconButtonSetup
         InitVolume()
         PathMusicNote.Data = Geometry.Parse(IconNote)

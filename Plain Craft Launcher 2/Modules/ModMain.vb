@@ -461,6 +461,7 @@ EndHint:
     Public FrmOtherAbout As PageOtherAbout
     Public FrmOtherTest As PageOtherTest
     Public FrmMusicSetup As PageMusicSetup
+    Public FrmGameOverlaySetup As PageGameOverlaySetup
 
     '我的页面声明
     Public FrmMyLeft As PageMyLeft

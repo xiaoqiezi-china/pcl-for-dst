@@ -1026,6 +1026,10 @@ Public Class FormMain
         ''' 我的。这是一个副页面。
         ''' </summary>
         My = 14
+        ''' <summary>
+        ''' 游戏悬浮窗设置。这是一个副页面。
+        ''' </summary>
+        GameOverlaySetup = 15
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1083,6 +1087,8 @@ Public Class FormMain
                 Return CType(Stack.Additional(0), HelpEntry).Title
             Case PageType.MusicSetup
                 Return "播放器设置"
+            Case PageType.GameOverlaySetup
+                Return "游戏悬浮窗设置"
             Case PageType.InstanceSaveDetail
                 Return "存档详情 - " & If(PageInstanceSaveDetail.TargetSave = "", "未知存档", PathUtils.GetLastPart(PageInstanceSaveDetail.TargetSave))
             Case PageType.LinkSettings
@@ -1417,6 +1423,9 @@ Public Class FormMain
                 Case PageType.MusicSetup '播放器设置
                     If FrmMusicSetup Is Nothing Then FrmMusicSetup = New PageMusicSetup
                     PageChangeAnim(New MyPageLeft, FrmMusicSetup)
+                Case PageType.GameOverlaySetup '游戏悬浮窗设置
+                    If FrmGameOverlaySetup Is Nothing Then FrmGameOverlaySetup = New PageGameOverlaySetup
+                    PageChangeAnim(New MyPageLeft, FrmGameOverlaySetup)
                 Case PageType.InstanceSaveDetail '存档详情
                     If FrmSaveDetailLeft Is Nothing Then FrmSaveDetailLeft = New PageSaveDetailLeft
                     If FrmInstanceSaveDetail Is Nothing Then FrmInstanceSaveDetail = New PageInstanceSaveDetail

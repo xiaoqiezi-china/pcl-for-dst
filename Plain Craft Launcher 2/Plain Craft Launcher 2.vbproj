@@ -456,6 +456,9 @@
   <Compile Include="Pages\PageOther\PageMusicSetup.xaml.vb">
     <DependentUpon>PageMusicSetup.xaml</DependentUpon>
   </Compile>
+  <Compile Include="Pages\PageOther\PageGameOverlaySetup.xaml.vb">
+    <DependentUpon>PageGameOverlaySetup.xaml</DependentUpon>
+  </Compile>
   <Compile Include="Pages\PageOther\PageMy.xaml.vb">
     <DependentUpon>PageMy.xaml</DependentUpon>
   </Compile>
@@ -557,6 +560,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Controls\MySwitch.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Controls\MyIconButton.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -617,6 +624,9 @@
     </Compile>
     <Compile Include="Controls\MyCheckBox.xaml.vb">
       <DependentUpon>MyCheckBox.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\MySwitch.xaml.vb">
+      <DependentUpon>MySwitch.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\MyIconButton.xaml.vb">
       <DependentUpon>MyIconButton.xaml</DependentUpon>
@@ -783,6 +793,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
   <Page Include="Pages\PageOther\PageMusicSetup.xaml">
+    <Generator>MSBuild:Compile</Generator>
+    <SubType>Designer</SubType>
+  </Page>
+  <Page Include="Pages\PageOther\PageGameOverlaySetup.xaml">
     <Generator>MSBuild:Compile</Generator>
     <SubType>Designer</SubType>
   </Page>
