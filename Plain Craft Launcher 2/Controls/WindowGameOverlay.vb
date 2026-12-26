@@ -18,7 +18,8 @@ Public Class WindowGameOverlay
     Private Const ShadowPadding As Double = 14
     Private Const CardHorizontalPadding As Double = 12
     Private Const CardVerticalPadding As Double = 12
-    Private Const FrostedTint As UInteger = &H33FFFFFFUI
+    'Acrylic 的 GradientColor 是 AABBGGRR；Win11 对高亮白 tint 会近乎不透光。低透明中性灰让背后颜色真实透出且被模糊成柔和彩雾。
+    Private Const FrostedTint As UInteger = &H20CCCCCCUI
     Private Const FastRefreshMilliseconds As Integer = 33
     Private Const NormalRefreshMilliseconds As Integer = 100
     Private Const GWL_EXSTYLE As Integer = -20
