@@ -1,13 +1,53 @@
 Imports System.Globalization
+Imports System.Windows.Interop
+Imports System.Windows.Threading
 
 ''' <summary>
-''' 游戏悬浮窗的生命周期、时长显示选择与格式化入口。
-''' 窗口单例由这里持有，总开关只控制显示与隐藏；隐藏时保留窗口和拖到的位置。
-''' 游戏列表直接读取 ModPlayTime 已有的运行中会话表，不另扫系统进程。
+''' 游戏悬浮窗的生命周期、外观、移动模式和时长显示入口。
+''' 游戏列表直接读取 ModPlayTime 已有的运行中会话表；跟随模式另用只读的 Win32 窗口几何和 Z-order，不设置游戏窗口父级。
 ''' </summary>
 Friend Module DstGameOverlay
 
     Private _Window As WindowGameOverlay = Nothing
+    Private _Enabled As Boolean = False
+    Private _LockedPid As Integer = 0
+    Private FollowTimer As DispatcherTimer = Nothing
+
+    Private Const FollowIntervalMs As Integer = 50
+    Private Const GW_HWNDPREV As UInteger = 3
+    Private Const GWL_EXSTYLE As Integer = -20
+    Private Const WS_EX_TOPMOST As Integer = 8
+    Private Const SWP_NOSIZE As UInteger = &H1
+    Private Const SWP_NOACTIVATE As UInteger = &H10
+    Private Const SWP_NOZORDER As UInteger = &H4
+    Private Const SWP_NOOWNERZORDER As UInteger = &H200
+
+    Private Structure NativeRect
+        Public Left As Integer
+        Public Top As Integer
+        Public Right As Integer
+        Public Bottom As Integer
+        Public ReadOnly Property Width As Integer
+            Get
+                Return Right - Left
+            End Get
+        End Property
+        Public ReadOnly Property Height As Integer
+            Get
+                Return Bottom - Top
+            End Get
+        End Property
+    End Structure
+    Private Delegate Function EnumWindowsCallback(hwnd As IntPtr, lParam As IntPtr) As Boolean
+    Private Declare Function GetForegroundWindow Lib "user32" () As IntPtr
+    Private Declare Function GetWindowThreadProcessId Lib "user32" (hWnd As IntPtr, ByRef lpdwProcessId As Integer) As Integer
+    Private Declare Function GetWindowRect Lib "user32" (hWnd As IntPtr, ByRef lpRect As NativeRect) As Boolean
+    Private Declare Function GetWindow Lib "user32" (hWnd As IntPtr, uCmd As UInteger) As IntPtr
+    Private Declare Function IsWindowVisible Lib "user32" (hWnd As IntPtr) As Boolean
+    Private Declare Function IsIconic Lib "user32" (hWnd As IntPtr) As Boolean
+    Private Declare Function SetWindowPos Lib "user32" (hWnd As IntPtr, hWndInsertAfter As IntPtr, X As Integer, Y As Integer, cx As Integer, cy As Integer, uFlags As UInteger) As Boolean
+    Private Declare Function EnumWindows Lib "user32" (lpEnumFunc As EnumWindowsCallback, lParam As IntPtr) As Boolean
+    Private Declare Function GetWindowLongW Lib "user32" (hWnd As IntPtr, nIndex As Integer) As Integer
 
     ''' <summary>时长显示格式。数值与设置项 DstGameOverlayDurationFormat 一一对应。</summary>
     Friend Enum GameOverlayDurationFormat As Integer
@@ -17,9 +57,6 @@ Friend Module DstGameOverlay
         Milliseconds = 3
     End Enum
 
-    Private Declare Function GetForegroundWindow Lib "user32" () As IntPtr
-    Private Declare Function GetWindowThreadProcessId Lib "user32" (hWnd As IntPtr, ByRef lpdwProcessId As Integer) As Integer
-
     ''' <summary>当前是否有一个正在显示的悬浮窗。</summary>
     Friend ReadOnly Property IsShown As Boolean
         Get
@@ -27,7 +64,9 @@ Friend Module DstGameOverlay
         End Get
     End Property
 
-    ''' <summary>按开关状态显示或隐藏悬浮窗；重复调用不会创建第二个窗口。</summary>
+#Region "生命周期与设置变更"
+
+    ''' <summary>按总开关显示或隐藏悬浮窗；重复调用不会创建第二个窗口。</summary>
     Friend Sub SetEnabled(Enabled As Boolean)
         Dim App = System.Windows.Application.Current
         If App Is Nothing Then Return
@@ -36,26 +75,23 @@ Friend Module DstGameOverlay
             Return
         End If
         Try
+            _Enabled = Enabled
             If Enabled Then
                 If _Window Is Nothing Then
-                    Dim ShowDuration As Boolean
-                    Dim DurationFormat As Integer
-                    ReadDurationDisplaySettings(ShowDuration, DurationFormat)
-                    _Window = New WindowGameOverlay(ShowDuration, DurationFormat)
+                    _Window = New WindowGameOverlay()
                     AddHandler _Window.Closed, AddressOf Window_Closed
+                    AddHandler _Window.UserDragCompleted, AddressOf Overlay_UserDragCompleted
+                    _Window.Topmost = GetMoveMode() <> "follow"
                     _Window.Show()
                     Logger.Info("已显示游戏悬浮窗")
-                Else
-                    '窗口可能已在隐藏期间修改过配置；每次重新显示前都按当前设置刷新时长控件。
-                    RefreshDisplaySettings()
-                    If Not _Window.IsVisible Then
-                        _Window.Show()
-                        Logger.Info("已重新显示游戏悬浮窗")
-                    End If
                 End If
-            ElseIf _Window IsNot Nothing AndAlso _Window.IsVisible Then
-                _Window.Hide()
-                Logger.Info("已隐藏游戏悬浮窗")
+                ApplyPlacementMode()
+            Else
+                StopFollowTimer()
+                If _Window IsNot Nothing AndAlso _Window.IsVisible Then
+                    _Window.Hide()
+                    Logger.Info("已隐藏游戏悬浮窗")
+                End If
             End If
         Catch ex As Exception
             Logger.Warn(ex, "切换游戏悬浮窗显示状态失败")
@@ -63,11 +99,16 @@ Friend Module DstGameOverlay
     End Sub
 
     Private Sub Window_Closed(sender As Object, e As EventArgs)
-        If _Window Is sender Then _Window = Nothing
+        If _Window Is sender Then
+            StopFollowTimer()
+            _Window = Nothing
+        End If
     End Sub
 
-    ''' <summary>关闭并释放悬浮窗；只用于启动器退出，不改变用户保存的开关状态。</summary>
+    ''' <summary>关闭并释放悬浮窗；只用于启动器退出，不改变用户保存的开关和模式。</summary>
     Friend Sub Shutdown()
+        _Enabled = False
+        StopFollowTimer()
         Dim Target = _Window
         _Window = Nothing
         If Target Is Nothing Then Return
@@ -78,24 +119,25 @@ Friend Module DstGameOverlay
         End Try
     End Sub
 
-#Region "时长显示设置"
-
-    Friend Function NormalizeDurationFormat(DurationFormat As Integer) As Integer
-        If DurationFormat < GameOverlayDurationFormat.HoursMinutesSeconds OrElse DurationFormat > GameOverlayDurationFormat.Milliseconds Then Return GameOverlayDurationFormat.HoursMinutesSeconds
-        Return DurationFormat
-    End Function
-
-    Friend Function DurationFormatUsesMilliseconds(DurationFormat As Integer) As Boolean
-        Dim Normalized = NormalizeDurationFormat(DurationFormat)
-        Return Normalized = GameOverlayDurationFormat.HoursMinutesSecondsMilliseconds OrElse Normalized = GameOverlayDurationFormat.Milliseconds
-    End Function
-
-    Private Sub ReadDurationDisplaySettings(ByRef ShowDuration As Boolean, ByRef DurationFormat As Integer)
-        ShowDuration = Settings.Get(Of Boolean)("DstGameOverlayShowDuration")
-        DurationFormat = NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayDurationFormat"))
+    ''' <summary>Settings.OnChanged 回调：双击标签与下拉框写入格式后都经同一路径刷新并通知设置页。</summary>
+    Friend Sub OnDurationFormatSettingChanged(value As Object)
+        RefreshDisplaySettings()
+        RaiseEvent DurationFormatChanged()
     End Sub
 
-    ''' <summary>把已保存的「显示时长 / 显示方式」立即推给现有悬浮窗，不改变开关或位置。</summary>
+    ''' <summary>时长格式被标签双击循环修改后通知仍打开的设置页同步下拉框。</summary>
+    Friend Event DurationFormatChanged()
+
+    ''' <summary>任意外观设置写入时立即刷新已存在的窗口，即使窗口当前被隐藏也保留新配置。</summary>
+    Friend Sub OnAppearanceSettingChanged(value As Object)
+        RefreshAppearanceSettings()
+    End Sub
+
+    Friend Sub OnMoveModeSettingChanged(value As Object)
+        RefreshPlacementMode()
+    End Sub
+
+    ''' <summary>把已保存的显示时长/格式推到窗口，不改变总开关或窗口位置。</summary>
     Friend Sub RefreshDisplaySettings()
         Dim Target = _Window
         If Target Is Nothing Then Return
@@ -103,13 +145,76 @@ Friend Module DstGameOverlay
             Target.Dispatcher.Invoke(Sub() RefreshDisplaySettings())
             Return
         End If
-        Dim ShowDuration As Boolean
-        Dim DurationFormat As Integer
-        ReadDurationDisplaySettings(ShowDuration, DurationFormat)
-        Target.ApplyDurationDisplay(ShowDuration, DurationFormat)
+        Target.ApplyDurationDisplay(Settings.Get(Of Boolean)("DstGameOverlayShowDuration"), NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayDurationFormat")))
     End Sub
 
-    ''' <summary>取鼠标焦点所在顶层窗口的进程 PID；没有前台窗口或查询失败时为 0。</summary>
+    Friend Sub RefreshAppearanceSettings()
+        Dim Target = _Window
+        If Target Is Nothing Then Return
+        If Not Target.Dispatcher.CheckAccess() Then
+            Target.Dispatcher.Invoke(Sub() RefreshAppearanceSettings())
+            Return
+        End If
+        Target.RefreshAppearance()
+    End Sub
+
+    ''' <summary>标签双击：按 时:分:秒 → 时:分:秒.毫秒 → 秒 → 毫秒 → 时:分:秒 循环并持久化。</summary>
+    Friend Sub CycleDurationFormat()
+        Dim App = System.Windows.Application.Current
+        If App Is Nothing Then Return
+        If Not App.Dispatcher.CheckAccess() Then
+            App.Dispatcher.Invoke(AddressOf CycleDurationFormat)
+            Return
+        End If
+        Dim NextFormat As Integer = (NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayDurationFormat")) + 1) Mod 4
+        Settings.Set("DstGameOverlayDurationFormat", NextFormat)
+    End Sub
+
+#End Region
+
+#Region "自由移动 / 跟随游戏"
+
+    Private Function GetMoveMode() As String
+        Dim Mode As String = If(Settings.Get(Of String)("DstGameOverlayMoveMode"), "free").Trim().ToLowerInvariant()
+        Return If(Mode = "follow", "follow", "free")
+    End Function
+
+    ''' <summary>移动方式改变或总开关打开时，按当前模式重新决定 Topmost、计时器和可见性。</summary>
+    Friend Sub RefreshPlacementMode()
+        Dim App = System.Windows.Application.Current
+        If App Is Nothing Then Return
+        If Not App.Dispatcher.CheckAccess() Then
+            App.Dispatcher.Invoke(AddressOf RefreshPlacementMode)
+            Return
+        End If
+        ApplyPlacementMode()
+    End Sub
+
+    Private Sub ApplyPlacementMode()
+        If Not _Enabled OrElse _Window Is Nothing Then Return
+        If GetMoveMode() = "follow" Then
+            _Window.Topmost = False
+            EnsureFollowTimer()
+            EvaluateFollowTarget()
+        Else
+            StopFollowTimer()
+            _Window.Topmost = True
+            If Not _Window.IsVisible Then _Window.Show()
+        End If
+    End Sub
+
+    Private Sub EnsureFollowTimer()
+        If FollowTimer Is Nothing Then
+            FollowTimer = New DispatcherTimer(DispatcherPriority.Background) With {.Interval = TimeSpan.FromMilliseconds(FollowIntervalMs)}
+            AddHandler FollowTimer.Tick, Sub(sender, e) EvaluateFollowTarget()
+        End If
+        If Not FollowTimer.IsEnabled Then FollowTimer.Start()
+    End Sub
+    Private Sub StopFollowTimer()
+        If FollowTimer IsNot Nothing Then FollowTimer.Stop()
+    End Sub
+
+    ''' <summary>取前台顶层窗口所属 PID；没有或失败为 0。</summary>
     Friend Function GameOverlayForegroundProcessId() As Integer
         Try
             Dim Handle = GetForegroundWindow()
@@ -120,6 +225,171 @@ Friend Module DstGameOverlay
         Catch ex As Exception
             Return 0
         End Try
+    End Function
+
+    ''' <summary>
+    ''' 跟随目标：锁定进程仍被跟踪时保持；只有前台命中另一个受跟踪游戏才切换。
+    ''' 原锁定消失后优先取前台受跟踪游戏，否则取最新启动的会话。
+    ''' </summary>
+    Private Function ResolveFollowLock(Sessions As List(Of ModPlayTime.PlayTimeSession), ForegroundPid As Integer) As ModPlayTime.PlayTimeSession
+        Dim Locked As ModPlayTime.PlayTimeSession = Nothing
+        For Each Session In Sessions
+            If Session.Pid = _LockedPid Then Locked = Session : Exit For
+        Next
+        If Locked Is Nothing Then
+            Dim Initial = SelectGameOverlaySession(Sessions, ForegroundPid)
+            If Initial IsNot Nothing Then _LockedPid = Initial.Pid
+            Return Initial
+        End If
+        If ForegroundPid > 0 AndAlso ForegroundPid <> _LockedPid Then
+            For Each Session In Sessions
+                If Session.Pid = ForegroundPid Then
+                    _LockedPid = ForegroundPid
+                    Return Session
+                End If
+            Next
+        End If
+        Return Locked
+    End Function
+
+    Private Sub HideFollowOverlay()
+        If _Window IsNot Nothing AndAlso _Window.IsVisible Then _Window.Hide()
+    End Sub
+
+    ''' <summary>每 50ms：更新锁定、检查前台，前台属于锁定的游戏才显示并实时放到相对位置。</summary>
+    Private Sub EvaluateFollowTarget()
+        If Not _Enabled OrElse _Window Is Nothing OrElse GetMoveMode() <> "follow" Then Return
+        If _Window.IsUserDragging Then Return
+        Try
+            Dim Sessions = ModPlayTime.PlayTimeRunningSnapshot()
+            If Sessions.Count = 0 Then
+                _LockedPid = 0
+                HideFollowOverlay()
+                Return
+            End If
+            Dim FgWindow = GetForegroundWindow()
+            Dim FgPid As Integer = 0
+            If FgWindow <> IntPtr.Zero Then GetWindowThreadProcessId(FgWindow, FgPid)
+            Dim Target = ResolveFollowLock(Sessions, FgPid)
+            If Target Is Nothing Then
+                HideFollowOverlay()
+                Return
+            End If
+            Dim GameWindow = FindGameWindowForPid(_LockedPid)
+            If GameWindow = IntPtr.Zero OrElse IsIconic(GameWindow) Then
+                HideFollowOverlay()
+                Return
+            End If
+            Dim OverlayHandle = New WindowInteropHelper(_Window).Handle
+            '无激活样式生效时前台仍是游戏；即使系统短暂把前台给悬浮窗（用户正在点选/拖动），也不应误判为离开游戏。
+            '要求是这扇被锁定的实际游戏窗口在前台，而不是同进程的任意辅助窗口。
+            If FgWindow <> GameWindow AndAlso FgWindow <> OverlayHandle Then
+                HideFollowOverlay()
+                Return
+            End If
+            _Window.Topmost = False
+            If Not _Window.IsVisible Then _Window.Show()
+            PositionFollowWindow(GameWindow, OverlayHandle)
+        Catch ex As Exception
+            Logger.Warn(ex, "更新悬浮窗跟随位置失败")
+        End Try
+    End Sub
+
+    Private _EnumPid As Integer
+    Private _EnumBest As IntPtr
+    Private _EnumBestArea As Long
+    ''' <summary>从受跟踪 PID 的可见顶层窗口中取面积最大者作为游戏主窗口，不把悬浮窗设为它的子窗口。</summary>
+    Private Function FindGameWindowForPid(ProcessId As Integer) As IntPtr
+        '该进程拥有当前前台窗口时直接采用它；否则选面积最大的可见顶层窗口（通常是游戏主窗口）。
+        Dim Foreground = GetForegroundWindow()
+        If Foreground <> IntPtr.Zero AndAlso IsWindowVisible(Foreground) AndAlso Not IsIconic(Foreground) Then
+            Dim ForegroundOwner As Integer = 0
+            GetWindowThreadProcessId(Foreground, ForegroundOwner)
+            If ForegroundOwner = ProcessId Then Return Foreground
+        End If
+        _EnumPid = ProcessId
+        _EnumBest = IntPtr.Zero
+        _EnumBestArea = 0
+        EnumWindows(AddressOf EnumGameWindowCallback, IntPtr.Zero)
+        Return _EnumBest
+    End Function
+    Private Function EnumGameWindowCallback(hwnd As IntPtr, lParam As IntPtr) As Boolean
+        If Not IsWindowVisible(hwnd) OrElse IsIconic(hwnd) Then Return True
+        Dim OwnerPid As Integer
+        GetWindowThreadProcessId(hwnd, OwnerPid)
+        If OwnerPid <> _EnumPid Then Return True
+        Dim Native As NativeRect
+        If Not GetWindowRect(hwnd, Native) Then Return True
+        Dim Area As Long = CLng(Math.Max(0, Native.Width)) * Math.Max(0, Native.Height)
+        If Area > _EnumBestArea Then
+            _EnumBestArea = Area
+            _EnumBest = hwnd
+        End If
+        Return True
+    End Function
+
+    Private Sub PositionFollowWindow(GameWindow As IntPtr, OverlayHandle As IntPtr)
+        Dim GameRect As NativeRect
+        Dim OverlayRect As NativeRect
+        If Not GetWindowRect(GameWindow, GameRect) OrElse Not GetWindowRect(OverlayHandle, OverlayRect) Then Return
+        If GameRect.Width <= 0 OrElse GameRect.Height <= 0 OrElse OverlayRect.Width <= 0 Then Return
+        '中心点的相对千分比：窗口移动/缩放时按实时游戏矩形重新换算，绝不是固定屏幕坐标。
+        Dim RelX As Integer = Math.Max(0, Math.Min(1000, Settings.Get(Of Integer)("DstGameOverlayFollowXPermille")))
+        Dim RelY As Integer = Math.Max(0, Math.Min(1000, Settings.Get(Of Integer)("DstGameOverlayFollowYPermille")))
+        Dim DesiredLeft As Integer = CInt(Math.Round(GameRect.Left + GameRect.Width * (RelX / 1000.0) - OverlayRect.Width / 2.0))
+        Dim DesiredTop As Integer = CInt(Math.Round(GameRect.Top + GameRect.Height * (RelY / 1000.0) - OverlayRect.Height / 2.0))
+        Dim MaxLeft As Integer = GameRect.Right - OverlayRect.Width
+        Dim MaxTop As Integer = GameRect.Bottom - OverlayRect.Height
+        If MaxLeft < GameRect.Left Then DesiredLeft = GameRect.Left Else DesiredLeft = Math.Max(GameRect.Left, Math.Min(MaxLeft, DesiredLeft))
+        If MaxTop < GameRect.Top Then DesiredTop = GameRect.Top Else DesiredTop = Math.Max(GameRect.Top, Math.Min(MaxTop, DesiredTop))
+        Dim AboveGame = GetWindow(GameWindow, GW_HWNDPREV)
+        Dim AlreadyDirectlyAbove As Boolean = (AboveGame = OverlayHandle)
+        Dim PositionSame As Boolean = (OverlayRect.Left = DesiredLeft AndAlso OverlayRect.Top = DesiredTop)
+        If PositionSame AndAlso AlreadyDirectlyAbove Then Return
+        Dim Flags As UInteger = SWP_NOSIZE Or SWP_NOACTIVATE Or SWP_NOOWNERZORDER
+        Dim InsertAfter As IntPtr = If(AboveGame = OverlayHandle, IntPtr.Zero, AboveGame)
+        If AlreadyDirectlyAbove Then
+            Flags = Flags Or SWP_NOZORDER
+        ElseIf InsertAfter <> IntPtr.Zero AndAlso (GetWindowLongW(InsertAfter, GWL_EXSTYLE) And WS_EX_TOPMOST) <> 0 AndAlso (GetWindowLongW(GameWindow, GWL_EXSTYLE) And WS_EX_TOPMOST) = 0 Then
+            '紧邻游戏上方的是一扇置顶窗口：悬浮窗自身保持非置顶，应插入普通窗口带的最上方，从而仍在游戏前、却在置顶窗口后。
+            InsertAfter = IntPtr.Zero
+        End If
+        'SetWindowPos 把悬浮窗插到“原本紧邻游戏上方的窗口”之后，即游戏的正上方：不置顶，用户的其他前台窗口仍可遮挡。
+        SetWindowPos(OverlayHandle, InsertAfter, DesiredLeft, DesiredTop, 0, 0, Flags)
+    End Sub
+
+    ''' <summary>跟随模式中完成一次鼠标拖动：以实际前台锁定游戏的窗口矩形重算中心相对坐标并保存。</summary>
+    Private Sub Overlay_UserDragCompleted()
+        If Not _Enabled OrElse _Window Is Nothing OrElse GetMoveMode() <> "follow" OrElse _LockedPid <= 0 Then Return
+        Try
+            Dim GameWindow = FindGameWindowForPid(_LockedPid)
+            If GameWindow = IntPtr.Zero Then Return
+            Dim GameRect As NativeRect
+            Dim OverlayRect As NativeRect
+            Dim OverlayHandle = New WindowInteropHelper(_Window).Handle
+            If Not GetWindowRect(GameWindow, GameRect) OrElse Not GetWindowRect(OverlayHandle, OverlayRect) Then Return
+            If GameRect.Width <= 0 OrElse GameRect.Height <= 0 Then Return
+            Dim RelX As Double = ((OverlayRect.Left + OverlayRect.Right) / 2.0 - GameRect.Left) / GameRect.Width
+            Dim RelY As Double = ((OverlayRect.Top + OverlayRect.Bottom) / 2.0 - GameRect.Top) / GameRect.Height
+            Settings.Set("DstGameOverlayFollowXPermille", CInt(Math.Round(Math.Max(0, Math.Min(1, RelX)) * 1000)))
+            Settings.Set("DstGameOverlayFollowYPermille", CInt(Math.Round(Math.Max(0, Math.Min(1, RelY)) * 1000)))
+        Catch ex As Exception
+            Logger.Warn(ex, "保存悬浮窗相对位置失败")
+        End Try
+    End Sub
+
+#End Region
+
+#Region "时长显示与格式"
+
+    Friend Function NormalizeDurationFormat(DurationFormat As Integer) As Integer
+        If DurationFormat < GameOverlayDurationFormat.HoursMinutesSeconds OrElse DurationFormat > GameOverlayDurationFormat.Milliseconds Then Return GameOverlayDurationFormat.HoursMinutesSeconds
+        Return DurationFormat
+    End Function
+
+    Friend Function DurationFormatUsesMilliseconds(DurationFormat As Integer) As Boolean
+        Dim Normalized = NormalizeDurationFormat(DurationFormat)
+        Return Normalized = GameOverlayDurationFormat.HoursMinutesSecondsMilliseconds OrElse Normalized = GameOverlayDurationFormat.Milliseconds
     End Function
 
     ''' <summary>

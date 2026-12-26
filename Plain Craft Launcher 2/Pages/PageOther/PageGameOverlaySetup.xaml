@@ -28,6 +28,55 @@
                     </local:MyComboBox>
                 </Grid>
             </local:MyCard>
+            <local:MyCard x:Name="CardOverlayAppearance" Margin="0,0,0,15" Title="个性化">
+                <StackPanel x:Name="PanOverlayAppearance" Margin="25,40,25,22">
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="显示背景" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MySwitch x:Name="SwitchOverlayBackground" Grid.Column="1" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="文本颜色" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="启用RGB" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                            <local:MySwitch x:Name="SwitchOverlayTextRgb" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="22,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="R" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayTextR" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
+                    <Grid Margin="22,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="G" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayTextG" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
+                    <Grid Margin="22,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="B" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayTextB" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
+                    <Grid Margin="0,0,0,5">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="字体类型" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MyComboBox x:Name="ComboOverlayFontFamily" Grid.Column="1" Width="180" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="字体大小" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MySlider x:Name="SliderOverlayFontSize" Grid.Column="1" Width="220" Height="24" MaxValue="40" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="0,0,0,3">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="背景颜色" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <TextBlock Grid.Column="1" Text="高斯模糊" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MySwitch x:Name="SwitchOverlayBackgroundBlur" Grid.Column="1" Margin="70,0,0,0" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Margin="22,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="R" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayBackgroundR" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
+                    <Grid Margin="22,0,0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="G" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayBackgroundG" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
+                    <Grid Margin="22,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="B" VerticalAlignment="Center" Foreground="{DynamicResource ColorBrush1}"/><local:MySlider x:Name="SliderOverlayBackgroundB" Grid.Column="1" Width="220" Height="24" MaxValue="255" VerticalAlignment="Center"/></Grid>
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="整体缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MySlider x:Name="SliderOverlayOverallScale" Grid.Column="1" Width="220" Height="24" MaxValue="150" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="背景缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                        <local:MySlider x:Name="SliderOverlayBackgroundScale" Grid.Column="1" Width="220" Height="24" MaxValue="100" VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageRight>

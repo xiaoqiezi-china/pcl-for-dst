@@ -122,11 +122,13 @@ Public Class PageOtherTest
         BtnGameOverlaySetup.Logo = Logo.IconButtonSetup
         Dim Enabled As Boolean = Settings.Get(Of Boolean)("DstGameOverlayEnabled")
         Dim InGameOnly As Boolean = Settings.Get(Of String)("DstGameOverlayMode") = "game"
+        Dim FollowMode As Boolean = Settings.Get(Of String)("DstGameOverlayMoveMode") = "follow"
         '回填不播交互动画，也不把回填当作一次用户选择。
         AniControlEnabled += 1
         Try
             SwitchGameOverlay.SetOn(Enabled, False)
             ComboGameOverlayMode.SelectedIndex = If(InGameOnly, 1, 0)
+            ComboGameOverlayMoveMode.SelectedIndex = If(FollowMode, 1, 0)
         Finally
             AniControlEnabled -= 1
         End Try
@@ -136,7 +138,7 @@ Public Class PageOtherTest
 
     ''' <summary>按页面进入顺序让新卡片的每个控件依次淡入并回弹到原位。</summary>
     Private Sub PlayGameOverlayEntrance()
-        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, BtnGameOverlaySetup}
+        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, BtnGameOverlaySetup, ComboGameOverlayMoveMode}
         Dim Animations As New List(Of AniData)
         Dim Delay As Integer = 40
         For Each Control In Controls
@@ -163,6 +165,15 @@ Public Class PageOtherTest
         Dim Mode As String = TryCast(Item.Tag, String)
         If Mode <> "resident" AndAlso Mode <> "game" Then Return
         Settings.Set("DstGameOverlayMode", Mode)
+    End Sub
+
+    Private Sub ComboGameOverlayMoveMode_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboGameOverlayMoveMode.SelectionChanged
+        If AniControlEnabled <> 0 OrElse Not IsLoaded Then Return
+        Dim Item = TryCast(ComboGameOverlayMoveMode.SelectedItem, MyComboBoxItem)
+        If Item Is Nothing Then Return
+        Dim Mode As String = TryCast(Item.Tag, String)
+        If Mode <> "free" AndAlso Mode <> "follow" Then Return
+        Settings.Set("DstGameOverlayMoveMode", Mode)
     End Sub
 
     Private Sub BtnGameOverlaySetup_Click(sender As Object, e As EventArgs) Handles BtnGameOverlaySetup.Click

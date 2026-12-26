@@ -1,10 +1,12 @@
+Imports System.Runtime.InteropServices
+Imports System.Windows.Interop
 Imports System.Windows.Media.Animation
 Imports System.Windows.Media.Effects
 Imports System.Windows.Threading
 
 ''' <summary>
-''' 游戏悬浮窗：无边框、透明底的置顶 WPF 窗口，中央是一张圆角卡片。
-''' 按住卡片任意位置即可通过系统拖动循环移动窗口；卡片内的时长文本读取 ModPlayTime 的运行会话。
+''' 游戏悬浮窗：无边框、透明底的 WPF 窗口。背景层与文字层分离，可单独着色、模糊、缩放。
+''' 文字标签自己识别双击来循环切换时长格式，并采用捕获后的阈值拖动同时保留单击/双击语义。
 ''' </summary>
 Public Class WindowGameOverlay
     Inherits Window
@@ -15,74 +17,193 @@ Public Class WindowGameOverlay
     Private Const ShadowPadding As Double = 14
     Private Const FastRefreshMilliseconds As Integer = 33
     Private Const NormalRefreshMilliseconds As Integer = 100
+    Private Const GWL_EXSTYLE As Integer = -20
+    Private Const WS_EX_NOACTIVATE As Integer = &H8000000
 
-    ''' <summary>承载可见卡片的圆角矩形，后续悬浮窗内容也放在这个边界内。</summary>
+    ''' <summary>透明的内容命中与拖动区，时长标签是其子元素。</summary>
     Public ReadOnly Property Card As Border
-    ''' <summary>卡片内显示运行时长或灰色“未运行”的文本控件。</summary>
+    ''' <summary>独立于文字的背景圆角层，背景缩放和模糊只影响它。</summary>
+    Public ReadOnly Property BackgroundShape As Border
+    Public ReadOnly Property LayoutRoot As Grid
+    ''' <summary>卡片内显示运行时长或“未运行”的标签，双击缩放方向由本标签的鼠标事件处理。</summary>
     Public ReadOnly Property DurationText As TextBlock
 
     Private ReadOnly DurationTimer As DispatcherTimer
+    Private ReadOnly BackgroundScaleTransform As New ScaleTransform(1, 1)
     Private ShowDuration As Boolean = True
     Private DurationFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
     Private HasRenderedState As Boolean = False
     Private LastTargetPid As Integer = -1
     Private LastRunning As Boolean = False
+    Private _CustomTextEnabled As Boolean = False
+    Private _CustomTextColor As Color = Color.FromRgb(52, 61, 74)
+    Private _OverallScale As Double = 1.0
+    Private _DragPending As Boolean = False
+    Private _DragStartPoint As Point
+    Private _IsUserDragging As Boolean = False
+
+    ''' <summary>用户用鼠标拖完一次后触发；跟随模式据此重新计算相对坐标。</summary>
+    Friend Event UserDragCompleted()
+    Friend ReadOnly Property IsUserDragging As Boolean
+        Get
+            Return _IsUserDragging
+        End Get
+    End Property
+
+    <DllImport("user32.dll", EntryPoint:="GetWindowLongW")>
+    Private Shared Function GetWindowLong(hWnd As IntPtr, nIndex As Integer) As Integer
+    End Function
+    <DllImport("user32.dll", EntryPoint:="SetWindowLongW")>
+    Private Shared Function SetWindowLong(hWnd As IntPtr, nIndex As Integer, dwNewLong As Integer) As Integer
+    End Function
 
     Public Sub New(Optional ShowDuration As Boolean = True, Optional DurationFormat As Integer = 0)
-        '窗口只作为承载画布，实际显示的圆角卡片和阴影都来自 WPF 元素。
+        '窗口只作为承载画布，实际显示的圆角背景和文字都是独立的 WPF 元素。
         WindowStyle = WindowStyle.None
         AllowsTransparency = True
         Background = Brushes.Transparent
         ResizeMode = ResizeMode.NoResize
         ShowInTaskbar = False
-        ShowActivated = False '切换开关时不要抢走启动器或游戏的焦点
+        ShowActivated = False '显示/隐藏时不抢走启动器或游戏焦点
         Topmost = True
         WindowStartupLocation = WindowStartupLocation.CenterScreen
         SizeToContent = SizeToContent.Manual
         Width = CardWidth + ShadowPadding * 2
         Height = CardHeight + ShadowPadding * 2
 
-        Card = New Border With {
+        BackgroundShape = New Border With {
             .Width = CardWidth,
             .Height = CardHeight,
             .CornerRadius = New CornerRadius(CardRadius),
             .BorderThickness = New Thickness(1),
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .RenderTransformOrigin = New Point(0.5, 0.5),
+            .RenderTransform = BackgroundScaleTransform,
+            .IsHitTestVisible = False
+        }
+        BackgroundShape.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
+        BackgroundShape.Effect = CreateBackgroundShadow()
+        BackgroundShape.Background = Brushes.White
+
+        'Card 现在只是透明内容层；外部 LayoutRoot 统一接收拖动与未标记事件。
+        Card = New Border With {
+            .Width = CardWidth,
+            .Height = CardHeight,
             .Padding = New Thickness(12, 0, 12, 0),
+            .Background = Brushes.Transparent,
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
             .Cursor = Cursors.SizeAll
         }
-        '沿用 PCL 的动态主题画刷，深浅外观改变时卡片配色同步变化。
-        Card.SetResourceReference(Border.BackgroundProperty, "ColorBrushCard")
-        Card.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
-        Card.Effect = New DropShadowEffect With {
+        DurationText = New TextBlock With {
+            .Text = "未运行",
+            .FontFamily = New FontFamily("Consolas"),
+            .FontSize = 18,
+            .FontWeight = FontWeights.SemiBold,
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .TextAlignment = TextAlignment.Center,
+            .IsHitTestVisible = True
+        }
+        AddHandler DurationText.MouseLeftButtonDown, AddressOf DurationText_MouseLeftButtonDown
+        Card.Child = DurationText
+
+        LayoutRoot = New Grid With {
+            .Background = Brushes.Transparent,
+            .Width = CardWidth + ShadowPadding * 2,
+            .Height = CardHeight + ShadowPadding * 2,
+            .RenderTransformOrigin = New Point(0.5, 0.5)
+        }
+        LayoutRoot.Children.Add(BackgroundShape)
+        LayoutRoot.Children.Add(Card)
+        AddHandler LayoutRoot.MouseLeftButtonDown, AddressOf LayoutRoot_MouseLeftButtonDown
+        AddHandler LayoutRoot.MouseMove, AddressOf LayoutRoot_MouseMove
+        AddHandler LayoutRoot.MouseLeftButtonUp, AddressOf LayoutRoot_MouseLeftButtonUp
+        AddHandler LayoutRoot.LostMouseCapture, AddressOf LayoutRoot_LostMouseCapture
+        Content = LayoutRoot
+
+        DurationTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(NormalRefreshMilliseconds)}
+        AddHandler DurationTimer.Tick, AddressOf DurationTimer_Tick
+        RefreshAppearance()
+        ApplyDurationDisplay(ShowDuration, DurationFormat)
+    End Sub
+
+    Protected Overrides Sub OnSourceInitialized(e As EventArgs)
+        MyBase.OnSourceInitialized(e)
+        '禁止鼠标点击激活悬浮窗：跟随模式下拖动时游戏仍是前台窗口，也不会打乱 MC+1 的 Z-order。
+        Dim Handle = New WindowInteropHelper(Me).Handle
+        Dim Style = GetWindowLong(Handle, GWL_EXSTYLE)
+        SetWindowLong(Handle, GWL_EXSTYLE, Style Or WS_EX_NOACTIVATE)
+    End Sub
+
+    Private Shared Function CreateBackgroundShadow() As DropShadowEffect
+        Return New DropShadowEffect With {
             .Color = Colors.Black,
             .BlurRadius = 16,
             .ShadowDepth = 2,
             .Direction = 270,
             .Opacity = 0.24
         }
-        AddHandler Card.MouseLeftButtonDown, AddressOf Card_MouseLeftButtonDown
+    End Function
 
-        '等宽字体让毫秒跳动时数字不左右抖；中文和缺字由系统字体回退。
-        DurationText = New TextBlock With {
-            .Text = "未运行",
-            .FontFamily = New FontFamily("Consolas, Microsoft YaHei UI"),
-            .FontSize = 18,
-            .FontWeight = FontWeights.SemiBold,
-            .HorizontalAlignment = HorizontalAlignment.Center,
-            .VerticalAlignment = VerticalAlignment.Center,
-            .TextAlignment = TextAlignment.Center,
-            .IsHitTestVisible = False
-        }
-        DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2")
-        Card.Child = DurationText
+    ''' <summary>按设置刷新两枚颜色、字体、背景可见/模糊及整体/背景缩放。文字颜色与大小独立于背景缩放。</summary>
+    Friend Sub RefreshAppearance()
+        Dim ShowBackground As Boolean = Settings.Get(Of Boolean)("DstGameOverlayShowBackground")
+        _CustomTextEnabled = Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled")
+        _CustomTextColor = Color.FromRgb(ToByteColor(Settings.Get(Of Integer)("DstGameOverlayTextR")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayTextG")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayTextB")))
+        Dim FontName As String = If(Settings.Get(Of String)("DstGameOverlayFontFamily"), "").Trim()
+        If FontName = "" Then FontName = "Consolas"
+        Try
+            DurationText.FontFamily = New FontFamily(FontName)
+        Catch ex As Exception
+            DurationText.FontFamily = New FontFamily("Consolas")
+        End Try
+        DurationText.FontSize = Math.Max(8, Math.Min(48, Settings.Get(Of Integer)("DstGameOverlayFontSize")))
 
-        Dim Root As New Grid With {.Background = Brushes.Transparent}
-        Root.Children.Add(Card)
-        Content = Root
+        Dim BackgroundColor = Color.FromRgb(ToByteColor(Settings.Get(Of Integer)("DstGameOverlayBackgroundR")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayBackgroundG")), ToByteColor(Settings.Get(Of Integer)("DstGameOverlayBackgroundB")))
+        Dim BackgroundBrush As New SolidColorBrush(BackgroundColor)
+        BackgroundBrush.Freeze()
+        BackgroundShape.Background = BackgroundBrush
+        BackgroundShape.Visibility = If(ShowBackground, Visibility.Visible, Visibility.Collapsed)
+        Dim UseBlur As Boolean = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
+        If UseBlur Then
+            'WPF 的 BlurEffect 是高斯核；只挂在背景层，文字仍清晰可读。
+            BackgroundShape.Effect = New BlurEffect With {.Radius = 12, .RenderingBias = RenderingBias.Performance}
+        Else
+            BackgroundShape.Effect = CreateBackgroundShadow()
+        End If
 
-        DurationTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(NormalRefreshMilliseconds)}
-        AddHandler DurationTimer.Tick, AddressOf DurationTimer_Tick
-        ApplyDurationDisplay(ShowDuration, DurationFormat)
+        Dim OverallPercent As Integer = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale")))
+        Dim BackgroundPercent As Integer = Math.Max(50, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale")))
+        _OverallScale = OverallPercent / 100.0
+        Dim BgScale As Double = BackgroundPercent / 100.0
+        BackgroundScaleTransform.ScaleX = BgScale
+        BackgroundScaleTransform.ScaleY = BgScale
+        '窗口范围按实际放大的背景和阴影留白计算；整体缩放作用于整个 LayoutRoot（文字、背景、阴影）。
+        Dim EnvelopeWidth As Double = Math.Max(CardWidth, CardWidth * BgScale) + ShadowPadding * 2
+        Dim EnvelopeHeight As Double = Math.Max(CardHeight, CardHeight * BgScale) + ShadowPadding * 2
+        LayoutRoot.Width = EnvelopeWidth
+        LayoutRoot.Height = EnvelopeHeight
+        LayoutRoot.LayoutTransform = New ScaleTransform(_OverallScale, _OverallScale)
+        Width = EnvelopeWidth * _OverallScale
+        Height = EnvelopeHeight * _OverallScale
+        ApplyTextForeground(LastRunning)
+    End Sub
+
+    Private Shared Function ToByteColor(Value As Integer) As Byte
+        Return CByte(Math.Max(0, Math.Min(255, Value)))
+    End Function
+    Private Sub ApplyTextForeground(Running As Boolean)
+        If _CustomTextEnabled Then
+            Dim CustomBrush As New SolidColorBrush(_CustomTextColor)
+            CustomBrush.Freeze()
+            DurationText.Foreground = CustomBrush
+        ElseIf Running Then
+            DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1")
+        Else
+            DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2")
+        End If
     End Sub
 
     ''' <summary>应用「是否显示时长 / 显示方式」。只在悬浮窗可见时运行刷新计时器。</summary>
@@ -93,7 +214,6 @@ Public Class WindowGameOverlay
         If Not ShowDuration Then
             DurationTimer.Stop()
             DurationText.Visibility = Visibility.Collapsed
-            '再次打开显示时按新的状态重新淡入。
             HasRenderedState = False
             LastTargetPid = -1
             LastRunning = False
@@ -109,7 +229,6 @@ Public Class WindowGameOverlay
         If IsVisible AndAlso ShowDuration Then DurationTimer.Start()
     End Sub
     Private Sub Overlay_IsVisibleChanged(sender As Object, e As DependencyPropertyChangedEventArgs) Handles Me.IsVisibleChanged
-        '隐藏时停止轮询；重新显示立即刷新一次，避免出现上次隐藏前的旧数值。
         If IsVisible Then
             UpdateDuration()
             RestartDurationTimer()
@@ -126,10 +245,6 @@ Public Class WindowGameOverlay
         UpdateDuration()
     End Sub
 
-    ''' <summary>
-    ''' 以启动器当前跟踪的游玩会话为唯一数据源刷新文本。
-    ''' 单游戏直接显示；多游戏时焦点在某个被跟踪的游戏上则显示它，否则显示最新启动的会话。
-    ''' </summary>
     Private Sub UpdateDuration()
         If Not ShowDuration Then Return
         Dim Sessions = ModPlayTime.PlayTimeRunningSnapshot()
@@ -145,7 +260,7 @@ Public Class WindowGameOverlay
         Dim NewText As String
         If NewRunning Then
             Dim Elapsed As TimeSpan = Date.Now - Target.StartTime
-            If Elapsed < TimeSpan.Zero Then Elapsed = TimeSpan.Zero '系统时钟回拨时不让计时变负
+            If Elapsed < TimeSpan.Zero Then Elapsed = TimeSpan.Zero
             NewText = DstGameOverlay.FormatGameOverlayDuration(Elapsed, DurationFormat)
         Else
             NewText = "未运行"
@@ -154,12 +269,7 @@ Public Class WindowGameOverlay
 
         Dim StateChanged As Boolean = Not HasRenderedState OrElse NewPid <> LastTargetPid OrElse NewRunning <> LastRunning
         If Not StateChanged Then Return
-        If NewRunning Then
-            DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1")
-        Else
-            DurationText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2")
-        End If
-        '仅在“未运行/运行中/切换到另一局”时淡入，不干扰每帧的数值更新。
+        ApplyTextForeground(NewRunning)
         Dim Fade As New DoubleAnimation With {
             .From = 0.25,
             .To = 1.0,
@@ -172,15 +282,45 @@ Public Class WindowGameOverlay
         LastRunning = NewRunning
     End Sub
 
-    Private Sub Card_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+    ''' <summary>标签自己的双击事件：循环到下一显示方式并写回设置，不在卡片或窗口上猜点击来源。</summary>
+    Private Sub DurationText_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+        If e.ChangedButton <> MouseButton.Left OrElse e.ClickCount <> 2 Then Return
+        DstGameOverlay.CycleDurationFormat()
+        e.Handled = True
+    End Sub
+
+    '按下先记录并捕获；移动超过系统阈值后才进入拖动。这样单击/双击标签不会先被 DragMove 吞掉。
+    Private Sub LayoutRoot_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
         If e.ChangedButton <> MouseButton.Left OrElse e.LeftButton <> MouseButtonState.Pressed Then Return
+        _DragPending = True
+        _DragStartPoint = e.GetPosition(LayoutRoot)
+        LayoutRoot.CaptureMouse()
+    End Sub
+    Private Sub LayoutRoot_MouseMove(sender As Object, e As MouseEventArgs)
+        If Not _DragPending OrElse e.LeftButton <> MouseButtonState.Pressed Then Return
+        Dim Current = e.GetPosition(LayoutRoot)
+        If Math.Abs(Current.X - _DragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance AndAlso
+           Math.Abs(Current.Y - _DragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance Then Return
+        _DragPending = False
+        LayoutRoot.ReleaseMouseCapture()
+        _IsUserDragging = True
         Try
-            '交给 WPF 的窗口拖动循环：鼠标捕获、跨屏幕移动和松开收尾都由系统处理。
             DragMove()
         Catch ex As InvalidOperationException
-            '按下与调用之间鼠标已经松开时 DragMove 会拒绝进入；忽略这一帧即可。
+            '鼠标在进入系统移动循环前已松开：作为一次未拖动处理。
+        Finally
+            _IsUserDragging = False
         End Try
-        e.Handled = True
+        RaiseEvent UserDragCompleted()
+    End Sub
+    Private Sub LayoutRoot_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        If _DragPending Then
+            _DragPending = False
+            LayoutRoot.ReleaseMouseCapture()
+        End If
+    End Sub
+    Private Sub LayoutRoot_LostMouseCapture(sender As Object, e As MouseEventArgs)
+        _DragPending = False
     End Sub
 
 End Class

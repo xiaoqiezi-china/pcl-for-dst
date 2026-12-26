@@ -220,7 +220,23 @@ Public Class Settings
         New Setting("DstGameOverlayEnabled", False), '游戏悬浮窗总开关：控制 WPF 悬浮窗显示/隐藏；“仅启动游戏时”的时机逻辑尚未接入
         New Setting("DstGameOverlayMode", "resident"), '游戏悬浮窗显示时机：resident=常驻，game=仅启动游戏时
         New Setting("DstGameOverlayShowDuration", True), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
-        New Setting("DstGameOverlayDurationFormat", 0), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
+        New Setting("DstGameOverlayDurationFormat", 0, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
+        New Setting("DstGameOverlayShowBackground", True, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗是否绘制背景；False 时仅显示文字
+        New Setting("DstGameOverlayTextRgbEnabled", False, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否用自定义RGB文本颜色覆盖默认主题色/未运行灰色
+        New Setting("DstGameOverlayTextR", 52, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 R（0..255）
+        New Setting("DstGameOverlayTextG", 61, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 G（0..255）
+        New Setting("DstGameOverlayTextB", 74, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 B（0..255）
+        New Setting("DstGameOverlayFontFamily", "Consolas", OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字体族名称
+        New Setting("DstGameOverlayFontSize", 18, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字号（8..48）
+        New Setting("DstGameOverlayBackgroundR", 255, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 R（0..255）
+        New Setting("DstGameOverlayBackgroundG", 255, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 G（0..255）
+        New Setting("DstGameOverlayBackgroundB", 255, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 B（0..255）
+        New Setting("DstGameOverlayBackgroundBlur", False, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否对悬浮窗背景层启用WPF高斯模糊（不影响文字）
+        New Setting("DstGameOverlayOverallScale", 100, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗整体缩放百分比（50..200），包括文字、背景和阴影留白
+        New Setting("DstGameOverlayBackgroundScale", 100, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景层缩放百分比（50..150），文字不随背景缩放
+        New Setting("DstGameOverlayMoveMode", "free", OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：free=自由移动，follow=跟随游戏
+        New Setting("DstGameOverlayFollowXPermille", 820), '跟随游戏时悬浮窗中心相对游戏窗口宽度的千分比（0..1000）
+        New Setting("DstGameOverlayFollowYPermille", 160), '跟随游戏时悬浮窗中心相对游戏窗口高度的千分比（0..1000）
         New Setting("DstPopupMode", 1), '弹窗模式：0=无弹窗（只屏蔽通知，确认框照常） 1=免打扰（不弹群公告） 2=全部
         New Setting("DstBotToken", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("DstBotUseCustom", False),

@@ -440,6 +440,10 @@
                         <local:MyIconButton x:Name="BtnGameOverlaySetup" Width="28" Height="28" Margin="8,0,0,0"
                                             VerticalAlignment="Center" LogoScale="0.85" ToolTip="悬浮窗设置" />
                     </StackPanel>
+                    <local:MyComboBox x:Name="ComboGameOverlayMoveMode" Width="140" Height="28" Margin="0,9,0,0" HorizontalAlignment="Left">
+                        <local:MyComboBoxItem Content="自由移动" Tag="free" IsSelected="True" />
+                        <local:MyComboBoxItem Content="跟随游戏" Tag="follow" />
+                    </local:MyComboBox>
                 </StackPanel>
             </local:MyCard>
 
