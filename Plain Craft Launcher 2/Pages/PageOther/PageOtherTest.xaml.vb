@@ -122,12 +122,11 @@ Public Class PageOtherTest
         BtnGameOverlaySetup.Logo = Logo.IconButtonSetup
         Dim Enabled As Boolean = Settings.Get(Of Boolean)("DstGameOverlayEnabled")
         Dim InGameOnly As Boolean = Settings.Get(Of String)("DstGameOverlayMode") = "game"
-        '回填不播交互动画，也不把设置写入当作一次用户选择。
+        '回填不播交互动画，也不把回填当作一次用户选择。
         AniControlEnabled += 1
         Try
             SwitchGameOverlay.SetOn(Enabled, False)
-            BtnGameOverlayAlways.SetChecked(Not InGameOnly, False, False)
-            BtnGameOverlayInGame.SetChecked(InGameOnly, False, False)
+            ComboGameOverlayMode.SelectedIndex = If(InGameOnly, 1, 0)
         Finally
             AniControlEnabled -= 1
         End Try
@@ -136,7 +135,7 @@ Public Class PageOtherTest
 
     ''' <summary>按页面进入顺序让新卡片的每个控件依次淡入并回弹到原位。</summary>
     Private Sub PlayGameOverlayEntrance()
-        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, BtnGameOverlaySetup, BtnGameOverlayAlways, BtnGameOverlayInGame}
+        Dim Controls As FrameworkElement() = {LabGameOverlayStage, SwitchGameOverlay, ComboGameOverlayMode, BtnGameOverlaySetup}
         Dim Animations As New List(Of AniData)
         Dim Delay As Integer = 40
         For Each Control In Controls
@@ -155,9 +154,13 @@ Public Class PageOtherTest
         Settings.Set("DstGameOverlayEnabled", SwitchGameOverlay.IsOn)
     End Sub
 
-    Private Sub BtnGameOverlayMode_Check(sender As Object, raiseByMouse As Boolean) Handles BtnGameOverlayAlways.Check, BtnGameOverlayInGame.Check
-        If Not raiseByMouse Then Return
-        Settings.Set("DstGameOverlayMode", If(sender Is BtnGameOverlayInGame, "game", "resident"))
+    Private Sub ComboGameOverlayMode_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboGameOverlayMode.SelectionChanged
+        If AniControlEnabled <> 0 OrElse Not IsLoaded Then Return
+        Dim Item = TryCast(ComboGameOverlayMode.SelectedItem, MyComboBoxItem)
+        If Item Is Nothing Then Return
+        Dim Mode As String = TryCast(Item.Tag, String)
+        If Mode <> "resident" AndAlso Mode <> "game" Then Return
+        Settings.Set("DstGameOverlayMode", Mode)
     End Sub
 
     Private Sub BtnGameOverlaySetup_Click(sender As Object, e As EventArgs) Handles BtnGameOverlaySetup.Click

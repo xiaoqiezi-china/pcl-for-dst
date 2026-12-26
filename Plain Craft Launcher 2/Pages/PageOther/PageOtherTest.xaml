@@ -433,14 +433,12 @@
                                FontSize="11.5" FontWeight="SemiBold" />
                     <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
                         <local:MySwitch x:Name="SwitchGameOverlay" VerticalAlignment="Center" />
+                        <local:MyComboBox x:Name="ComboGameOverlayMode" Width="140" Height="28" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <local:MyComboBoxItem Content="常驻" Tag="resident" IsSelected="True" />
+                            <local:MyComboBoxItem Content="仅启动游戏时" Tag="game" />
+                        </local:MyComboBox>
                         <local:MyIconButton x:Name="BtnGameOverlaySetup" Width="28" Height="28" Margin="8,0,0,0"
-                                            LogoScale="0.85" ToolTip="悬浮窗设置" />
-                    </StackPanel>
-                    <StackPanel x:Name="PanGameOverlayMode" Orientation="Horizontal" Margin="0,11,0,0">
-                        <local:MyRadioButton x:Name="BtnGameOverlayAlways" Height="28" Margin="0,0,8,0"
-                                             ColorType="Highlight" Text="常驻" />
-                        <local:MyRadioButton x:Name="BtnGameOverlayInGame" Height="28"
-                                             ColorType="Highlight" Text="仅启动游戏时" />
+                                            VerticalAlignment="Center" LogoScale="0.85" ToolTip="悬浮窗设置" />
                     </StackPanel>
                 </StackPanel>
             </local:MyCard>
