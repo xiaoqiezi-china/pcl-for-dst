@@ -409,11 +409,20 @@ Public Class WindowGameOverlay
         BackgroundShape.Visibility = Visibility.Visible
         _FrostedActive = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
         If _FrostedActive Then
-            '毛玻璃由系统 Acrylic 实时模糊背后内容；WPF背景透明，自定义原色不绘制。
-            BackgroundShape.Background = Brushes.Transparent
+            '毛玻璃由系统 Acrylic 实时模糊背后内容；自定义原色不绘制。
+            '强度0保留1/255白命中层确保整块玻璃可拖拽（视觉上完全透明）；中间为透明，100为纯白不透明。
+            Dim Strength As Integer = GetFrostedStrength()
             BackgroundShape.BorderThickness = New Thickness(0)
-            BackgroundShape.CornerRadius = New CornerRadius(0)
             ShadowLayer.Visibility = Visibility.Collapsed
+            If Strength >= 100 Then
+                BackgroundShape.Background = Brushes.White
+                BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
+            Else
+                Dim HitGlass As New SolidColorBrush(Color.FromArgb(1, 255, 255, 255))
+                HitGlass.Freeze()
+                BackgroundShape.Background = HitGlass
+                BackgroundShape.CornerRadius = New CornerRadius(0)
+            End If
         ElseIf ShowBackground Then
             BackgroundShape.BorderThickness = New Thickness(1)
             BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
@@ -541,7 +550,9 @@ Public Class WindowGameOverlay
         If Handle = IntPtr.Zero Then Return
         Try
             ApplyNativeAccent(Handle, False, 0)
-            If Not _FrostedActive OrElse Not IsVisible Then
+            Dim Strength As Integer = GetFrostedStrength()
+            '强度0完全透明、100完全纯白，两个端点都不需要原生Acrylic宿主。
+            If Not _FrostedActive OrElse Not IsVisible OrElse Strength <= 0 OrElse Strength >= 100 Then
                 If _FrostedBackdropHandle <> IntPtr.Zero Then ShowWindow(_FrostedBackdropHandle, 0)
                 Return
             End If
@@ -593,10 +604,17 @@ Public Class WindowGameOverlay
         Return _FrostedBackdropHandle
     End Function
 
+    Private Shared Function GetFrostedStrength() As Integer
+        Return Math.Max(0, Math.Min(100, Settings.Get(Of Integer)("DstGameOverlayBackgroundBlurStrength")))
+    End Function
+
     Private Shared Function GetFrostedTint() As UInteger
-        Dim Strength As Integer = Math.Max(0, Math.Min(100, Settings.Get(Of Integer)("DstGameOverlayBackgroundBlurStrength")))
+        Dim Strength As Integer = GetFrostedStrength()
+        If Strength <= 0 Then Return 0UI
+        If Strength >= 100 Then Return &HFFFFFFFFUI
         Dim Ratio As Double = Strength / 100.0
-        Dim Alpha As Integer = FrostedMinAlpha + CInt(Math.Round((FrostedMaxAlpha - FrostedMinAlpha) * Ratio))
+        'Intermediate 1..99 interpolates from nearly clear to almost opaque white; endpoints are handled without native tint.
+        Dim Alpha As Integer = Math.Max(1, Math.Min(254, CInt(Math.Round(255 * Ratio))))
         Dim Gray As Integer = FrostedMinGray + CInt(Math.Round((FrostedMaxGray - FrostedMinGray) * Ratio))
         Dim GrayBits As UInteger = CUInt(Gray)
         Return (CUInt(Alpha) << 24) Or (GrayBits << 16) Or (GrayBits << 8) Or GrayBits
