@@ -1,3 +1,4 @@
+Imports System.Globalization
 Imports System.Security.Cryptography
 
 Public Class Settings
@@ -217,26 +218,29 @@ Public Class Settings
         New Setting("DstScreenshotFavMode", 1), '截图收藏策略：0=只记路径 1=复制到启动器目录 2=复制到系统图片目录
         New Setting("DstAiInvokeMode", 0), '调用 Deepseek CE 的方式：0=仅填充内容 1=填充并发送
         New Setting("DstAiEnabled", True), '是否启用 Deepseek CE 的 AI 功能（百宝箱里的总开关）；默认开，用户不想要再自己关
-        New Setting("DstGameOverlayEnabled", False), '游戏悬浮窗总开关：控制 WPF 悬浮窗显示/隐藏；“仅启动游戏时”的时机逻辑尚未接入
-        New Setting("DstGameOverlayMode", "resident"), '游戏悬浮窗显示时机：resident=常驻，game=仅启动游戏时
-        New Setting("DstGameOverlayShowDuration", True), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
-        New Setting("DstGameOverlayDurationFormat", 0, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
-        New Setting("DstGameOverlayShowBackground", True, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗是否绘制背景；False 时仅显示文字
-        New Setting("DstGameOverlayTextRgbEnabled", False, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否用自定义RGB文本颜色覆盖默认主题色/未运行灰色
-        New Setting("DstGameOverlayTextR", 52, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 R（0..255）
-        New Setting("DstGameOverlayTextG", 61, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 G（0..255）
-        New Setting("DstGameOverlayTextB", 74, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 B（0..255）
-        New Setting("DstGameOverlayFontFamily", "Consolas", OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字体族名称
-        New Setting("DstGameOverlayFontSize", 18, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字号（8..48）
-        New Setting("DstGameOverlayBackgroundR", 255, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 R（0..255）
-        New Setting("DstGameOverlayBackgroundG", 255, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 G（0..255）
-        New Setting("DstGameOverlayBackgroundB", 255, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 B（0..255）
-        New Setting("DstGameOverlayBackgroundBlur", False, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否对悬浮窗背景层启用WPF高斯模糊（不影响文字）
-        New Setting("DstGameOverlayOverallScale", 100, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗整体缩放百分比（50..200），包括文字、背景和阴影留白
-        New Setting("DstGameOverlayBackgroundScale", 100, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景层缩放百分比（50..150），文字不随背景缩放
-        New Setting("DstGameOverlayMoveMode", "free", OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：free=自由移动，follow=跟随游戏
-        New Setting("DstGameOverlayFollowXPermille", 820), '跟随游戏时悬浮窗中心相对游戏窗口宽度的千分比（0..1000）
-        New Setting("DstGameOverlayFollowYPermille", 160), '跟随游戏时悬浮窗中心相对游戏窗口高度的千分比（0..1000）
+        New Setting("DstGameOverlayEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnRuntimeSettingChanged), '悬浮窗总开关，默认关闭；仅保存在 AppData 启动器数据目录
+        New Setting("DstGameOverlayMode", "game", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnRuntimeSettingChanged), '悬浮窗显示时机：resident=始终显示，game=当游戏启动时（默认）
+        New Setting("DstGameOverlayShowDuration", True, Source:=Sources.AppData), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
+        New Setting("DstGameOverlayDurationFormat", 0, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
+        New Setting("DstGameOverlayShowBackground", True, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗是否绘制背景；False 时仅显示文字
+        New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否用自定义RGB文本颜色覆盖默认主题色/未运行灰色
+        New Setting("DstGameOverlayTextR", 52, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 R（0..255）
+        New Setting("DstGameOverlayTextG", 61, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 G（0..255）
+        New Setting("DstGameOverlayTextB", 74, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '自定义文本颜色 B（0..255）
+        New Setting("DstGameOverlayFontFamily", "Consolas", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字体族名称
+        New Setting("DstGameOverlayFontSize", 18, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗时长文本字号（8..48）
+        New Setting("DstGameOverlayBackgroundR", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 R（0..255）
+        New Setting("DstGameOverlayBackgroundG", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 G（0..255）
+        New Setting("DstGameOverlayBackgroundB", 255, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景色 B（0..255）
+        New Setting("DstGameOverlayBackgroundBlur", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '是否对悬浮窗背景层启用WPF高斯模糊（不影响文字）
+        New Setting("DstGameOverlayOverallScale", 100, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗整体缩放百分比（50..200），包括文字、背景和阴影留白
+        New Setting("DstGameOverlayBackgroundScale", 100, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景层缩放百分比（50..150），文字不随背景缩放
+        New Setting("DstGameOverlayMoveMode", "free", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：free=自由移动，follow=跟随游戏
+        New Setting("DstGameOverlayFollowXPercent", 82.0, Source:=Sources.AppData), '跟随游戏时悬浮窗中心相对游戏窗口宽度的百分比（0..100，可带小数）
+        New Setting("DstGameOverlayFollowYPercent", 16.0, Source:=Sources.AppData), '跟随游戏时悬浮窗中心相对游戏窗口高度的百分比（0..100，可带小数）
+        New Setting("DstGameOverlayHasFreePosition", False, Source:=Sources.AppData), '是否已保存过自由移动模式的绝对屏幕位置
+        New Setting("DstGameOverlayFreeLeft", 0.0, Source:=Sources.AppData), '自由移动模式独立保存的绝对 Left（WPF DIP）
+        New Setting("DstGameOverlayFreeTop", 0.0, Source:=Sources.AppData), '自由移动模式独立保存的绝对 Top（WPF DIP）
         New Setting("DstPopupMode", 1), '弹窗模式：0=无弹窗（只屏蔽通知，确认框照常） 1=免打扰（不弹群公告） 2=全部
         New Setting("DstBotToken", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("DstBotUseCustom", False),
@@ -327,6 +331,8 @@ Public Class Settings
         Normal
         Registry
         Instance
+        ''' <summary>悬浮窗专用：写入 %AppData%\PCL\GameOverlay.ini，不随启动器位置或 Setup.ini 迁移丢失。</summary>
+        AppData
     End Enum
     Public Class Setting
         Public Key As String
@@ -395,10 +401,38 @@ Public Class Settings
                 Case Sources.Instance
                     If Instance Is Nothing Then Throw New Exception($"保存版本独立设置 {Key} 时未提供目标版本")
                     WriteIni(Instance.PathVersion & "PCL\Setup.ini", Key, Value)
+                Case Sources.AppData
+                    EnsureGameOverlayDataFolder()
+                    WriteIni(GameOverlayDataPath(), Key, Value)
             End Select
         End Sub
 
     End Class
+
+    ''' <summary>悬浮窗在 AppData 启动器数据目录中的持久化文件（独立于启动器目录的 Setup.ini）。</summary>
+    Public Shared Function GameOverlayDataPath() As String
+        Return Paths.AppData & "PCL\GameOverlay.ini"
+    End Function
+    Private Shared Sub EnsureGameOverlayDataFolder()
+        DirectoryUtils.Create(Paths.AppData & "PCL\")
+    End Sub
+
+    ''' <summary>把旧版本误存于 Setup.ini 的同名悬浮窗键迁到 AppData；跟随坐标旧千分比换算为百分比。</summary>
+    Private Shared Function TryMigrateGameOverlaySetting(Key As String, DefaultValue As String) As String
+        Dim LegacyKey As String = Key
+        If Key = "DstGameOverlayFollowXPercent" Then LegacyKey = "DstGameOverlayFollowXPermille"
+        If Key = "DstGameOverlayFollowYPercent" Then LegacyKey = "DstGameOverlayFollowYPermille"
+        Dim LegacyValue As String = ReadIni("Setup", LegacyKey, "")
+        If LegacyValue = "" Then Return ""
+        If LegacyKey.EndsWith("Permille", StringComparison.Ordinal) Then
+            Dim OldPermille As Double
+            If Not Double.TryParse(LegacyValue, NumberStyles.Float, CultureInfo.InvariantCulture, OldPermille) Then Return ""
+            LegacyValue = (OldPermille / 10.0).ToString("0.###", CultureInfo.InvariantCulture)
+        End If
+        WriteIni(GameOverlayDataPath(), Key, LegacyValue)
+        DeleteIniKey("Setup", LegacyKey)
+        Return LegacyValue
+    End Function
 
     ''' <summary>
     ''' 改变某个设置项的值。
@@ -463,6 +497,12 @@ Public Class Settings
                     Else
                         GotValue = ReadIni(Instance.PathVersion & "PCL\Setup.ini", Key, DefaultValue)
                     End If
+                Case Sources.AppData
+                    EnsureGameOverlayDataFolder()
+                    Dim OverlayFile As String = GameOverlayDataPath()
+                    GotValue = ReadIni(OverlayFile, Key, "")
+                    If GotValue = "" Then GotValue = TryMigrateGameOverlaySetting(Key, DefaultValue)
+                    If GotValue = "" Then GotValue = DefaultValue
             End Select
             If Entry.Encrypted Then
                 If GotValue = DefaultValue Then

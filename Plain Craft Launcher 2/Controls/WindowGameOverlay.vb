@@ -38,6 +38,10 @@ Public Class WindowGameOverlay
     Private _CustomTextEnabled As Boolean = False
     Private _CustomTextColor As Color = Color.FromRgb(52, 61, 74)
     Private _OverallScale As Double = 1.0
+    Private ReadOnly EnterScale As New ScaleTransform(1, 1)
+    Private ReadOnly EnterTranslate As New TranslateTransform(0, 0)
+    Private _ExitGeneration As Integer = 0
+    Private _IsExitAnimating As Boolean = False
     Private _DragPending As Boolean = False
     Private _DragStartPoint As Point
     Private _IsUserDragging As Boolean = False
@@ -47,6 +51,12 @@ Public Class WindowGameOverlay
     Friend ReadOnly Property IsUserDragging As Boolean
         Get
             Return _IsUserDragging
+        End Get
+    End Property
+    ''' <summary>退出淡出/缩小动画进行中（窗口尚未真正 Hide）。</summary>
+    Friend ReadOnly Property IsExitAnimating As Boolean
+        Get
+            Return _IsExitAnimating
         End Get
     End Property
 
@@ -115,6 +125,7 @@ Public Class WindowGameOverlay
             .Height = CardHeight + ShadowPadding * 2,
             .RenderTransformOrigin = New Point(0.5, 0.5)
         }
+        LayoutRoot.RenderTransform = New TransformGroup With {.Children = New TransformCollection({EnterScale, EnterTranslate})}
         LayoutRoot.Children.Add(BackgroundShape)
         LayoutRoot.Children.Add(Card)
         AddHandler LayoutRoot.MouseLeftButtonDown, AddressOf LayoutRoot_MouseLeftButtonDown
@@ -146,6 +157,77 @@ Public Class WindowGameOverlay
             .Opacity = 0.24
         }
     End Function
+
+    ''' <summary>以淡入 + 轻微放大/上浮展示；若正在退场会取消退出续播入场，不重建窗口。</summary>
+    Friend Sub ShowAnimated()
+        _ExitGeneration += 1
+        _IsExitAnimating = False
+        ResetEnterState()
+        Opacity = 0
+        EnterScale.ScaleX = 0.92 : EnterScale.ScaleY = 0.92
+        EnterTranslate.Y = 6
+        IsHitTestVisible = True
+        If Not IsVisible Then Show()
+        Dim EaseOut As New QuadraticEase With {.EasingMode = EasingMode.EaseOut}
+        Dim EnterDuration As New Duration(TimeSpan.FromMilliseconds(190))
+        BeginAnimation(Window.OpacityProperty, New DoubleAnimation With {.From = 0, .To = 1, .Duration = EnterDuration, .EasingFunction = EaseOut})
+        EnterScale.BeginAnimation(ScaleTransform.ScaleXProperty, New DoubleAnimation With {.From = 0.92, .To = 1, .Duration = EnterDuration, .EasingFunction = EaseOut})
+        EnterScale.BeginAnimation(ScaleTransform.ScaleYProperty, New DoubleAnimation With {.From = 0.92, .To = 1, .Duration = EnterDuration, .EasingFunction = EaseOut})
+        EnterTranslate.BeginAnimation(TranslateTransform.YProperty, New DoubleAnimation With {.From = 6, .To = 0, .Duration = EnterDuration, .EasingFunction = EaseOut})
+    End Sub
+    ''' <summary>以淡出 + 轻微缩小/下沉退出，完成后才 Hide；可被 ShowAnimated 中断。</summary>
+    Friend Sub HideAnimated()
+        If Not IsVisible OrElse _IsExitAnimating Then Return
+        _ExitGeneration += 1
+        Dim Generation = _ExitGeneration
+        _IsExitAnimating = True
+        _DragPending = False
+        IsHitTestVisible = False
+        Dim EaseIn As New QuadraticEase With {.EasingMode = EasingMode.EaseIn}
+        Dim ExitDuration As New Duration(TimeSpan.FromMilliseconds(150))
+        Dim Fade As New DoubleAnimation With {.To = 0, .Duration = ExitDuration, .EasingFunction = EaseIn}
+        Dim CompletedHandler As EventHandler = Nothing
+        CompletedHandler = Sub(sender, args)
+                                RemoveHandler Fade.Completed, CompletedHandler
+                                If Generation <> _ExitGeneration Then Return
+                                _IsExitAnimating = False
+                                Hide()
+                                ResetEnterState()
+                            End Sub
+        AddHandler Fade.Completed, CompletedHandler
+        BeginAnimation(Window.OpacityProperty, Fade)
+        EnterScale.BeginAnimation(ScaleTransform.ScaleXProperty, New DoubleAnimation With {.To = 0.9, .Duration = ExitDuration, .EasingFunction = EaseIn})
+        EnterScale.BeginAnimation(ScaleTransform.ScaleYProperty, New DoubleAnimation With {.To = 0.9, .Duration = ExitDuration, .EasingFunction = EaseIn})
+        EnterTranslate.BeginAnimation(TranslateTransform.YProperty, New DoubleAnimation With {.To = 6, .Duration = ExitDuration, .EasingFunction = EaseIn})
+    End Sub
+    Friend Sub ShowImmediate()
+        _ExitGeneration += 1
+        _IsExitAnimating = False
+        ResetEnterState()
+        IsHitTestVisible = True
+        If Not IsVisible Then Show()
+    End Sub
+    Friend Sub HideImmediate()
+        _ExitGeneration += 1
+        _IsExitAnimating = False
+        ResetEnterState()
+        If IsVisible Then Hide()
+    End Sub
+    Private Sub ResetEnterState()
+        BeginAnimation(Window.OpacityProperty, Nothing)
+        EnterScale.BeginAnimation(ScaleTransform.ScaleXProperty, Nothing)
+        EnterScale.BeginAnimation(ScaleTransform.ScaleYProperty, Nothing)
+        EnterTranslate.BeginAnimation(TranslateTransform.YProperty, Nothing)
+        Opacity = 1
+        EnterScale.ScaleX = 1 : EnterScale.ScaleY = 1
+        EnterTranslate.Y = 0
+    End Sub
+    ''' <summary>恢复自由移动模式独立保存的 WPF 绝对坐标；只在自由模式调用。</summary>
+    Friend Sub SetFreePosition(Left As Double, Top As Double)
+        WindowStartupLocation = WindowStartupLocation.Manual
+        Me.Left = Left
+        Me.Top = Top
+    End Sub
 
     ''' <summary>按设置刷新两枚颜色、字体、背景可见/模糊及整体/背景缩放。文字颜色与大小独立于背景缩放。</summary>
     Friend Sub RefreshAppearance()
@@ -237,6 +319,8 @@ Public Class WindowGameOverlay
         End If
     End Sub
     Protected Overrides Sub OnClosed(e As EventArgs)
+        _ExitGeneration += 1
+        _IsExitAnimating = False
         DurationTimer.Stop()
         MyBase.OnClosed(e)
     End Sub

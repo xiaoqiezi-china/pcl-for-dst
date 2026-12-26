@@ -60,7 +60,7 @@ Friend Module DstGameOverlay
     ''' <summary>当前是否有一个正在显示的悬浮窗。</summary>
     Friend ReadOnly Property IsShown As Boolean
         Get
-            Return _Window IsNot Nothing AndAlso _Window.IsVisible
+            Return _Window IsNot Nothing AndAlso _Window.IsVisible AndAlso Not _Window.IsExitAnimating
         End Get
     End Property
 
@@ -82,16 +82,12 @@ Friend Module DstGameOverlay
                     AddHandler _Window.Closed, AddressOf Window_Closed
                     AddHandler _Window.UserDragCompleted, AddressOf Overlay_UserDragCompleted
                     _Window.Topmost = GetMoveMode() <> "follow"
-                    _Window.Show()
-                    Logger.Info("已显示游戏悬浮窗")
                 End If
                 ApplyPlacementMode()
             Else
+                PersistAbsolutePositionIfFree()
                 StopFollowTimer()
-                If _Window IsNot Nothing AndAlso _Window.IsVisible Then
-                    _Window.Hide()
-                    Logger.Info("已隐藏游戏悬浮窗")
-                End If
+                RequestHideAnimated()
             End If
         Catch ex As Exception
             Logger.Warn(ex, "切换游戏悬浮窗显示状态失败")
@@ -107,12 +103,14 @@ Friend Module DstGameOverlay
 
     ''' <summary>关闭并释放悬浮窗；只用于启动器退出，不改变用户保存的开关和模式。</summary>
     Friend Sub Shutdown()
+        PersistAbsolutePositionIfFree()
         _Enabled = False
         StopFollowTimer()
         Dim Target = _Window
         _Window = Nothing
         If Target Is Nothing Then Return
         Try
+            Target.HideImmediate()
             Target.Close()
         Catch ex As Exception
             Logger.Warn(ex, "关闭游戏悬浮窗失败")
@@ -135,6 +133,11 @@ Friend Module DstGameOverlay
 
     Friend Sub OnMoveModeSettingChanged(value As Object)
         RefreshPlacementMode()
+    End Sub
+
+    ''' <summary>总开关或“始终显示/当游戏启动时”写入时重新评估是否应该显示；配置已由 Settings 保存。</summary>
+    Friend Sub OnRuntimeSettingChanged(value As Object)
+        SetEnabled(Settings.Get(Of Boolean)("DstGameOverlayEnabled"))
     End Sub
 
     ''' <summary>把已保存的显示时长/格式推到窗口，不改变总开关或窗口位置。</summary>
@@ -179,6 +182,15 @@ Friend Module DstGameOverlay
         Return If(Mode = "follow", "follow", "free")
     End Function
 
+    ''' <summary>显示时机：resident=始终显示（总开关开启即可），game=仅当有被启动器跟踪的游戏运行时。</summary>
+    Private Function GetDisplayMode() As String
+        Dim Mode As String = If(Settings.Get(Of String)("DstGameOverlayMode"), "game").Trim().ToLowerInvariant()
+        Return If(Mode = "resident", "resident", "game")
+    End Function
+    Private Function RuntimeTimerNeeded() As Boolean
+        Return _Enabled AndAlso (GetMoveMode() = "follow" OrElse GetDisplayMode() = "game")
+    End Function
+
     ''' <summary>移动方式改变或总开关打开时，按当前模式重新决定 Topmost、计时器和可见性。</summary>
     Friend Sub RefreshPlacementMode()
         Dim App = System.Windows.Application.Current
@@ -193,22 +205,70 @@ Friend Module DstGameOverlay
     Private Sub ApplyPlacementMode()
         If Not _Enabled OrElse _Window Is Nothing Then Return
         If GetMoveMode() = "follow" Then
+            '离开自由模式时先保存它自己的绝对坐标，之后恢复时不沿用跟随坐标。
+            PersistAbsolutePositionIfFree(ForceSave:=True)
             _Window.Topmost = False
             EnsureFollowTimer()
             EvaluateFollowTarget()
         Else
-            StopFollowTimer()
+            Dim ReturningFromFollow As Boolean = Not _Window.Topmost
             _Window.Topmost = True
-            If Not _Window.IsVisible Then _Window.Show()
+            If RuntimeTimerNeeded() Then EnsureFollowTimer() Else StopFollowTimer()
+            '跟随→自由时即使窗口当前可见，也切回自由模式独立保存的绝对位置。
+            If ReturningFromFollow Then ApplyStoredFreePosition(Force:=True)
+            EvaluateFreeVisibility()
         End If
+    End Sub
+
+    ''' <summary>自由模式：始终显示或有任意被跟踪游戏运行时才显示；进入/退出都走窗口动画。</summary>
+    Private Sub EvaluateFreeVisibility()
+        If Not _Enabled OrElse _Window Is Nothing OrElse GetMoveMode() = "follow" Then Return
+        If _Window.IsUserDragging Then Return
+        Dim ShouldShow As Boolean = GetDisplayMode() = "resident" OrElse ModPlayTime.PlayTimeRunningSnapshot().Count > 0
+        If ShouldShow Then
+            ApplyStoredFreePosition()
+            If Not _Window.IsVisible OrElse _Window.IsExitAnimating Then
+                _Window.ShowAnimated()
+                Logger.Info("已显示游戏悬浮窗")
+            End If
+        ElseIf _Window.IsVisible Then
+            PersistAbsolutePositionIfFree()
+            _Window.HideAnimated()
+            Logger.Info("已隐藏游戏悬浮窗")
+        End If
+    End Sub
+
+    Private Sub ApplyStoredFreePosition(Optional Force As Boolean = False)
+        If _Window Is Nothing Then Return
+        If _Window.IsVisible AndAlso Not Force Then Return
+        If Settings.Get(Of Boolean)("DstGameOverlayHasFreePosition") Then
+            _Window.SetFreePosition(Settings.Get(Of Double)("DstGameOverlayFreeLeft"), Settings.Get(Of Double)("DstGameOverlayFreeTop"))
+        End If
+    End Sub
+    ''' <summary>自由模式窗口被关闭/退出/暂停显示前记住绝对屏幕位置；跟随坐标独立保存，绝不互相覆盖。</summary>
+    Private Sub PersistAbsolutePositionIfFree(Optional ForceSave As Boolean = False)
+        If _Window Is Nothing OrElse Not _Window.IsVisible Then Return
+        If Not ForceSave AndAlso GetMoveMode() = "follow" Then Return
+        Settings.Set("DstGameOverlayFreeLeft", _Window.Left)
+        Settings.Set("DstGameOverlayFreeTop", _Window.Top)
+        Settings.Set("DstGameOverlayHasFreePosition", True)
     End Sub
 
     Private Sub EnsureFollowTimer()
         If FollowTimer Is Nothing Then
             FollowTimer = New DispatcherTimer(DispatcherPriority.Background) With {.Interval = TimeSpan.FromMilliseconds(FollowIntervalMs)}
-            AddHandler FollowTimer.Tick, Sub(sender, e) EvaluateFollowTarget()
+            AddHandler FollowTimer.Tick, Sub(sender, e)
+                                               If Not _Enabled Then Return
+                                               If GetMoveMode() = "follow" Then
+                                                   EvaluateFollowTarget()
+                                               ElseIf GetDisplayMode() = "game" Then
+                                                   EvaluateFreeVisibility()
+                                               Else
+                                                   StopFollowTimer()
+                                               End If
+                                           End Sub
         End If
-        If Not FollowTimer.IsEnabled Then FollowTimer.Start()
+        If RuntimeTimerNeeded() AndAlso Not FollowTimer.IsEnabled Then FollowTimer.Start()
     End Sub
     Private Sub StopFollowTimer()
         If FollowTimer IsNot Nothing Then FollowTimer.Stop()
@@ -252,8 +312,11 @@ Friend Module DstGameOverlay
         Return Locked
     End Function
 
+    Private Sub RequestHideAnimated()
+        If _Window IsNot Nothing AndAlso _Window.IsVisible Then _Window.HideAnimated()
+    End Sub
     Private Sub HideFollowOverlay()
-        If _Window IsNot Nothing AndAlso _Window.IsVisible Then _Window.Hide()
+        RequestHideAnimated()
     End Sub
 
     ''' <summary>每 50ms：更新锁定、检查前台，前台属于锁定的游戏才显示并实时放到相对位置。</summary>
@@ -288,7 +351,12 @@ Friend Module DstGameOverlay
                 Return
             End If
             _Window.Topmost = False
-            If Not _Window.IsVisible Then _Window.Show()
+            If Not _Window.IsVisible OrElse _Window.IsExitAnimating Then
+                _Window.ShowAnimated()
+                Logger.Info("已显示游戏悬浮窗")
+            End If
+            '动画只作用于透明度/平移缩放，窗口矩形立即定位到游戏相对位置，入场从正确地点开始。
+            OverlayHandle = New WindowInteropHelper(_Window).Handle
             PositionFollowWindow(GameWindow, OverlayHandle)
         Catch ex As Exception
             Logger.Warn(ex, "更新悬浮窗跟随位置失败")
@@ -333,11 +401,11 @@ Friend Module DstGameOverlay
         Dim OverlayRect As NativeRect
         If Not GetWindowRect(GameWindow, GameRect) OrElse Not GetWindowRect(OverlayHandle, OverlayRect) Then Return
         If GameRect.Width <= 0 OrElse GameRect.Height <= 0 OrElse OverlayRect.Width <= 0 Then Return
-        '中心点的相对千分比：窗口移动/缩放时按实时游戏矩形重新换算，绝不是固定屏幕坐标。
-        Dim RelX As Integer = Math.Max(0, Math.Min(1000, Settings.Get(Of Integer)("DstGameOverlayFollowXPermille")))
-        Dim RelY As Integer = Math.Max(0, Math.Min(1000, Settings.Get(Of Integer)("DstGameOverlayFollowYPermille")))
-        Dim DesiredLeft As Integer = CInt(Math.Round(GameRect.Left + GameRect.Width * (RelX / 1000.0) - OverlayRect.Width / 2.0))
-        Dim DesiredTop As Integer = CInt(Math.Round(GameRect.Top + GameRect.Height * (RelY / 1000.0) - OverlayRect.Height / 2.0))
+        '中心点的相对百分比（0..100，可带小数）：不同大小/位置/宽高比的游戏窗口都按同一比例落点。
+        Dim RelX As Double = Math.Max(0, Math.Min(100, Settings.Get(Of Double)("DstGameOverlayFollowXPercent")))
+        Dim RelY As Double = Math.Max(0, Math.Min(100, Settings.Get(Of Double)("DstGameOverlayFollowYPercent")))
+        Dim DesiredLeft As Integer = CInt(Math.Round(GameRect.Left + GameRect.Width * (RelX / 100.0) - OverlayRect.Width / 2.0))
+        Dim DesiredTop As Integer = CInt(Math.Round(GameRect.Top + GameRect.Height * (RelY / 100.0) - OverlayRect.Height / 2.0))
         Dim MaxLeft As Integer = GameRect.Right - OverlayRect.Width
         Dim MaxTop As Integer = GameRect.Bottom - OverlayRect.Height
         If MaxLeft < GameRect.Left Then DesiredLeft = GameRect.Left Else DesiredLeft = Math.Max(GameRect.Left, Math.Min(MaxLeft, DesiredLeft))
@@ -360,7 +428,12 @@ Friend Module DstGameOverlay
 
     ''' <summary>跟随模式中完成一次鼠标拖动：以实际前台锁定游戏的窗口矩形重算中心相对坐标并保存。</summary>
     Private Sub Overlay_UserDragCompleted()
-        If Not _Enabled OrElse _Window Is Nothing OrElse GetMoveMode() <> "follow" OrElse _LockedPid <= 0 Then Return
+        If Not _Enabled OrElse _Window Is Nothing Then Return
+        If GetMoveMode() <> "follow" Then
+            PersistAbsolutePositionIfFree(ForceSave:=True)
+            Return
+        End If
+        If _LockedPid <= 0 Then Return
         Try
             Dim GameWindow = FindGameWindowForPid(_LockedPid)
             If GameWindow = IntPtr.Zero Then Return
@@ -371,8 +444,8 @@ Friend Module DstGameOverlay
             If GameRect.Width <= 0 OrElse GameRect.Height <= 0 Then Return
             Dim RelX As Double = ((OverlayRect.Left + OverlayRect.Right) / 2.0 - GameRect.Left) / GameRect.Width
             Dim RelY As Double = ((OverlayRect.Top + OverlayRect.Bottom) / 2.0 - GameRect.Top) / GameRect.Height
-            Settings.Set("DstGameOverlayFollowXPermille", CInt(Math.Round(Math.Max(0, Math.Min(1, RelX)) * 1000)))
-            Settings.Set("DstGameOverlayFollowYPermille", CInt(Math.Round(Math.Max(0, Math.Min(1, RelY)) * 1000)))
+            Settings.Set("DstGameOverlayFollowXPercent", Math.Round(Math.Max(0, Math.Min(100, RelX * 100)), 4))
+            Settings.Set("DstGameOverlayFollowYPercent", Math.Round(Math.Max(0, Math.Min(100, RelY * 100)), 4))
         Catch ex As Exception
             Logger.Warn(ex, "保存悬浮窗相对位置失败")
         End Try
