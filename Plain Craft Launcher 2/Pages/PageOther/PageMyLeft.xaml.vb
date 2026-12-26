@@ -31,11 +31,19 @@ Public Class PageMyLeft
     End Sub
 
     ''' <summary>
+    ''' 进入「我的」并落在账号分类。遵循功能隐藏开关，是主界面各头像入口共用的导航方式。
+    ''' </summary>
+    Public Shared Function OpenMyPage() As Boolean
+        If FrmMain Is Nothing OrElse PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return False
+        FrmMain.PageChange(FormMain.PageType.My)
+        Return True
+    End Function
+
+    ''' <summary>
     ''' 从启动页头像进入「我的 → 统计」。通过现有页面切换建立实例，再选择统计分类。
     ''' </summary>
     Public Shared Sub OpenStatisticsPage()
-        If FrmMain Is Nothing OrElse PageSetupUI.FeatureHidden("UiHiddenFunctionMy") Then Return
-        FrmMain.PageChange(FormMain.PageType.My)
+        If Not OpenMyPage() Then Return
         If FrmMyLeft IsNot Nothing Then FrmMyLeft.PageChange(1)
     End Sub
 

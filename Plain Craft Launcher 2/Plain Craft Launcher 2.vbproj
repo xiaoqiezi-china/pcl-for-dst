@@ -299,6 +299,7 @@
     <Compile Include="Modules\Minecraft\ModCleanroom.vb" />
     <Compile Include="Modules\ModSecret.vb" />
     <Compile Include="Modules\ModTheme.vb" />
+    <Compile Include="Modules\ModUserAvatar.vb" />
     <Compile Include="Modules\ModSecret.Local.vb" Condition="Exists('Modules\ModSecret.Local.vb')">
       <AutoGen>False</AutoGen>
     </Compile>

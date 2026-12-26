@@ -496,7 +496,7 @@ Public Class MyListItem
                 End If
             End If
             '改变行距
-            ColumnLogo.Width = New GridLength(If(_Logo = "", 0, 34) + If(Height < 40, 0, 4))
+            ColumnLogo.Width = New GridLength(If(_Logo = "" AndAlso _AvatarFrame Is Nothing, 0, 34) + If(Height < 40, 0, 4))
         End Set
     End Property
     Private _LogoScale As Double = 1
@@ -507,6 +507,51 @@ Public Class MyListItem
         Set(value As Double)
             _LogoScale = value
             If Not IsNothing(PathLogo) Then PathLogo.RenderTransform = New ScaleTransform With {.ScaleX = LogoScale, .ScaleY = LogoScale}
+        End Set
+    End Property
+
+    '圆形头像（可选）：为普通列表项在原有图标列显示真实头像；不设置时 Logo 矢量/位图行为保持不变。
+    Private _AvatarSource As System.Windows.Media.ImageSource = Nothing
+    Private _AvatarFrame As Border = Nothing
+    Private _AvatarImage As Image = Nothing
+    ''' <summary>圆形裁剪的位图头像，显示在原 Logo 所在的列；设为 Nothing 恢复为无头像，不改变标题、点击与悬停行为。</summary>
+    Public Property AvatarSource As System.Windows.Media.ImageSource
+        Get
+            Return _AvatarSource
+        End Get
+        Set(value As System.Windows.Media.ImageSource)
+            If ReferenceEquals(_AvatarSource, value) Then Return
+            _AvatarSource = value
+            If value Is Nothing Then
+                If _AvatarFrame IsNot Nothing Then Children.Remove(_AvatarFrame)
+                _AvatarFrame = Nothing
+                _AvatarImage = Nothing
+            Else
+                If _AvatarFrame Is Nothing Then
+                    _AvatarImage = New Image With {
+                        .Stretch = Stretch.UniformToFill,
+                        .IsHitTestVisible = False,
+                        .SnapsToDevicePixels = True,
+                        .UseLayoutRounding = True
+                    }
+                    RenderOptions.SetBitmapScalingMode(_AvatarImage, System.Windows.Media.BitmapScalingMode.HighQuality)
+                    _AvatarFrame = New Border With {
+                        .Width = 28, .Height = 28,
+                        .CornerRadius = New CornerRadius(14),
+                        .ClipToBounds = True,
+                        .HorizontalAlignment = HorizontalAlignment.Center,
+                        .VerticalAlignment = VerticalAlignment.Center,
+                        .IsHitTestVisible = False,
+                        .Child = _AvatarImage
+                    }
+                    _AvatarFrame.SetResourceReference(Border.BackgroundProperty, "ColorBrush5")
+                    SetColumn(_AvatarFrame, 2)
+                    SetRowSpan(_AvatarFrame, 4)
+                    Children.Add(_AvatarFrame)
+                End If
+                _AvatarImage.Source = value
+            End If
+            OnSizeChanged()
         End Set
     End Property
 
@@ -561,7 +606,7 @@ Public Class MyListItem
     '适应尺寸
     Private Sub OnSizeChanged() Handles Me.SizeChanged
         ColumnCheck.Width = New GridLength(If(_Type = CheckType.None OrElse _Type = CheckType.Clickable, If(Height < 40, 4, 2), 6))
-        ColumnLogo.Width = New GridLength(If(_Logo = "", 0, 34) + If(Height < 40, 0, 4))
+        ColumnLogo.Width = New GridLength(If(_Logo = "" AndAlso _AvatarFrame Is Nothing, 0, 34) + If(Height < 40, 0, 4))
         If PathLogo IsNot Nothing Then
             If _Logo.EndsWithF(".png", True) OrElse _Logo.EndsWithF(".jpg", True) OrElse _Logo.EndsWithF(".webp", True) Then
                 PathLogo.Margin = New Thickness(4, 5, 3, 5)
