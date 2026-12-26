@@ -80,6 +80,7 @@ Public Class PageGameOverlaySetup
             SwitchOverlayTextRgb.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbEnabled"), False)
             SwitchOverlayTextRgbGlow.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbGlowEnabled"), False)
             SwitchOverlayBackgroundBlur.SetOn(Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur"), False)
+            SliderOverlayBackgroundBlurStrength.Value = ClampSetting("DstGameOverlayBackgroundBlurStrength", 0, 100, 10)
             SliderOverlayFontSize.Value = ClampSetting("DstGameOverlayFontSize", 8, 48, 18) - 8
             SliderOverlayOverallScale.Value = ClampSetting("DstGameOverlayOverallScale", 50, 200, 100) - 50
             SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 50, 150, 100) - 50
@@ -88,6 +89,7 @@ Public Class PageGameOverlaySetup
         Finally
             AniControlEnabled -= 1
         End Try
+        SliderOverlayBackgroundBlurStrength.IsEnabled = SwitchOverlayBackgroundBlur.IsOn
         RefreshOverlayColorSwatches()
         DstGameOverlay.RefreshAppearanceSettings()
     End Sub
@@ -157,6 +159,7 @@ Public Class PageGameOverlaySetup
     End Sub
     Private Sub SwitchOverlayBackgroundBlur_Changed(sender As Object, user As Boolean) Handles SwitchOverlayBackgroundBlur.Changed
         If Not user Then Return
+        SliderOverlayBackgroundBlurStrength.IsEnabled = SwitchOverlayBackgroundBlur.IsOn
         Settings.Set("DstGameOverlayBackgroundBlur", SwitchOverlayBackgroundBlur.IsOn)
         RefreshOverlayColorSwatches()
     End Sub
@@ -186,6 +189,14 @@ Public Class PageGameOverlaySetup
     End Sub
     Private Sub BtnResetOverlayBackgroundScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScale.Click
         ResetOverlayNumber(SliderOverlayBackgroundScale, 50, "DstGameOverlayBackgroundScale", 100)
+    End Sub
+    Private Sub BtnResetOverlayBackgroundBlurStrength_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundBlurStrength.Click
+        ResetOverlayNumber(SliderOverlayBackgroundBlurStrength, 10, "DstGameOverlayBackgroundBlurStrength", 10)
+    End Sub
+
+    Private Sub BlurStrengthSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayBackgroundBlurStrength.Change
+        If AniControlEnabled <> 0 Then Return
+        Settings.Set("DstGameOverlayBackgroundBlurStrength", SliderOverlayBackgroundBlurStrength.Value)
     End Sub
 
     ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、50..150。</summary>
