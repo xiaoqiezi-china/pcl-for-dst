@@ -13,7 +13,12 @@
                         <ColumnDefinition />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Grid Name="PanDisplayItem" />
+                    <Grid>
+                        <Grid Name="PanDisplayItem" />
+                        <!-- 标题内容被禁用了点击，用最上层透明命中层专门接收右键，避免菜单被内容层吞掉 -->
+                        <Border x:Name="InstanceHeaderContextTarget" Background="Transparent"
+                                PreviewMouseRightButtonUp="InstanceHeaderContextTarget_PreviewMouseRightButtonUp" />
+                    </Grid>
                     <StackPanel x:Name="PanPlayTime" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,12,0"
                                 HorizontalAlignment="Right">
                         <TextBlock x:Name="LabPlayTimeTotal" HorizontalAlignment="Right" FontSize="13"

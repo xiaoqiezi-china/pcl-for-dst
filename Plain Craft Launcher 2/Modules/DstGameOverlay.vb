@@ -82,6 +82,7 @@ Friend Module DstGameOverlay
                     AddHandler _Window.Closed, AddressOf Window_Closed
                     AddHandler _Window.UserDragCompleted, AddressOf Overlay_UserDragCompleted
                     _Window.Topmost = GetMoveMode() <> "follow"
+                    RefreshDisplaySettings()
                 End If
                 ApplyPlacementMode()
             Else
@@ -154,6 +155,11 @@ Friend Module DstGameOverlay
         RaiseEvent DurationFormatChanged()
     End Sub
 
+    ''' <summary>任一新数据类型开关写入时立即同步现有悬浮窗。</summary>
+    Friend Sub OnDisplaySettingChanged(value As Object)
+        RefreshDisplaySettings()
+    End Sub
+
     ''' <summary>时长格式被标签双击循环修改后通知仍打开的设置页同步下拉框。</summary>
     Friend Event DurationFormatChanged()
 
@@ -180,6 +186,11 @@ Friend Module DstGameOverlay
             Return
         End If
         Target.ApplyDurationDisplay(Settings.Get(Of Boolean)("DstGameOverlayShowDuration"), NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayDurationFormat")))
+        Target.ApplyMetricDisplay(
+            Settings.Get(Of Boolean)("DstGameOverlayShowCpu"),
+            Settings.Get(Of Boolean)("DstGameOverlayShowGpu"),
+            Settings.Get(Of Boolean)("DstGameOverlayShowMemory"),
+            Settings.Get(Of Boolean)("DstGameOverlayShowNetwork"))
     End Sub
 
     Friend Sub RefreshAppearanceSettings()

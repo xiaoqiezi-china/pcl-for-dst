@@ -222,6 +222,10 @@ Public Class Settings
         New Setting("DstGameOverlayMode", "game", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnRuntimeSettingChanged), '悬浮窗显示时机：resident=始终显示，game=当游戏启动时（默认）
         New Setting("DstGameOverlayShowDuration", True, Source:=Sources.AppData), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
         New Setting("DstGameOverlayDurationFormat", 0, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
+        New Setting("DstGameOverlayShowCpu", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示全系统 CPU 占用百分比
+        New Setting("DstGameOverlayShowGpu", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示 GPU 占用百分比
+        New Setting("DstGameOverlayShowMemory", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示物理内存占用百分比
+        New Setting("DstGameOverlayShowNetwork", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示网络上传与下载速度
         New Setting("DstGameOverlayShowBackground", True, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗是否绘制背景；False 时仅显示文字
         New Setting("DstGameOverlayTextRgbEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '文字彩色开关：开启时前景使用流动多色RGB光谱；关闭时使用DstGameOverlayTextColor实色，与发光开关互相独立
         New Setting("DstGameOverlayTextRgbGlowEnabled", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '文字发光开关：开启时文字外叠加流动彩色RGB光晕；关闭时移除Effect；旧版单开关开启状态首次升级时复制到本项
@@ -230,7 +234,8 @@ Public Class Settings
         New Setting("DstGameOverlayTextColor", &H4A3D34, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '普通文字颜色，WinAPI COLORREF（0x00BBGGRR），默认 #343D4A；启用RGB光效时由流动光谱覆盖
         New Setting("DstGameOverlayBackgroundColor", &HFFFFFF, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '背景卡片颜色，WinAPI COLORREF，默认白色；始终以该实色绘制背景（不再提供毛玻璃/液态玻璃）
         New Setting("DstGameOverlayOverallScale", 100, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗整体缩放百分比（50..200），包括文字、背景和阴影留白
-        New Setting("DstGameOverlayBackgroundScale", 65, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景层缩放百分比（15..150），默认65%，文字不随背景缩放
+        New Setting("DstGameOverlayBackgroundScale", 65, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景横向缩放百分比（15..150），默认65%；沿用旧键名兼容已有配置
+        New Setting("DstGameOverlayBackgroundScaleY", 65, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnAppearanceSettingChanged), '悬浮窗背景纵向缩放百分比（15..150），默认65%；文字不随背景缩放
         New Setting("DstGameOverlayMoveMode", "follow", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnMoveModeSettingChanged), '悬浮窗移动方式：follow=跟随游戏（默认），free=自由移动
         New Setting("DstGameOverlayFollowXPercent", 82.0, Source:=Sources.AppData), '跟随游戏时悬浮窗中心相对游戏窗口宽度的百分比（0..100，可带小数）
         New Setting("DstGameOverlayFollowYPercent", 16.0, Source:=Sources.AppData), '跟随游戏时悬浮窗中心相对游戏窗口高度的百分比（0..100，可带小数）

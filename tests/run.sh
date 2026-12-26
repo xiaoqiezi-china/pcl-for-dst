@@ -153,4 +153,16 @@ run_tests DstPingTests \
     tests/DstPingTests.vb \
     "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
 
+run_tests DstItemTests \
+    "$SRC/Modules/DstNbt.vb" \
+    "$SRC/Modules/DstNbtPath.vb" \
+    "$SRC/Modules/DstItem.vb" \
+    tests/DstItemTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests OverlayMetricsTests \
+    "$SRC/Modules/Minecraft/DstMemoryCore.vb" \
+    "$SRC/Modules/DstOverlayMetrics.vb" \
+    tests/OverlayMetricsTests.vb || FAILED=1
+
 exit $FAILED

@@ -49,7 +49,8 @@ Friend Module ModUpdateSource
     ''' <summary>查询最新 Release（取 .exe 附件）。必须在工作线程调用。</summary>
     Public Function FetchLatest() As ReleaseInfo
         CleanupLegacyCache()
-        Return Feed.FetchLatest(".exe")
+        '启动器本体只跟稳定通道；预览版由维护者单独分发，不参与自动更新。
+        Return Feed.FetchLatest(".exe", SkipPrerelease:=True)
     End Function
 
     ''' <summary>

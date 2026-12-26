@@ -447,24 +447,20 @@ Public Class PageLaunchRight
         }
         Grid.Children.Add(Dot)
 
-        '名称 + IP（IP 跟在名字右边）
-        Dim Name As New TextBlock With {
-            .Text = Server.Nickname, .FontSize = 14, .FontWeight = FontWeights.Bold,
-            .VerticalAlignment = VerticalAlignment.Center, .TextTrimming = TextTrimming.CharacterEllipsis
-        }
-        Dim IpLabel As New TextBlock With {
-            .Text = Server.ConnectAddress, .FontSize = 11.5, .Opacity = 0.55,
+        '名称 + IP 放在同一个可裁剪的 TextBlock 里，极端长名字不会从中间列溢出到右侧状态列。
+        Dim NameRow As New TextBlock With {
             .VerticalAlignment = VerticalAlignment.Center,
-            .Margin = New Thickness(10, 1, 0, 0),
             .TextTrimming = TextTrimming.CharacterEllipsis,
-            .Foreground = New SolidColorBrush(TextColorSub)
+            .Margin = New Thickness(0, 0, 8, 0),
+            .Foreground = New SolidColorBrush(TextColorMain)
         }
-        Dim NameRow As New StackPanel With {
-            .Orientation = Orientation.Horizontal,
-            .VerticalAlignment = VerticalAlignment.Center
-        }
-        NameRow.Children.Add(Name)
-        NameRow.Children.Add(IpLabel)
+        NameRow.Inlines.Add(New Run(Server.Nickname) With {.FontSize = 14, .FontWeight = FontWeights.Bold})
+        If Server.ConnectAddress <> "" Then
+            NameRow.Inlines.Add(New Run("  " & Server.ConnectAddress) With {
+                .FontSize = 11.5, .FontWeight = FontWeights.Normal,
+                .Foreground = New SolidColorBrush(TextColorSub)
+            })
+        End If
         Grid.SetColumn(NameRow, 1)
         Grid.Children.Add(NameRow)
 
@@ -482,12 +478,11 @@ Public Class PageLaunchRight
         Dim PlayerText As String = GetPlayerText(Server)
         Dim Detail As New TextBlock With {
             .Text = PlayerText, .FontSize = 11.5,
-            .Margin = New Thickness(0, 2, 0, 0), .TextTrimming = TextTrimming.CharacterEllipsis,
+            .Margin = New Thickness(0, 2, 8, 0), .TextTrimming = TextTrimming.CharacterEllipsis,
             .Foreground = New SolidColorBrush(TextColorSub)
         }
         Grid.SetRow(Detail, 1)
         Grid.SetColumn(Detail, 1)
-        Grid.SetColumnSpan(Detail, 2)
         Grid.Children.Add(Detail)
 
         '右列顶部：延迟（探测中显示转圈动画；点一下单独重测）

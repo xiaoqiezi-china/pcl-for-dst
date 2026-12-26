@@ -65,6 +65,8 @@ Public Class PageMy
         End Select
         ShowSectionCards(Target, Animate)
         PanBack.ScrollToHome()
+        'GTNH 页会在进入后重建动态卡片；等本轮布局完成再归零滚动位置，避免复用上次内容的偏移。
+        Dispatcher.BeginInvoke(Sub() PanBack.ScrollToHome(), DispatcherPriority.Loaded)
         Select Case Id
             Case 3
                 RefreshGtnhStatistics(Rebuild:=True)
@@ -86,6 +88,13 @@ Public Class PageMy
     ''' </summary>
     Private Sub ShowSectionCards(Section As Panel, Animate As Boolean)
         If Section Is Nothing Then Return
+        '离开“我的”页面时，通用页面动画会把当时可见的 MyCard（包括 GTNH 动态任务树里的卡片）降到透明。
+        '重新进入默认落在账号页，隐藏分类不会参加通用进场动画，所以切回来前必须自己把这些卡片还原。
+        For Each Control As FrameworkElement In FrmMain.PageRight.GetAllAnimControls(Section, True)
+            Control.IsHitTestVisible = True
+            Control.Opacity = 1
+            If TypeOf Control.RenderTransform Is TranslateTransform Then Control.RenderTransform = Nothing
+        Next
         Dim AniList As New List(Of AniData)
         Dim Delay As Integer = 0
         For Each Child As UIElement In Section.Children
@@ -93,7 +102,9 @@ Public Class PageMy
             If Card Is Nothing Then Continue For
             Card.IsHitTestVisible = True
             Card.RenderTransform = Nothing
-            If Animate Then
+            'GTNH 任务树是容器而不是卡片；整棵动态树套透明动画会在重进时留下半透明残影。
+            '只给真正的 MyCard 播放入场动画，容器本身直接恢复为可见状态。
+            If Animate AndAlso TypeOf Card Is MyCard Then
                 Card.Opacity = 0
                 Card.RenderTransform = New TranslateTransform(0, -16)
                 AniList.Add(AaOpacity(Card, 1, 100, Delay, New AniEaseOutFluent(AniEasePower.Weak)))
@@ -264,6 +275,13 @@ Public Class PageMy
                 RefreshGtnhQuestProgressUi()
             End Sub)
         End Sub, "GTNH Quest Progress")
+    End Sub
+
+    ''' <summary>GTNH 判定字段被手动改动后丢弃旧扫描结果，下次进入统计页会按新标记重新读取。</summary>
+    Public Sub InvalidateGtnhProgressCache()
+        GtnhProgressGeneration += 1
+        GtnhProgressLoading = False
+        GtnhProgressData = Nothing
     End Sub
 
     ''' <summary>更新最高任务进度卡片，并重建版本 → 存档 → 玩家树。展开集合只影响呈现。</summary>

@@ -35,13 +35,13 @@ End Class
 ''' 所以抽成一层，避免每个副程序各抄一遍镜像表。
 ''' </para>
 ''' <para>
-''' 查询分两步，尽量避免吃 API 速率限制：
+    ''' 查询优先保证通道语义正确，并在 API 不可用时尽量降级到低配额的网页兜底：
 ''' </para>
 ''' <para>
-''' 1. <c>github.com/…/releases/latest</c> 是页面地址，302 跳到具体 tag，**不计入 API 配额**，
-'''    版本号就从跳转后的地址里取；
-''' 2. 正文与附件列表必须走 API，匿名每小时只有 60 次。失败时不报错，
-'''    降级成「只知道有新版本、但拿不到说明和下载地址」，用户可以去发布页手动下载。
+''' 1. 需要稳定通道时直接走 API 的 <c>/releases/latest</c>，由 GitHub 判定最新正式版并返回附件；
+''' 2. 其他通道走 Release 列表，按调用方规则选目标；
+''' 3. 正文与附件取不到时，再请求 <c>github.com/…/releases/latest</c> 看 302 目标拿版本号。
+'''    网页跳转不计入 API 配额，但只能降级成「知道有新版本、需手动下载」。
 ''' </para>
 ''' </summary>
 Friend Class ReleaseFeed
@@ -60,7 +60,15 @@ Friend Class ReleaseFeed
     ''' <summary>Release 列表 API。会消耗匿名配额。</summary>
     Private ReadOnly Property ApiReleases As String
         Get
-            Return $"https://api.github.com/repos/{Owner}/{Repo}/releases?per_page=20"
+            '一次返回更多历史版本，减少副程序查询时误取旧缓存或遗漏候选。
+            Return $"https://api.github.com/repos/{Owner}/{Repo}/releases?per_page=100"
+        End Get
+    End Property
+
+    ''' <summary>GitHub 官方定义的当前最新正式 Release；自动排除草稿和 Pre-release。</summary>
+    Private ReadOnly Property ApiLatest As String
+        Get
+            Return $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest"
         End Get
     End Property
 
@@ -126,8 +134,12 @@ Friend Class ReleaseFeed
     ''' 额外的附件名筛选。同一后缀下可能有多个附件（例如安装版与便携版都是 .exe），
     ''' 用它把范围收窄到真正要的那一个；Nothing 表示只按后缀取第一个。
     ''' </param>
-    Public Function FetchLatest(Optional AssetSuffix As String = ".exe", Optional AssetFilter As Func(Of String, Boolean) = Nothing) As ReleaseInfo
-        Dim Result As ReleaseInfo = FetchFromApi(AssetSuffix, AssetFilter)
+    ''' <param name="SkipPrerelease">
+    ''' 为 True 时直接使用 GitHub <c>/releases/latest</c> 稳定通道，自动排除草稿和 Pre-release。
+    ''' </param>
+    Public Function FetchLatest(Optional AssetSuffix As String = ".exe", Optional AssetFilter As Func(Of String, Boolean) = Nothing,
+                                Optional SkipPrerelease As Boolean = False) As ReleaseInfo
+        Dim Result As ReleaseInfo = FetchFromApi(AssetSuffix, AssetFilter, SkipPrerelease)
         'API 拿不到就退一步：只要版本号，至少能提示有新版
         If Not Result.Ok Then
             Dim VersionOnly As ReleaseInfo = FetchVersionOnly()
@@ -142,18 +154,19 @@ Friend Class ReleaseFeed
     End Function
 
     ''' <summary>走 API 拿完整的 Release 信息。</summary>
-    Private Function FetchFromApi(AssetSuffix As String, AssetFilter As Func(Of String, Boolean)) As ReleaseInfo
+    Private Function FetchFromApi(AssetSuffix As String, AssetFilter As Func(Of String, Boolean), SkipPrerelease As Boolean) As ReleaseInfo
         '官方 api.github.com 在国内并不稳定，也不能只靠它：
         '按官方 → gh-proxy 依次试，第一个拿到的用
         Dim Result As New ReleaseInfo
+        Dim ApiPath As String = If(SkipPrerelease, ApiLatest, ApiReleases)
         For Each Mirror As String In ApiMirrors
-            Result = FetchFromApiOnce(If(Mirror = "", ApiReleases, Mirror & ApiReleases), AssetSuffix, AssetFilter)
+            Result = FetchFromApiOnce(If(Mirror = "", ApiPath, Mirror & ApiPath), AssetSuffix, AssetFilter, SkipPrerelease)
             If Result.Ok Then Return Result
         Next
         Return Result
     End Function
 
-    Private Function FetchFromApiOnce(Url As String, AssetSuffix As String, AssetFilter As Func(Of String, Boolean)) As ReleaseInfo
+    Private Function FetchFromApiOnce(Url As String, AssetSuffix As String, AssetFilter As Func(Of String, Boolean), SkipPrerelease As Boolean) As ReleaseInfo
         Dim Result As New ReleaseInfo
         Try
             Dim Json As String = HttpGetText(Url)
@@ -161,12 +174,37 @@ Friend Class ReleaseFeed
                 Result.Err = "服务器返回为空"
                 Return Result
             End If
-            Dim Arr As JArray = JArray.Parse(Json)
-            If Arr.Count = 0 Then
-                Result.Err = "仓库里还没有发布过 Release"
-                Return Result
+            Dim Target As JObject = Nothing
+            If SkipPrerelease Then
+                '稳定通道直接采用 GitHub /releases/latest，不再自行翻列表猜测正式版。
+                Target = TryCast(JToken.Parse(Json), JObject)
+                If Target Is Nothing OrElse Target("tag_name") Is Nothing Then
+                    Result.Err = "没有获取到最新的正式 Release"
+                    Return Result
+                End If
+            Else
+                Dim Arr = TryCast(JToken.Parse(Json), JArray)
+                If Arr Is Nothing Then
+                    Result.Err = "Release 列表格式异常"
+                    Return Result
+                End If
+                If Arr.Count = 0 Then
+                    Result.Err = "仓库里还没有发布过 Release"
+                    Return Result
+                End If
+                For Each Candidate As JToken In Arr
+                    Dim Item = TryCast(Candidate, JObject)
+                    If Item Is Nothing Then Continue For
+                    Dim Draft = Item("draft")
+                    If Draft IsNot Nothing AndAlso Draft.Type = JTokenType.Boolean AndAlso Draft.Value(Of Boolean)() Then Continue For
+                    Target = Item
+                    Exit For
+                Next
+                If Target Is Nothing Then
+                    Result.Err = "仓库里还没有可用的 Release"
+                    Return Result
+                End If
             End If
-            Dim Target As JObject = CType(Arr(0), JObject)
             'tag 形如 v1.0.0 或 1.0.0，去掉前导 v 就是版本号
             Result.Version = If(Target("tag_name"), "").ToString().Trim().TrimStart("v"c, "V"c)
             Result.Notes = If(Target("body"), "").ToString()
@@ -202,7 +240,11 @@ Friend Class ReleaseFeed
             If Status = 403 OrElse Status = 429 Then
                 Result.Err = "API 请求失败（多半是匿名配额用尽），请稍后再试"
             ElseIf Status = 404 Then
-                Result.Err = $"GitHub 上找不到公开的 {Owner}/{Repo}，仓库可能尚未公开或名称有误"
+                If SkipPrerelease Then
+                    Result.Err = "仓库里还没有发布过正式 Release"
+                Else
+                    Result.Err = $"GitHub 上找不到公开的 {Owner}/{Repo}，仓库可能尚未公开或名称有误"
+                End If
             End If
             Logger.Info($"查询 Release 失败（{Owner}/{Repo}）：HTTP {Status}，{ex.Message}")
         Catch ex As Exception

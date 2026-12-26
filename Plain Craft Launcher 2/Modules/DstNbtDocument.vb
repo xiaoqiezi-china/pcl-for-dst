@@ -117,13 +117,17 @@ Public Class DstNbtDocument
 
 End Class
 
-''' <summary>物品 ID 的输入校验，Minecraft 的命名空间要求。</summary>
+''' <summary>物品 ID 的输入校验；支持现代命名空间 ID 与 1.7.10 的 #数值 ID。</summary>
 Public Module DstItemValidate
 
     ''' <summary>合法的物品 ID：小写字母、数字、下划线、点、横线，可带命名空间。</summary>
     Public Function IsValidId(Id As String) As Boolean
         If String.IsNullOrWhiteSpace(Id) Then Return False
         Dim Text As String = Id.Trim().ToLower()
+        If Text.StartsWith("#") Then
+            Dim NumericId As Integer
+            Return Integer.TryParse(Text.Substring(1), NumericId) AndAlso NumericId >= 0 AndAlso NumericId <= UShort.MaxValue
+        End If
         If Not Text.Contains(":") Then Text = "minecraft:" & Text
         Return Regex.IsMatch(Text, "^[a-z0-9_.-]+:[a-z0-9_./-]+$")
     End Function
@@ -132,6 +136,10 @@ Public Module DstItemValidate
     Public Function NormalizeId(Id As String) As String
         Dim Text As String = If(Id, "").Trim().ToLower()
         If Text = "" Then Return ""
+        If Text.StartsWith("#") Then
+            Dim NumericId As Integer
+            If Integer.TryParse(Text.Substring(1), NumericId) Then Return "#" & NumericId
+        End If
         If Not Text.Contains(":") Then Text = "minecraft:" & Text
         Return Text
     End Function

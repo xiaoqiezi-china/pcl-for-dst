@@ -218,14 +218,21 @@ Friend Module ModSecret
             Dim Old As Process = Nothing
             Try
                 Old = Process.GetProcessById(ProcessId)
+            Catch ex As ArgumentException
+                '旧进程已经退出，可以继续替换。
             Catch ex As Exception
                 Logger.Warn(ex, $"按进程 ID 打开旧进程失败：{ProcessId}")
+                Return
             End Try
             If Old IsNot Nothing Then
                 Try
-                    Old.WaitForExit(60000)
+                    If Not Old.WaitForExit(60000) Then
+                        Logger.Error($"旧启动器进程 {ProcessId} 在 60 秒内没有退出，取消替换并保留原程序")
+                        Return
+                    End If
                 Catch ex As Exception
                     Logger.Warn(ex, "等待旧进程退出失败")
+                    Return
                 End Try
             End If
             Thread.Sleep(300)

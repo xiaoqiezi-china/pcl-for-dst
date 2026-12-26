@@ -1,13 +1,41 @@
+Imports Newtonsoft.Json.Linq
+
 ''' <summary>
 ''' 物品堆叠（ItemStack）的读写工具。
 ''' 只处理数据，不做任何渲染：一次物品在 NBT 里就是一个带 id / Count / tag 的复合标签。
 ''' </summary>
 Public Module DstItem
 
+    ''' <summary>
+    ''' 找到玩家物品字段实际所在的复合标签。现代玩家数据通常在根上；
+    ''' 部分旧版 / GTNH 文件会把 Inventory、EnderItems 包在 Data 下。
+    ''' Steps 会写成从根到返回复合标签的路径，供原始 NBT 编辑器定位。
+    ''' </summary>
+    Public Function ResolveContainerRoot(Root As NbtTag, Field As String, Steps As List(Of NbtPathStep)) As NbtTag
+        If Steps IsNot Nothing Then Steps.Clear()
+        If Root Is Nothing Then Return Nothing
+        If DstNbt.CompoundGet(Root, Field) IsNot Nothing Then Return Root
+        Dim Data As NbtTag = DstNbt.CompoundGet(Root, "Data")
+        If Data IsNot Nothing AndAlso Data.TagType = DstNbt.TypeCompound Then
+            If Steps IsNot Nothing Then Steps.Add(NbtPathStep.ByKey("Data"))
+            Return Data
+        End If
+        Return Root
+    End Function
+
     ''' <summary>一格物品的完整信息，界面直接用这个。</summary>
     Public Class ItemInfo
         ''' <summary>物品 ID，例如 minecraft:diamond_sword。</summary>
         Public Id As String = ""
+        ''' <summary>1.7.10 / GTNH 的数值物品 ID；现代字符串 ID 为 -1。</summary>
+        Public NumericId As Integer = -1
+        ''' <summary>1.7.10 物品的 Damage/元数据值；字段不存在为 -1。</summary>
+        Public Damage As Integer = -1
+        Public ReadOnly Property IsLegacyNumeric As Boolean
+            Get
+                Return NumericId >= 0
+            End Get
+        End Property
         ''' <summary>数量。</summary>
         Public Count As Integer = 1
         ''' <summary>那一格的复合标签（Slot、id、Count、tag）。为空格子时为 Nothing。</summary>
@@ -26,21 +54,49 @@ Public Module DstItem
     Public Function Read(Tag As NbtTag) As ItemInfo
         If Tag Is Nothing Then Return Nothing
         Dim Id As String = ""
+        Dim NumericId As Integer = -1
         Dim Count As Integer = 1
         If Tag.TagType = DstNbt.TypeCompound Then
             Dim IdTag As NbtTag = DstNbt.CompoundGet(Tag, "id")
-            If IdTag IsNot Nothing AndAlso IdTag.TagType = DstNbt.TypeString Then Id = DirectCast(IdTag.TagValue, String)
+            If IdTag IsNot Nothing Then
+                If IdTag.TagType = DstNbt.TypeString Then
+                    Id = DirectCast(IdTag.TagValue, String)
+                Else
+                    Dim LegacyId As Integer? = NumericValue(IdTag)
+                    If LegacyId.HasValue Then
+                        Dim NormalizedId As Integer = LegacyId.Value
+                        'NotEnoughIDs 可能把 32768..65535 的无符号 ID 存进有符号 Short。
+                        If IdTag.TagType = DstNbt.TypeShort AndAlso NormalizedId < 0 Then NormalizedId = NormalizedId And &HFFFF
+                        If NormalizedId < 0 OrElse NormalizedId > UShort.MaxValue Then Return Nothing
+                        NumericId = NormalizedId
+                        Id = "#" & NumericId
+                    End If
+                End If
+            End If
             Dim CountTag As NbtTag = DstNbt.CompoundGet(Tag, "Count")
-            If CountTag IsNot Nothing AndAlso CountTag.TagType = DstNbt.TypeByte Then Count = CInt(CountTag.TagValue)
+            Dim ParsedCount As Integer? = NumericValue(CountTag)
+            If ParsedCount.HasValue AndAlso ParsedCount.Value > 0 Then Count = ParsedCount.Value
         ElseIf Tag.TagType = DstNbt.TypeString Then
             '1.20.5 之后玩家背包有时用 "minecraft:stone" 这种纯字符串表示
             Id = DirectCast(Tag.TagValue, String)
         End If
         If Id = "" Then Return Nothing
-        Dim Info As New ItemInfo With {.Id = Id, .Count = Count, .Tag = Tag}
+        Dim Damage As Integer = -1
+        If NumericId >= 0 Then
+            Dim DamageTag As NbtTag = DstNbt.CompoundGet(Tag, "Damage")
+            Dim ParsedDamage As Integer? = NumericValue(DamageTag)
+            If ParsedDamage.HasValue Then Damage = ParsedDamage.Value
+        End If
+        Dim Info As New ItemInfo With {.Id = Id, .NumericId = NumericId, .Damage = Damage, .Count = Count, .Tag = Tag}
         Dim Custom As String = CustomNameOf(Tag)
         Info.CustomName = Custom
-        Info.DisplayName = If(Custom <> "", Custom & "（" & DstNbt.StripNamespace(Id) & "）", DstNbt.StripNamespace(Id))
+        Dim BaseName As String
+        If NumericId >= 0 Then
+            BaseName = "旧版 #" & NumericId & If(Damage >= 0, ":" & Damage, "")
+        Else
+            BaseName = DstNbt.StripNamespace(Id)
+        End If
+        Info.DisplayName = If(Custom <> "", Custom & "（" & BaseName & "）", BaseName)
         Dim Ench As NbtTag = EnchantmentsOf(Tag)
         If Ench IsNot Nothing Then
             Dim Items As List(Of NbtTag) = DstNbt.Children(Ench)
@@ -49,6 +105,20 @@ Public Module DstItem
         Dim Lore As NbtTag = DstNbt.GetByPath(Tag, "tag.display.Lore")
         Info.HasLore = Lore IsNot Nothing AndAlso DstNbt.Children(Lore).Count > 0
         Return Info
+    End Function
+
+    ''' <summary>读取 NBT 的整数类标量（1.7.10 的 id/Damage/Count/Slot 都可能不是现代常见的类型）。</summary>
+    Private Function NumericValue(Tag As NbtTag) As Integer?
+        If Tag Is Nothing Then Return Nothing
+        Select Case Tag.TagType
+            Case DstNbt.TypeByte, DstNbt.TypeShort, DstNbt.TypeInt, DstNbt.TypeLong
+                Try
+                    Dim Value As Long = CLng(Tag.TagValue)
+                    If Value >= Integer.MinValue AndAlso Value <= Integer.MaxValue Then Return CInt(Value)
+                Catch
+                End Try
+        End Select
+        Return Nothing
     End Function
 
     ''' <summary>取 item.tag 这个复合标签，没有就建一个。</summary>
@@ -94,8 +164,8 @@ Public Module DstItem
         If Slot Is Nothing Then Return -1
         Dim Tag As NbtTag = DstNbt.CompoundGet(Slot, "Slot")
         If Tag Is Nothing Then Return -1
-        If Tag.TagType = DstNbt.TypeByte Then Return CInt(Tag.TagValue)
-        Return -1
+        Dim Value As Integer? = NumericValue(Tag)
+        Return If(Value.HasValue, Value.Value, -1)
     End Function
 
     ''' <summary>新建一格物品。</summary>
@@ -104,7 +174,12 @@ Public Module DstItem
         If SlotIndex >= 0 Then
             Items.Add(New NbtTag With {.TagType = DstNbt.TypeByte, .TagName = "Slot", .TagValue = CSByte(SlotIndex And &HFF)})
         End If
-        Items.Add(New NbtTag With {.TagType = DstNbt.TypeString, .TagName = "id", .TagValue = If(Id = "", "minecraft:stone", Id)})
+        Dim LegacyId As Integer
+        If TryParseLegacyId(Id, LegacyId) Then
+            Items.Add(New NbtTag With {.TagType = DstNbt.TypeShort, .TagName = "id", .TagValue = ToLegacyShort(LegacyId)})
+        Else
+            Items.Add(New NbtTag With {.TagType = DstNbt.TypeString, .TagName = "id", .TagValue = If(Id = "", "minecraft:stone", Id)})
+        End If
         Items.Add(New NbtTag With {.TagType = DstNbt.TypeByte, .TagName = "Count", .TagValue = CSByte(Math.Max(1, Math.Min(127, Count)))})
         Return New NbtTag With {.TagType = DstNbt.TypeCompound, .TagName = "", .TagValue = Items}
     End Function
@@ -114,11 +189,17 @@ Public Module DstItem
         If Slot Is Nothing OrElse Slot.TagType <> DstNbt.TypeCompound Then Return
         Dim IdTag As NbtTag = DstNbt.CompoundGet(Slot, "id")
         If IdTag Is Nothing Then
-            IdTag = New NbtTag With {.TagType = DstNbt.TypeString, .TagName = "id"}
+            IdTag = New NbtTag With {.TagName = "id"}
             DstNbt.AddChild(Slot, DstNbtPath.OfSteps(), IdTag)
         End If
-        IdTag.TagType = DstNbt.TypeString
-        IdTag.TagValue = If(Id = "", "minecraft:stone", Id)
+        Dim LegacyId As Integer
+        If TryParseLegacyId(Id, LegacyId) Then
+            IdTag.TagType = DstNbt.TypeShort
+            IdTag.TagValue = ToLegacyShort(LegacyId)
+        Else
+            IdTag.TagType = DstNbt.TypeString
+            IdTag.TagValue = If(Id = "", "minecraft:stone", Id)
+        End If
         Dim CountTag As NbtTag = DstNbt.CompoundGet(Slot, "Count")
         If CountTag Is Nothing Then
             CountTag = New NbtTag With {.TagType = DstNbt.TypeByte, .TagName = "Count"}
@@ -127,6 +208,18 @@ Public Module DstItem
         CountTag.TagType = DstNbt.TypeByte
         CountTag.TagValue = CSByte(Math.Max(1, Math.Min(127, Count)))
     End Sub
+
+    ''' <summary>界面使用 #264 表示 1.7.10 数值 ID；返回其整数值。</summary>
+    Public Function TryParseLegacyId(Id As String, ByRef NumericId As Integer) As Boolean
+        Dim Text As String = If(Id, "").Trim()
+        If Not Text.StartsWith("#") Then Return False
+        Return Integer.TryParse(Text.Substring(1), NumericId) AndAlso NumericId >= 0 AndAlso NumericId <= UShort.MaxValue
+    End Function
+
+    Private Function ToLegacyShort(Value As Integer) As Short
+        Dim Unsigned As Integer = Value And &HFFFF
+        Return If(Unsigned <= Short.MaxValue, CShort(Unsigned), CShort(Unsigned - 65536))
+    End Function
 
     ''' <summary>
     ''' 背包的槽位布局。

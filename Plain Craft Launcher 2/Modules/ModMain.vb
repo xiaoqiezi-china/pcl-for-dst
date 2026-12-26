@@ -257,6 +257,8 @@ EndHint:
         '替用户按下去就等于替他删了东西，或者替他把操作取消了。
         If DstPopup.IsSilent AndAlso Button2.Length = 0 AndAlso Button3.Length = 0 Then
             DstPopup.LogSuppressed(Title, Caption)
+            '保留无弹窗策略，但给用户一个可见反馈，避免把“策略拦截”误认为按钮失灵。
+            Hint("被""无弹窗""策略拦截", HintType.Red, False)
             Return 1
         End If
         '将弹窗列入队列

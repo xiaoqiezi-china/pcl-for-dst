@@ -126,7 +126,13 @@ Public Module GtnhQuestProgress
             For Each Dir As String In DirectoryUtils.EnumerateDirectories(Result.SaveRoot, False)
                 Dim SavePath As String = PathUtils.AddSlashSuffix(Dir)
                 If Not FileUtils.Exists(SavePath & "level.dat") Then Continue For
-                Result.Saves.Add(GtnhProgressReadSave(SavePath, VersionName, VersionPath))
+                Dim Save As GtnhProgressSave = GtnhProgressReadSave(SavePath, VersionName, VersionPath)
+                '无法解析任务书的存档视为不存在，不能以空壳卡片混进有效存档列表。
+                If Not Save.Readable Then
+                    Logger.Info($"跳过无法解析任务书的 GTNH 存档：{SavePath}{If(Save.ErrorText = "", "", "（" & Save.ErrorText & "）")}")
+                    Continue For
+                End If
+                Result.Saves.Add(Save)
             Next
         Catch ex As Exception
             Logger.Warn(ex, $"枚举 GTNH 存档失败：{VersionName}")

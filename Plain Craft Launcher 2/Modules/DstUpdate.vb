@@ -2,13 +2,26 @@ Imports System.Net.Http
 Imports System.Text.RegularExpressions
 
 ''' <summary>
-''' 启动器自身的更新与「下载索引」相关逻辑，全部走帝释天服务端的 /v2/api 接口。
+''' 启动器自身的更新检查与安装（版本、说明、附件均来自 GitHub 稳定 Release）；
+''' 预设服务只负责可选的凭据和重大更新补充信息，不能决定安装哪个启动器。
 ''' </summary>
 Friend Module DstUpdate
 
     '接口路径
     Public Const PathGetVar As String = "/v2/api/getvar"
     Public Const PathDownload As String = "/v2/api/download"
+
+    Private ReadOnly UpdateCheckLock As New Object
+    Private ReadOnly UpdateCheckWaiters As New List(Of Action(Of DstUpdateInfo))
+    Private UpdateCheckRunning As Boolean
+    Private ReadOnly UpdateDownloadLock As New Object
+    Private UpdateDownloadRunning As Boolean
+
+    Private Sub FinishLauncherUpdateDownload()
+        SyncLock UpdateDownloadLock
+            UpdateDownloadRunning = False
+        End SyncLock
+    End Sub
 
     ''' <summary>一条更新信息。</summary>
     Public Class DstUpdateInfo
@@ -208,9 +221,38 @@ Friend Module DstUpdate
 #Region "更新检查"
     ''' <summary>检查启动器更新（工作线程取数据，回调在 UI 线程）。</summary>
     Public Sub CheckLauncherUpdate(OnDone As Action(Of DstUpdateInfo))
+        '启动公告、自动检查和手动点击可能同时发生。只让一个请求真正访问 GitHub，
+        '其余调用合并等待同一结果，既避免限流，也避免同一新版本触发多次安装。
+        Dim StartRequest As Boolean = False
+        SyncLock UpdateCheckLock
+            If OnDone IsNot Nothing Then UpdateCheckWaiters.Add(OnDone)
+            If Not UpdateCheckRunning Then
+                UpdateCheckRunning = True
+                StartRequest = True
+            End If
+        End SyncLock
+        If Not StartRequest Then Return
+
         RunInThread(
         Sub()
             Dim Info As New DstUpdateInfo
+            '预设服务只补充重大更新标记和凭据，最多等一小段时间；它的在线状态绝不能拖住 GitHub 更新检查。
+            Dim VarsTask = Threading.Tasks.Task.Run(
+                Function()
+                    Try
+                        Dim Vars As JObject = FetchVars()
+                        If Vars IsNot Nothing Then
+                            Dim ClientId As String = PickVar(Vars, "clientid", "clientId", "dclclientid")
+                            Dim CurseForgeKey As String = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
+                            If ClientId <> "" Then Settings.Set("DstSyncedClientId", ClientId)
+                            If CurseForgeKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", CurseForgeKey)
+                        End If
+                        Return Vars
+                    Catch ex As Exception
+                        Logger.Info("获取预设服务变量失败，不影响更新：" & ex.Message)
+                        Return Nothing
+                    End Try
+                End Function)
             Try
                 '版本与下载地址一律来自 GitHub Release，
                 '不再依赖预设服务器：那个地址是用户可选的第三方，
@@ -223,27 +265,22 @@ Friend Module DstUpdate
                 Else
                     Info.Err = Release.Err
                 End If
-                '预设服务器仅用于下发凭据与公告，且失败不影响更新检查
                 Dim Vars As JObject = Nothing
-                Try
-                    Vars = FetchVars()
-                Catch ex As Exception
-                    Logger.Info("获取预设服务变量失败，不影响更新：" & ex.Message)
-                End Try
-                '公告里的换行可能写成字面的反斜杠加 n，在这里统一解开，
-                '这样所有展示公告的地方（更新检查、启动弹窗、设置页）拿到的都是可直接显示的文本
+                Dim NeedsCriticalFlag As Boolean = Settings.Get(Of Integer)("SystemSystemUpdate") = 2
+                If VarsTask.IsCompleted Then
+                    Vars = VarsTask.Result
+                ElseIf NeedsCriticalFlag AndAlso VarsTask.Wait(4000) Then
+                    Vars = VarsTask.Result
+                Else
+                    Logger.Info("预设服务尚未响应，本次启动器更新检查立即继续，不等待其补充信息")
+                End If
                 If Vars IsNot Nothing Then
                     Info.Announce = NormalizeAnnounce(PickVar(Vars, "dclupgradeinfo", "dclupgradinfo", "upgradeinfo", "upgradenote"))
+                    Dim CriticalText As String = PickVar(Vars, "dclcritical", "critical", "important")
+                    Info.Critical = CriticalText.Trim().ToLower() = "1" OrElse CriticalText.Trim().ToLower() = "true"
+                    Info.ClientId = PickVar(Vars, "clientid", "clientId", "dclclientid")
+                    Info.CurseForgeKey = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
                 End If
-                Dim CriticalText As String = If(Vars Is Nothing, "", PickVar(Vars, "dclcritical", "critical", "important"))
-                Info.Critical = CriticalText.Trim().ToLower() = "1" OrElse CriticalText.Trim().ToLower() = "true"
-                '服务端把凭据也放在 getvar 里下发，这样更新启动器后不用重新要 Key
-                Info.ClientId = If(Vars Is Nothing, "", PickVar(Vars, "clientid", "clientId", "dclclientid"))
-                Info.CurseForgeKey = If(Vars Is Nothing, "", PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey"))
-                '服务端下发的凭据写进注册表：
-                '优先于编译期内置，但低于用户在设置里手填的值（那一层由 MsClientIdResolve 处理）
-                If Info.ClientId <> "" Then Settings.Set("DstSyncedClientId", Info.ClientId)
-                If Info.CurseForgeKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", Info.CurseForgeKey)
                 If Info.RemoteVersion = "" Then
                     If Info.Err = "" Then Info.Err = "没有获取到版本号"
                 Else
@@ -254,7 +291,24 @@ Friend Module DstUpdate
             Catch ex As Exception
                 Info.Err = FriendlyError(ex.Message)
             End Try
-            RunInUi(Sub() OnDone(Info))
+
+            Dim Callbacks As New List(Of Action(Of DstUpdateInfo))
+            SyncLock UpdateCheckLock
+                Callbacks.AddRange(UpdateCheckWaiters)
+                UpdateCheckWaiters.Clear()
+                UpdateCheckRunning = False
+            End SyncLock
+            '每个调用方单独排队，避免公告弹窗等回调阻塞自动更新回调。
+            For Each Callback As Action(Of DstUpdateInfo) In Callbacks
+                RunInUi(
+                Sub()
+                    Try
+                        Callback(Info)
+                    Catch ex As Exception
+                        Logger.Warn(ex, "处理启动器更新检查结果失败")
+                    End Try
+                End Sub)
+            Next
         End Sub)
     End Sub
 
@@ -345,13 +399,31 @@ Friend Module DstUpdate
     ''' </para>
     ''' </summary>
     Public Sub DownloadLauncherUpdate(RemoteVersion As String)
+        Dim StartDownload As Boolean = False
+        SyncLock UpdateDownloadLock
+            If Not UpdateDownloadRunning Then
+                UpdateDownloadRunning = True
+                StartDownload = True
+            End If
+        End SyncLock
+        If Not StartDownload Then
+            RunInUi(Sub() Hint("启动器更新正在处理中，请稍候", HintType.Blue, False))
+            Return
+        End If
+
         RunInThread(
         Sub()
             Try
                 Dim Release As ReleaseInfo = ModUpdateSource.FetchLatest()
                 If Not Release.Ok Then Throw New Exception(If(Release.Err = "", "没有取到版本信息", Release.Err))
+                If CompareVersion(Release.Version, VersionBaseName) <= 0 Then
+                    FinishLauncherUpdateDownload()
+                    RunInUi(Sub() Hint("当前已经是最新版本", HintType.Green, False))
+                    Return
+                End If
                 'API 被限流时只能拿到版本号，下载地址缺失：引导去发布页
                 If Not Release.CanDownload Then
+                    FinishLauncherUpdateDownload()
                     RunInUi(Sub()
                                 If MyMsgBox($"已经获取到新版本 {Release.Version}，但暂时拿不到下载地址（可能是 GitHub 接口限流）。" & vbCrLf &
                                                              "要打开发布页手动下载吗？", "需要手动下载", "打开发布页", "稍后") = 1 Then
@@ -389,10 +461,11 @@ Friend Module DstUpdate
                             End If
                             Logger.Info($"更新包 SHA-256 校验通过：{Actual}")
                         Else
-                            '没有摘要时不能静默放行，至少留下记录
-                            Logger.Warn("该 Release 未提供 SHA-256 摘要，跳过完整性校验")
+                            '稳定更新会经过第三方镜像；没有发布摘要就无法建立完整性信任链，必须拒绝自动安装。
+                            Throw New Exception("该 Release 没有提供 SHA-256 摘要，已拒绝自动安装；请到发布页手动下载")
                         End If
-                        RunInUi(Sub() InstallDownloadedUpdate(LocalFile, Release.AssetName))
+                        '等安装确认真正返回后，LoaderCombo 才会进入 Finished 并释放“更新处理中”锁。
+                        RunInUiWait(Sub() InstallDownloadedUpdate(LocalFile, Release.AssetName))
                     End Sub) With {.ProgressWeight = 0.1}
 
                 Dim Combo As New LoaderCombo(Of Integer)("更新启动器：" & Release.Version,
@@ -401,9 +474,13 @@ Friend Module DstUpdate
                 Sub()
                     Select Case Combo.State
                         Case LoadState.Failed
+                            FinishLauncherUpdateDownload()
                             RunInUi(Sub() MyMsgBox($"下载更新失败：{Combo.Error.GetDisplay(False)}", "更新失败", "关闭", IsWarn:=True, AiEnabled:=True))
                         Case LoadState.Canceled
+                            FinishLauncherUpdateDownload()
                             RunInUi(Sub() Hint("已取消更新", HintType.Blue))
+                        Case LoadState.Finished
+                            FinishLauncherUpdateDownload()
                     End Select
                 End Sub
                 Combo.Start()
@@ -411,6 +488,7 @@ Friend Module DstUpdate
                 FrmMain.BtnExtraDownload.ShowRefresh()
                 FrmMain.BtnExtraDownload.Ribble()
             Catch ex As Exception
+                FinishLauncherUpdateDownload()
                 ex.ThrowIfCanceled()
                 Logger.Warn(ex, "下载启动器更新失败")
                 RunInUi(Sub() MyMsgBox($"下载更新失败：{FriendlyError(ex.Message)}", "更新失败", "关闭", IsWarn:=True, AiEnabled:=True))
@@ -444,6 +522,7 @@ Friend Module DstUpdate
             '用新程序带 --update 启动，然后退出自己
             Dim Updater As Process = StartProcess(New ProcessStartInfo(NewExe,
                 $"--update {Process.GetCurrentProcess.Id} ""{OldExe}"" ""{NewExe}"" 1") With {.UseShellExecute = True})
+            If Updater Is Nothing Then Throw New Exception("无法启动更新替换进程")
             Updater?.Dispose()
             FormMain.EndProgramForce(ProcessReturnValues.TaskDone)
         Catch ex As Exception

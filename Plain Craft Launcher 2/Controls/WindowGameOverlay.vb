@@ -18,6 +18,7 @@ Public Class WindowGameOverlay
     Private Const ShadowPadding As Double = 14
     Private Const CardHorizontalPadding As Double = 12
     Private Const CardVerticalPadding As Double = 12
+    Private Const CardContentWidth As Double = CardWidth - CardHorizontalPadding * 2
     Private Const FastRefreshMilliseconds As Integer = 33
     Private Const NormalRefreshMilliseconds As Integer = 100
     Private Const GWL_EXSTYLE As Integer = -20
@@ -30,7 +31,12 @@ Public Class WindowGameOverlay
     Public ReadOnly Property LayoutRoot As Grid
     ''' <summary>卡片内显示运行时长或“未运行”的标签，双击缩放方向由本标签的鼠标事件处理。</summary>
     Public ReadOnly Property DurationText As TextBlock
+    Public ReadOnly Property CpuUsageText As TextBlock
+    Public ReadOnly Property GpuUsageText As TextBlock
+    Public ReadOnly Property MemoryUsageText As TextBlock
+    Public ReadOnly Property NetworkRateText As TextBlock
 
+    Private ReadOnly ContentStack As CenteredWrapPanel
     Private ReadOnly DurationTimer As DispatcherTimer
     Private ReadOnly RgbTimer As DispatcherTimer
     Private ReadOnly OverlayContextMenu As ContextMenu
@@ -54,14 +60,20 @@ Public Class WindowGameOverlay
     Private _RgbLightEnabled As Boolean = False
     Private _RgbColorEnabled As Boolean = False
     Private _RgbGlowEnabled As Boolean = False
-    Private ReadOnly BackgroundScaleTransform As New ScaleTransform(1, 1)
-    Private ReadOnly BackgroundShadowScaleTransform As New ScaleTransform(1, 1)
-    Private ReadOnly CardCompensationTransform As New ScaleTransform(1, 1)
     Private ReadOnly ShadowLayer As Border
     Private _CardWidth As Double = CardWidth
     Private _CardHeight As Double = CardHeight
-    Private _BackgroundScale As Double = 1.0
+    Private _ContentWidth As Double = CardContentWidth
+    Private _OverlayFontSize As Double = 18
+    Private _BackgroundScaleX As Double = 1.0
+    Private _BackgroundScaleY As Double = 1.0
     Private ShowDuration As Boolean = True
+    Private ShowCpuUsage As Boolean = False
+    Private ShowGpuUsage As Boolean = False
+    Private ShowMemoryUsage As Boolean = False
+    Private ShowNetworkRate As Boolean = False
+    Private MetricsSampler As DstOverlayMetricsSampler = Nothing
+    Private MetricsSamplerMask As Integer = -1
     Private DurationFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
     Private HasRenderedState As Boolean = False
     Private LastTargetPid As Integer = -1
@@ -118,22 +130,20 @@ Public Class WindowGameOverlay
             .HorizontalAlignment = HorizontalAlignment.Center,
             .VerticalAlignment = VerticalAlignment.Center,
             .RenderTransformOrigin = New Point(0.5, 0.5),
-            .RenderTransform = BackgroundShadowScaleTransform,
+            .Width = CardWidth,
+            .Height = CardHeight,
             .Effect = CreateBackgroundShadow(),
             .Background = Brushes.White,
             .IsHitTestVisible = False,
             .Visibility = Visibility.Collapsed
         }
         BackgroundShape = New Border With {
-            .MinWidth = CardWidth,
-            .MinHeight = CardHeight,
-            .Padding = New Thickness(CardHorizontalPadding, CardVerticalPadding, CardHorizontalPadding, CardVerticalPadding),
+            .Width = CardWidth,
+            .Height = CardHeight,
             .CornerRadius = New CornerRadius(CardRadius),
             .BorderThickness = New Thickness(1),
             .HorizontalAlignment = HorizontalAlignment.Center,
             .VerticalAlignment = VerticalAlignment.Center,
-            .RenderTransformOrigin = New Point(0.5, 0.5),
-            .RenderTransform = BackgroundScaleTransform,
             .IsHitTestVisible = True,
             .Child = Nothing
         }
@@ -146,8 +156,6 @@ Public Class WindowGameOverlay
             .Background = Brushes.Transparent,
             .HorizontalAlignment = HorizontalAlignment.Stretch,
             .VerticalAlignment = VerticalAlignment.Stretch,
-            .RenderTransformOrigin = New Point(0.5, 0.5),
-            .RenderTransform = CardCompensationTransform,
             .Cursor = Cursors.SizeAll
         }
         DurationText = New TextBlock With {
@@ -159,11 +167,28 @@ Public Class WindowGameOverlay
             .VerticalAlignment = VerticalAlignment.Center,
             .TextAlignment = TextAlignment.Center,
             .TextWrapping = TextWrapping.NoWrap,
-            .IsHitTestVisible = True
+            .IsHitTestVisible = True,
+            .TextTrimming = TextTrimming.CharacterEllipsis,
+            .MaxWidth = CardContentWidth - 12,
+            .Margin = New Thickness(6, 2, 6, 2)
         }
         AddHandler DurationText.MouseLeftButtonDown, AddressOf DurationText_MouseLeftButtonDown
-        Card.Child = DurationText
-        BackgroundShape.Child = Card
+        CpuUsageText = CreateMetricText("CPU --%")
+        GpuUsageText = CreateMetricText("GPU --%")
+        MemoryUsageText = CreateMetricText("内存 --%")
+        NetworkRateText = CreateMetricText("↑0 B/s ↓0 B/s")
+        ContentStack = New CenteredWrapPanel With {
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .Width = CardContentWidth,
+            .MaxWidth = CardContentWidth
+        }
+        ContentStack.Children.Add(DurationText)
+        ContentStack.Children.Add(CpuUsageText)
+        ContentStack.Children.Add(GpuUsageText)
+        ContentStack.Children.Add(MemoryUsageText)
+        ContentStack.Children.Add(NetworkRateText)
+        Card.Child = ContentStack
 
         LayoutRoot = New Grid With {
             .Background = Brushes.Transparent,
@@ -174,6 +199,7 @@ Public Class WindowGameOverlay
         LayoutRoot.RenderTransform = New TransformGroup With {.Children = New TransformCollection({EnterScale, EnterTranslate})}
         LayoutRoot.Children.Add(ShadowLayer)
         LayoutRoot.Children.Add(BackgroundShape)
+        LayoutRoot.Children.Add(Card)
         AddHandler LayoutRoot.MouseLeftButtonDown, AddressOf LayoutRoot_MouseLeftButtonDown
         AddHandler LayoutRoot.MouseMove, AddressOf LayoutRoot_MouseMove
         AddHandler LayoutRoot.MouseLeftButtonUp, AddressOf LayoutRoot_MouseLeftButtonUp
@@ -196,6 +222,28 @@ Public Class WindowGameOverlay
         RefreshAppearance()
         ApplyDurationDisplay(ShowDuration, DurationFormat)
     End Sub
+
+    Private Function CreateMetricText(InitialText As String) As TextBlock
+        Return New TextBlock With {
+            .Text = InitialText,
+            .FontFamily = New FontFamily("Consolas"),
+            .FontSize = 18,
+            .FontWeight = FontWeights.SemiBold,
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .TextAlignment = TextAlignment.Center,
+            .TextWrapping = TextWrapping.NoWrap,
+            .IsHitTestVisible = True,
+            .TextTrimming = TextTrimming.CharacterEllipsis,
+            .MaxWidth = CardContentWidth - 12,
+            .Margin = New Thickness(6, 4, 6, 2),
+            .Visibility = Visibility.Collapsed
+        }
+    End Function
+
+    Private Function AllDisplayTexts() As TextBlock()
+        Return {DurationText, CpuUsageText, GpuUsageText, MemoryUsageText, NetworkRateText}
+    End Function
 
     Protected Overrides Sub OnSourceInitialized(e As EventArgs)
         MyBase.OnSourceInitialized(e)
@@ -304,12 +352,20 @@ Public Class WindowGameOverlay
         End If
         Dim FontName As String = If(Settings.Get(Of String)("DstGameOverlayFontFamily"), "").Trim()
         If FontName = "" Then FontName = "Consolas"
+        Dim OverlayFont As FontFamily
         Try
-            DurationText.FontFamily = New FontFamily(FontName)
+            OverlayFont = New FontFamily(FontName)
         Catch ex As Exception
-            DurationText.FontFamily = New FontFamily("Consolas")
+            OverlayFont = New FontFamily("Consolas")
         End Try
-        DurationText.FontSize = Math.Max(8, Math.Min(48, Settings.Get(Of Integer)("DstGameOverlayFontSize")))
+        Dim OverlayFontSize As Double = Math.Max(8, Math.Min(48, Settings.Get(Of Integer)("DstGameOverlayFontSize")))
+        _OverlayFontSize = OverlayFontSize
+        DurationText.FontFamily = OverlayFont
+        DurationText.FontSize = OverlayFontSize
+        For Each Label In {CpuUsageText, GpuUsageText, MemoryUsageText, NetworkRateText}
+            Label.FontFamily = OverlayFont
+            Label.FontSize = Math.Max(8, OverlayFontSize * 0.72)
+        Next
 
         '背景盒永远不折叠：隐藏背景只隐藏其视觉绘制，内部的标签继续可见并可拖动。
         BackgroundShape.Visibility = Visibility.Visible
@@ -334,44 +390,66 @@ Public Class WindowGameOverlay
         End If
 
         _OverallScale = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale"))) / 100.0
-        _BackgroundScale = Math.Max(15, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale"))) / 100.0
-        BackgroundScaleTransform.ScaleX = _BackgroundScale
-        BackgroundScaleTransform.ScaleY = _BackgroundScale
-        BackgroundShadowScaleTransform.ScaleX = _BackgroundScale
-        BackgroundShadowScaleTransform.ScaleY = _BackgroundScale
-        '背景盒缩放会沿视觉树传给子级，透明标签层以反向缩放抵消，保持字号和内部布局不变。
-        CardCompensationTransform.ScaleX = 1.0 / _BackgroundScale
-        CardCompensationTransform.ScaleY = 1.0 / _BackgroundScale
+        _BackgroundScaleX = Math.Max(15, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale"))) / 100.0
+        _BackgroundScaleY = Math.Max(15, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScaleY"))) / 100.0
         UpdateCardSize()
         ApplyTextForeground(LastRunning)
     End Sub
 
-    ''' <summary>让 WPF 从标签自然测量透明层再传给背景 Border（含Padding/MinWidth/MinHeight），整体盒只需容纳该背景盒及其缩放后的外形。</summary>
+    ''' <summary>
+    ''' 背景与文字现在是同级图层：先按背景缩放后的固定宽度约束文字，再按文字真实高度测量背景，
+    ''' 所以背景边框永远包住文字，而文字字号不会随背景缩放变化。
+    ''' </summary>
     Private Function UpdateCardSize() As Boolean
-        '标签/字体/内边距或边框变化会先使子级测量失效；直接测量真实背景盒得到自然DesiredSize，不再手工拼宽高。
-        BackgroundShape.InvalidateMeasure()
-        BackgroundShape.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
-        Dim NaturalSize = BackgroundShape.DesiredSize
-        Dim NewWidth As Double = Math.Max(CardWidth, Math.Ceiling(NaturalSize.Width))
-        Dim NewHeight As Double = Math.Max(CardHeight, Math.Ceiling(NaturalSize.Height))
+        '宽度只由已启用的数据类型、字号档位和用户设置的放大比例决定，绝不读取实时文本宽度。
+        Dim NewWidth As Double = CalculateFixedVisualWidth()
+        Dim HorizontalPadding As Double = CardHorizontalPadding * _BackgroundScaleX
+        Dim VerticalPadding As Double = CardVerticalPadding * _BackgroundScaleY
+        _ContentWidth = Math.Max(48, NewWidth - HorizontalPadding * 2)
+        Card.Width = _ContentWidth
+        ContentStack.Width = _ContentWidth
+        ContentStack.MaxWidth = _ContentWidth
+        Dim TextMaxWidth As Double = Math.Max(24, _ContentWidth - 12)
+        For Each Label In AllDisplayTexts()
+            Label.MaxWidth = TextMaxWidth
+        Next
+        Card.InvalidateMeasure()
+        Card.Measure(New Size(_ContentWidth, Double.PositiveInfinity))
+        '背景高度与最小高度同样跟随比例；文字不缩放，内容换行后超过缩放高度时再自然向下补足。
+        Dim NewHeight As Double = Math.Max(
+            CardHeight * _BackgroundScaleY,
+            Math.Ceiling(Card.DesiredSize.Height + VerticalPadding * 2))
         If NewWidth = _CardWidth AndAlso NewHeight = _CardHeight Then
-            '背景缩放或边距变化时自然尺寸可能不变，但整体盒仍必须按新的缩放/留白重算。
             ApplyLayoutMetrics()
             Return False
         End If
         _CardWidth = NewWidth
         _CardHeight = NewHeight
-        '阴影辅助层复刻背景盒的外形；它不包含标签，因此父级DropShadow不会作用到文字或RGB光效。
+        BackgroundShape.Width = _CardWidth
+        BackgroundShape.Height = _CardHeight
         ShadowLayer.Width = _CardWidth
         ShadowLayer.Height = _CardHeight
         ApplyLayoutMetrics()
         Return True
     End Function
 
-    ''' <summary>以随标签增长的卡片为基准计算阴影留白、背景缩放和整体缩放后的窗口尺寸。</summary>
+    Private Function CalculateFixedVisualWidth() As Double
+        Dim FontScale As Double = Math.Max(0.75, _OverlayFontSize / 18.0)
+        Dim BaseWidth As Double = CardHorizontalPadding * 2
+        If ShowDuration Then BaseWidth += 230 * FontScale
+        If ShowCpuUsage Then BaseWidth += 120 * FontScale
+        If ShowGpuUsage Then BaseWidth += 120 * FontScale
+        If ShowMemoryUsage Then BaseWidth += 130 * FontScale
+        If ShowNetworkRate Then BaseWidth += 350 * FontScale
+        If Not ShowDuration AndAlso Not AnyMetricEnabled Then BaseWidth = CardWidth
+        '与高度、内边距使用同一个比例，背景才是真正的二维等比缩放。
+        Return Math.Ceiling(Math.Max(80, BaseWidth * _BackgroundScaleX))
+    End Function
+
+    ''' <summary>按已经统一好的背景/文字视觉尺寸计算阴影留白和整体缩放后的窗口尺寸。</summary>
     Private Sub ApplyLayoutMetrics()
-        Dim EnvelopeWidth As Double = Math.Max(_CardWidth, _CardWidth * _BackgroundScale) + ShadowPadding * 2
-        Dim EnvelopeHeight As Double = Math.Max(_CardHeight, _CardHeight * _BackgroundScale) + ShadowPadding * 2
+        Dim EnvelopeWidth As Double = _CardWidth + ShadowPadding * 2
+        Dim EnvelopeHeight As Double = _CardHeight + ShadowPadding * 2
         LayoutRoot.Width = EnvelopeWidth
         LayoutRoot.Height = EnvelopeHeight
         LayoutRoot.LayoutTransform = New ScaleTransform(_OverallScale, _OverallScale)
@@ -381,18 +459,27 @@ Public Class WindowGameOverlay
 
     ''' <summary>文字彩色与发光互相独立：彩色只控制流动光谱前景，发光只控制RGB DropShadow光晕；关闭彩色时仍使用调色盘选择的文字实色。</summary>
     Private Sub ApplyTextForeground(Running As Boolean)
+        Dim Labels = AllDisplayTexts()
         If _RgbColorEnabled Then
-            DurationText.Foreground = RgbGradient
+            For Each Label In Labels
+                Label.Foreground = RgbGradient
+            Next
         Else
             Dim ChosenColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayTextColor"))
             Dim TextBrush As New SolidColorBrush(ChosenColor)
             TextBrush.Freeze()
-            DurationText.Foreground = TextBrush
+            For Each Label In Labels
+                Label.Foreground = TextBrush
+            Next
         End If
         If _RgbGlowEnabled Then
-            DurationText.Effect = RgbGlow
+            For Each Label In Labels
+                Label.Effect = RgbGlow
+            Next
         Else
-            DurationText.Effect = Nothing
+            For Each Label In Labels
+                Label.Effect = Nothing
+            Next
         End If
         If _RgbLightEnabled Then
             UpdateRgbLighting()
@@ -437,32 +524,104 @@ Public Class WindowGameOverlay
     Friend Sub ApplyDurationDisplay(ShowDuration As Boolean, DurationFormat As Integer)
         Me.ShowDuration = ShowDuration
         Me.DurationFormat = DstGameOverlay.NormalizeDurationFormat(DurationFormat)
-        DurationTimer.Interval = TimeSpan.FromMilliseconds(If(DstGameOverlay.DurationFormatUsesMilliseconds(Me.DurationFormat), FastRefreshMilliseconds, NormalRefreshMilliseconds))
-        If Not ShowDuration Then
-            DurationTimer.Stop()
+        DurationTimer.Interval = TimeSpan.FromMilliseconds(
+            If(ShowDuration AndAlso DstGameOverlay.DurationFormatUsesMilliseconds(Me.DurationFormat), FastRefreshMilliseconds, NormalRefreshMilliseconds))
+        If ShowDuration Then
+            DurationText.Visibility = Visibility.Visible
+            UpdateDuration()
+        Else
             DurationText.Visibility = Visibility.Collapsed
             HasRenderedState = False
             LastTargetPid = -1
             LastRunning = False
-            Return
         End If
-        DurationText.Visibility = Visibility.Visible
-        UpdateDuration()
-        If IsVisible Then RestartDurationTimer()
+        UpdateMetricsSamplerState()
+        RestartDurationTimer()
+        UpdateCardSize()
+    End Sub
+
+    ''' <summary>应用 CPU、GPU、物理内存和网络速度的独立显示开关。</summary>
+    Friend Sub ApplyMetricDisplay(ShowCpu As Boolean, ShowGpu As Boolean, ShowMemory As Boolean, ShowNetwork As Boolean)
+        Dim NewMask As Integer = (If(ShowCpu, 1, 0) Or If(ShowGpu, 2, 0) Or If(ShowMemory, 4, 0) Or If(ShowNetwork, 8, 0))
+        ShowCpuUsage = ShowCpu
+        ShowGpuUsage = ShowGpu
+        ShowMemoryUsage = ShowMemory
+        ShowNetworkRate = ShowNetwork
+        If NewMask <> MetricsSamplerMask AndAlso MetricsSampler IsNot Nothing Then
+            MetricsSampler.Dispose()
+            MetricsSampler = Nothing
+        End If
+        MetricsSamplerMask = NewMask
+        CpuUsageText.Visibility = If(ShowCpu, Visibility.Visible, Visibility.Collapsed)
+        GpuUsageText.Visibility = If(ShowGpu, Visibility.Visible, Visibility.Collapsed)
+        MemoryUsageText.Visibility = If(ShowMemory, Visibility.Visible, Visibility.Collapsed)
+        NetworkRateText.Visibility = If(ShowNetwork, Visibility.Visible, Visibility.Collapsed)
+        UpdateMetricsSamplerState()
+        UpdateMetricsTexts()
+        RestartDurationTimer()
+        UpdateCardSize()
+    End Sub
+
+    Private ReadOnly Property AnyMetricEnabled As Boolean
+        Get
+            Return ShowCpuUsage OrElse ShowGpuUsage OrElse ShowMemoryUsage OrElse ShowNetworkRate
+        End Get
+    End Property
+
+    Private ReadOnly Property AnyDisplayEnabled As Boolean
+        Get
+            Return ShowDuration OrElse AnyMetricEnabled
+        End Get
+    End Property
+
+    Private Sub UpdateMetricsSamplerState()
+        If IsVisible AndAlso AnyMetricEnabled Then
+            If MetricsSampler Is Nothing Then
+                MetricsSampler = New DstOverlayMetricsSampler(ShowCpuUsage, ShowGpuUsage, ShowMemoryUsage, ShowNetworkRate)
+            End If
+        ElseIf MetricsSampler IsNot Nothing Then
+            MetricsSampler.Dispose()
+            MetricsSampler = Nothing
+        End If
+    End Sub
+
+    Private Sub UpdateMetricsTexts()
+        If Not AnyMetricEnabled Then Return
+        Dim Sample As DstOverlayMetricsSnapshot = If(MetricsSampler Is Nothing, Nothing, MetricsSampler.Latest)
+        Dim Cpu As Integer = If(Sample Is Nothing, -1, Sample.CpuPercent)
+        Dim Gpu As Integer = If(Sample Is Nothing, -1, Sample.GpuPercent)
+        Dim Memory As Integer = If(Sample Is Nothing, -1, Sample.MemoryPercent)
+        Dim NewCpu As String = If(Cpu >= 0, "CPU " & Cpu & "%", "CPU --%")
+        Dim NewGpu As String = If(Gpu >= 0, "GPU " & Gpu & "%", "GPU --%")
+        Dim NewMemory As String = If(Memory >= 0, "内存 " & Memory & "%", "内存 --%")
+        Dim Up As Double = If(Sample Is Nothing, 0, Sample.UploadBytesPerSecond)
+        Dim Down As Double = If(Sample Is Nothing, 0, Sample.DownloadBytesPerSecond)
+        Dim NewNetwork As String = "↑" & FormatOverlayRate(Up) & " ↓" & FormatOverlayRate(Down)
+        Dim Changed As Boolean = CpuUsageText.Text <> NewCpu OrElse GpuUsageText.Text <> NewGpu OrElse
+                                 MemoryUsageText.Text <> NewMemory OrElse NetworkRateText.Text <> NewNetwork
+        If Not Changed Then Return
+        CpuUsageText.Text = NewCpu
+        GpuUsageText.Text = NewGpu
+        MemoryUsageText.Text = NewMemory
+        NetworkRateText.Text = NewNetwork
+        UpdateCardSize()
     End Sub
 
     Private Sub RestartDurationTimer()
         DurationTimer.Stop()
-        If IsVisible AndAlso ShowDuration Then DurationTimer.Start()
+        If IsVisible AndAlso AnyDisplayEnabled Then DurationTimer.Start()
     End Sub
     Private Sub Overlay_IsVisibleChanged(sender As Object, e As DependencyPropertyChangedEventArgs) Handles Me.IsVisibleChanged
         If IsVisible Then
             UpdateDuration()
+            UpdateMetricsTexts()
+            UpdateMetricsSamplerState()
             RestartDurationTimer()
             If _RgbLightEnabled Then RgbTimer.Start()
         Else
             DurationTimer.Stop()
             RgbTimer.Stop()
+            UpdateMetricsSamplerState()
         End If
     End Sub
     Protected Overrides Sub OnClosed(e As EventArgs)
@@ -470,12 +629,31 @@ Public Class WindowGameOverlay
         _IsExitAnimating = False
         DurationTimer.Stop()
         RgbTimer.Stop()
+        If MetricsSampler IsNot Nothing Then
+            MetricsSampler.Dispose()
+            MetricsSampler = Nothing
+        End If
         MyBase.OnClosed(e)
     End Sub
 
     Private Sub DurationTimer_Tick(sender As Object, e As EventArgs)
         UpdateDuration()
+        UpdateMetricsTexts()
     End Sub
+
+    Friend Shared Function FormatOverlayRate(BytesPerSecond As Double) As String
+        If BytesPerSecond < 0 Then BytesPerSecond = 0
+        If BytesPerSecond >= 1024.0 * 1024 * 1024 Then
+            Return (BytesPerSecond / 1024.0 / 1024 / 1024).ToString("0.##", Globalization.CultureInfo.InvariantCulture) & " GB/s"
+        End If
+        If BytesPerSecond >= 1024.0 * 1024 Then
+            Return (BytesPerSecond / 1024.0 / 1024).ToString("0.##", Globalization.CultureInfo.InvariantCulture) & " MB/s"
+        End If
+        If BytesPerSecond >= 1024.0 Then
+            Return (BytesPerSecond / 1024.0).ToString("0.##", Globalization.CultureInfo.InvariantCulture) & " KB/s"
+        End If
+        Return Math.Round(BytesPerSecond).ToString("0", Globalization.CultureInfo.InvariantCulture) & " B/s"
+    End Function
 
     Private Sub UpdateDuration()
         If Not ShowDuration Then Return
@@ -587,5 +765,67 @@ Public Class WindowGameOverlay
     Private Sub LayoutRoot_LostMouseCapture(sender As Object, e As MouseEventArgs)
         _DragPending = False
     End Sub
+
+    ''' <summary>固定宽度的横向流式布局：一行放不下就换行，并让每一行都独立水平居中。</summary>
+    Private NotInheritable Class CenteredWrapPanel
+        Inherits Panel
+
+        Protected Overrides Function MeasureOverride(availableSize As Size) As Size
+            Dim MaxWidth As Double = If(Double.IsInfinity(availableSize.Width), Double.PositiveInfinity, Math.Max(0, availableSize.Width))
+            Dim RowWidth As Double = 0, RowHeight As Double = 0, TotalHeight As Double = 0, WidestRow As Double = 0
+            For Each Child As UIElement In InternalChildren
+                If Child.Visibility = Visibility.Collapsed Then Continue For
+                Child.Measure(New Size(MaxWidth, Double.PositiveInfinity))
+                Dim Desired = Child.DesiredSize
+                If RowWidth > 0 AndAlso RowWidth + Desired.Width > MaxWidth + 0.01 Then
+                    TotalHeight += RowHeight
+                    WidestRow = Math.Max(WidestRow, RowWidth)
+                    RowWidth = 0
+                    RowHeight = 0
+                End If
+                RowWidth += Desired.Width
+                RowHeight = Math.Max(RowHeight, Desired.Height)
+            Next
+            If RowWidth > 0 Then
+                TotalHeight += RowHeight
+                WidestRow = Math.Max(WidestRow, RowWidth)
+            End If
+            Return New Size(WidestRow, TotalHeight)
+        End Function
+
+        Protected Overrides Function ArrangeOverride(finalSize As Size) As Size
+            Dim RowStart As Integer = 0
+            Dim Y As Double = 0
+            Dim RowWidth As Double = 0, RowHeight As Double = 0
+            For i = 0 To InternalChildren.Count - 1
+                Dim Child = InternalChildren(i)
+                If Child.Visibility = Visibility.Collapsed Then Continue For
+                Dim Width = Child.DesiredSize.Width
+                If RowWidth > 0 AndAlso RowWidth + Width > finalSize.Width + 0.01 Then
+                    ArrangeRow(RowStart, i, RowWidth, RowHeight, Y, finalSize.Width)
+                    Y += RowHeight
+                    RowStart = i
+                    RowWidth = 0
+                    RowHeight = 0
+                End If
+                RowWidth += Width
+                RowHeight = Math.Max(RowHeight, Child.DesiredSize.Height)
+            Next
+            If RowWidth > 0 Then ArrangeRow(RowStart, InternalChildren.Count, RowWidth, RowHeight, Y, finalSize.Width)
+            Return finalSize
+        End Function
+
+        Private Sub ArrangeRow(StartIndex As Integer, EndIndex As Integer, RowWidth As Double,
+                               RowHeight As Double, Y As Double, FinalWidth As Double)
+            Dim X As Double = Math.Max(0, (FinalWidth - RowWidth) / 2)
+            For i = StartIndex To EndIndex - 1
+                Dim Child = InternalChildren(i)
+                If Child.Visibility = Visibility.Collapsed Then Continue For
+                Dim Desired = Child.DesiredSize
+                Child.Arrange(New Rect(X, Y + Math.Max(0, (RowHeight - Desired.Height) / 2), Desired.Width, Desired.Height))
+                X += Desired.Width
+            Next
+        End Sub
+    End Class
 
 End Class

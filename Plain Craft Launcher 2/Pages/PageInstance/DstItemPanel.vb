@@ -24,6 +24,11 @@ Public Class DstItemPanel
     Private MissingBox As StackPanel = Nothing
     Private DetailHost As StackPanel = Nothing
 
+    ''' <summary>物品字段实际所在的玩家数据根：可能是根复合标签，也可能是旧版 Data 复合标签。</summary>
+    Private ItemRoot As NbtTag
+    ''' <summary>从文档根到 ItemRoot 的路径，写回原始编辑器时使用。</summary>
+    Private ReadOnly ItemRootSteps As New List(Of NbtPathStep)
+
     ''' <summary>当前所有格子（左侧背包 + 右侧装备），选中信息从这里取。</summary>
     Private AllCells As New List(Of DstItem.SlotCell)
 
@@ -34,6 +39,7 @@ Public Class DstItemPanel
         Host = Outer
         Persist = OnPersist
         OpenRaw = OpenRawEditor
+        ResolveItemRoot()
         Dim Panel As New StackPanel
         Panel.Children.Add(New TextBlock With {
             .Text = If(Field = "EnderItems",
@@ -76,6 +82,21 @@ Public Class DstItemPanel
         Panel.Children.Add(DetailHost)
         Host.Children.Add(Panel)
     End Sub
+
+    ''' <summary>
+    ''' 旧版玩家文件可能把 Inventory / EnderItems 放在 Data 下，新版则在根上。
+    ''' 优先使用根上已有字段；根上没有时，只要存在复合 Data 就按旧版结构创建和编辑。
+    ''' </summary>
+    Private Sub ResolveItemRoot()
+        ItemRoot = DstItem.ResolveContainerRoot(Doc.Root, Field, ItemRootSteps)
+    End Sub
+
+    Private Function ItemFieldSteps() As List(Of NbtPathStep)
+        Dim Steps As New List(Of NbtPathStep)
+        Steps.AddRange(ItemRootSteps)
+        Steps.Add(NbtPathStep.ByKey(Field))
+        Return Steps
+    End Function
 
     ''' <summary>重新画格子。</summary>
     Public Sub Refresh()
@@ -239,7 +260,12 @@ Public Class DstItemPanel
             .TextTrimming = TextTrimming.CharacterEllipsis, .Margin = New Thickness(0, 0, 0, 4)
         })
         Dim Facts As New List(Of String)
-        Facts.Add("ID " & Info.Id)
+        If Info.IsLegacyNumeric Then
+            Facts.Add("旧版数值 ID " & Info.NumericId)
+            If Info.Damage >= 0 Then Facts.Add("Damage " & Info.Damage)
+        Else
+            Facts.Add("ID " & Info.Id)
+        End If
         Facts.Add("数量 " & Info.Count)
         If Info.CustomName <> "" Then Facts.Add("自定义名 " & Info.CustomName)
         If Info.EnchantCount > 0 Then Facts.Add("附魔 " & Info.EnchantCount & " 条")
@@ -261,8 +287,7 @@ Public Class DstItemPanel
         AddHandler BtnRaw.Click,
             Sub()
                 If OpenRaw Is Nothing Then Return
-                Dim Steps As New List(Of NbtPathStep)
-                Steps.Add(NbtPathStep.ByKey(Field))
+                Dim Steps As List(Of NbtPathStep) = ItemFieldSteps()
                 Steps.Add(NbtPathStep.ByIndex(Cell.ListIndex))
                 OpenRaw(Steps)
             End Sub
@@ -292,22 +317,23 @@ Public Class DstItemPanel
     ''' </summary>
     Private Function EnsureList() As NbtTag
         Dim ListTag As NbtTag = DstNbt.GetByPath(Doc.Root, Field)
+        If ListTag Is Nothing AndAlso ItemRoot IsNot Doc.Root Then ListTag = DstNbt.CompoundGet(ItemRoot, Field)
         If ListTag IsNot Nothing AndAlso ListTag.TagType = DstNbt.TypeList Then Return ListTag
         If ListTag IsNot Nothing Then Return Nothing
         ListTag = New NbtTag With {.TagType = DstNbt.TypeList, .TagName = Field, .TagValue = New List(Of NbtTag)}
-        DstNbt.AddChild(Doc.Root, DstNbtPath.OfSteps(), ListTag)
+        DstNbt.AddChild(ItemRoot, DstNbtPath.OfSteps(), ListTag)
         Return ListTag
     End Function
 
     ''' <summary>物品列表是否本来就不存在（界面要提示一句）。</summary>
     Private Function IsListMissing() As Boolean
-        Return DstNbt.GetByPath(Doc.Root, Field) Is Nothing
+        Return DstNbt.CompoundGet(ItemRoot, Field) Is Nothing
     End Function
 
     ''' <summary>往空格子放一个物品。</summary>
     Private Sub PutNewItem(Cell As DstItem.SlotCell)
         Dim Id As String = MyMsgBoxInput("放入物品",
-            "输入物品 ID，例如 diamond_sword。不写命名空间会自动补上 minecraft:。", "minecraft:stone")
+            "输入物品 ID，例如 diamond_sword；GTNH / 1.7.10 数值 ID 写成 #264。不写命名空间会自动补上 minecraft:。", "minecraft:stone")
         If String.IsNullOrWhiteSpace(Id) Then Return
         If Not DstItemValidate.IsValidId(Id) Then
             Hint("物品 ID 不合法，只能用英文字母、数字和下划线", HintType.Red)
@@ -326,7 +352,7 @@ Public Class DstItemPanel
             Return
         End If
         Dim NewSlot As NbtTag = DstItem.NewSlot(DstItemValidate.NormalizeId(Id), Count, Cell.SlotIndex)
-        If Not DstNbt.AddChild(Doc.Root, DstNbtPath.OfSteps(NbtPathStep.ByKey(Field)), NewSlot) Then
+        If Not DstNbt.AddChild(ItemRoot, DstNbtPath.OfSteps(NbtPathStep.ByKey(Field)), NewSlot) Then
             Hint("写入失败，没能往列表里加元素", HintType.Red)
             Return
         End If
@@ -423,7 +449,7 @@ Public Class DstItemPanel
         If Cell.ListIndex < 0 Then Return
         If MyMsgBox("确定要清空这一格吗？", "清空格子", "清空", "取消") <> 1 Then Return
         Dim Steps As New List(Of NbtPathStep)
-        Steps.Add(NbtPathStep.ByKey(Field))
+        Steps.AddRange(ItemFieldSteps())
         Steps.Add(NbtPathStep.ByIndex(Cell.ListIndex))
         If Not DstNbt.RemoveChild(Doc.Root, Steps) Then
             Hint("清空失败", HintType.Red)

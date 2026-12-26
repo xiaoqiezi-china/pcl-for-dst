@@ -821,6 +821,14 @@ ExitDataLoad:
             Return (Info & ModLoaderInfo).Replace("_", "-")
         End Function
 
+        ''' <summary>直接写入或移除当前版本 JSON 中的 GTNH 判定字段，并立即保存到磁盘。</summary>
+        Public Sub SetGtnhRuntimeMarker(Enabled As Boolean)
+            Dim JsonPath As String = GetJsonPath()
+            Dim Json As JObject = FileUtils.ReadAsJson(JsonPath)
+            ModGtnh.SetGtnhRuntimeMarker(Json, Enabled)
+            FileUtils.Write(JsonPath, Json.ToString(Newtonsoft.Json.Formatting.Indented))
+        End Sub
+
         ''' <summary>
         ''' 建立版本在列表中的控件（不进行虚拟化包装）。
         ''' 拆出来是为了让外部可以在项目真正生成时做进入动画。
@@ -849,7 +857,7 @@ ExitDataLoad:
             End Try
             '整合包标识：固定显示「整合包」。更新入口移到版本设置的整合包版本页，
             '这里不再随检查结果变成「可更新」——版本列表是选版本的地方，不该兼职做更新提示。
-            'GTNH 专用安装带有运行标记，优先显示更具体的「GTNH」标识，不依赖手填的版本名或外部整合包来源。
+            'GTNH 标识与统计页共用版本 JSON 里的 dpclGtnhProfile 判定，不维护第二份显示状态。
             Dim IsGtnh As Boolean = False
             Try
                 IsGtnh = IsGtnhRuntime(JsonObject)

@@ -51,6 +51,7 @@ Public Class PageInstanceOverall
         InstanceHeaderItem = PageInstanceLeft.Instance.ToListItem().Init()
         InstanceHeaderItem.IsHitTestVisible = False
         PanDisplayItem.Children.Add(InstanceHeaderItem)
+        RefreshHeaderContextMenu()
         FrmMain.PageNameRefresh()
         '刷新版本图标
         ComboDisplayLogo.SelectedIndex = 0
@@ -69,6 +70,47 @@ Public Class PageInstanceOverall
         RefreshPlayTime()
 
         AniControlEnabled -= 1
+    End Sub
+
+    ''' <summary>版本标题只提供右键菜单，不恢复整行的点击行为。</summary>
+    Private Sub RefreshHeaderContextMenu()
+        If InstanceHeaderContextTarget Is Nothing OrElse PageInstanceLeft.Instance Is Nothing Then Return
+        Dim IsShown As Boolean = IsGtnhRuntime(PageInstanceLeft.Instance.JsonObject)
+        Dim Menu As New ContextMenu With {.FontSize = 12}
+        Dim Toggle As New MyMenuItem With {
+            .Header = If(IsShown, "移除 GTNH 标识", "添加 GTNH 标识"),
+            .ToolTip = "直接修改版本 JSON 中的 dpclGtnhProfile 判定字段。"
+        }
+        AddHandler Toggle.Click, AddressOf ToggleGtnhBadge
+        Menu.Items.Add(Toggle)
+        InstanceHeaderContextTarget.ContextMenu = Menu
+    End Sub
+
+    Private Sub InstanceHeaderContextTarget_PreviewMouseRightButtonUp(sender As Object, e As MouseButtonEventArgs)
+        RefreshHeaderContextMenu()
+        Dim Menu As ContextMenu = InstanceHeaderContextTarget.ContextMenu
+        If Menu Is Nothing Then Return
+        e.Handled = True
+        Menu.PlacementTarget = InstanceHeaderContextTarget
+        Menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint
+        Menu.IsOpen = True
+    End Sub
+
+    ''' <summary>直接修改当前版本 JSON 的 GTNH 判定字段，并同步刷新页首与版本列表。</summary>
+    Private Sub ToggleGtnhBadge(sender As Object, e As RoutedEventArgs)
+        Try
+            Dim Instance As McInstance = PageInstanceLeft.Instance
+            If Instance Is Nothing Then Return
+            Dim EnableMarker As Boolean = Not IsGtnhRuntime(Instance.JsonObject)
+            Instance.SetGtnhRuntimeMarker(EnableMarker)
+            PageInstanceLeft.Instance = New McInstance(Instance.Name).Load()
+            If FrmMy IsNot Nothing Then FrmMy.InvalidateGtnhProgressCache()
+            Reload()
+            LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\")
+            Hint(If(EnableMarker, "已添加 GTNH 标识", "已移除 GTNH 标识"), HintType.Green, False)
+        Catch ex As Exception
+            Logger.Error(ex, "切换 GTNH 标识失败", LogBehavior.Alert)
+        End Try
     End Sub
 
 #Region "卡片：游玩时长"

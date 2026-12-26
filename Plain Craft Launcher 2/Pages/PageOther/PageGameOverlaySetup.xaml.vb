@@ -6,13 +6,16 @@ Imports System.Windows.Media
 Public Class PageGameOverlaySetup
 
     Private Const SettingsEntranceName As String = "Overlay Settings Elements Enter"
+    Private Const MetricsEntranceName As String = "Overlay Metrics Elements Enter"
     Private Const AppearanceEntranceName As String = "Overlay Appearance Elements Enter"
 
     Private Sub PageGameOverlaySetup_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         SyncDurationSettings()
+        SyncMetricSettings()
         SyncAppearanceSettings()
         AddHandler DstGameOverlay.DurationFormatChanged, AddressOf OverlayDurationFormatChanged
         PlaySettingsEntrance()
+        PlayMetricsEntrance()
         PlayAppearanceEntrance()
     End Sub
     Private Sub PageGameOverlaySetup_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
@@ -61,6 +64,33 @@ Public Class PageGameOverlaySetup
 
 #End Region
 
+#Region "系统监控"
+
+    Private Sub SyncMetricSettings()
+        AniControlEnabled += 1
+        Try
+            SwitchOverlayCpu.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowCpu"), False)
+            SwitchOverlayGpu.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowGpu"), False)
+            SwitchOverlayMemory.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowMemory"), False)
+            SwitchOverlayNetwork.SetOn(Settings.Get(Of Boolean)("DstGameOverlayShowNetwork"), False)
+        Finally
+            AniControlEnabled -= 1
+        End Try
+    End Sub
+
+    Private Sub SwitchOverlayMetric_Changed(sender As Object, user As Boolean) Handles SwitchOverlayCpu.Changed, SwitchOverlayGpu.Changed, SwitchOverlayMemory.Changed, SwitchOverlayNetwork.Changed
+        If Not user Then Return
+        Select Case DirectCast(sender, MySwitch).Name
+            Case "SwitchOverlayCpu" : Settings.Set("DstGameOverlayShowCpu", SwitchOverlayCpu.IsOn)
+            Case "SwitchOverlayGpu" : Settings.Set("DstGameOverlayShowGpu", SwitchOverlayGpu.IsOn)
+            Case "SwitchOverlayMemory" : Settings.Set("DstGameOverlayShowMemory", SwitchOverlayMemory.IsOn)
+            Case "SwitchOverlayNetwork" : Settings.Set("DstGameOverlayShowNetwork", SwitchOverlayNetwork.IsOn)
+        End Select
+        DstGameOverlay.RefreshDisplaySettings()
+    End Sub
+
+#End Region
+
 #Region "个性化外观"
 
     Private Shared Function ClampSetting(Key As String, Minimum As Integer, Maximum As Integer, Fallback As Integer) As Integer
@@ -81,7 +111,8 @@ Public Class PageGameOverlaySetup
             SwitchOverlayTextRgbGlow.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbGlowEnabled"), False)
             SliderOverlayFontSize.Value = ClampSetting("DstGameOverlayFontSize", 8, 48, 18) - 8
             SliderOverlayOverallScale.Value = ClampSetting("DstGameOverlayOverallScale", 50, 200, 100) - 50
-            SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 15, 150, 65) - 15
+            SliderOverlayBackgroundScaleX.Value = ClampSetting("DstGameOverlayBackgroundScale", 15, 150, 65) - 15
+            SliderOverlayBackgroundScaleY.Value = ClampSetting("DstGameOverlayBackgroundScaleY", 15, 150, 65) - 15
             EnsureFontFamilies()
             SelectSavedFont(Settings.Get(Of String)("DstGameOverlayFontFamily"))
         Finally
@@ -170,17 +201,21 @@ Public Class PageGameOverlaySetup
     Private Sub BtnResetOverlayOverallScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayOverallScale.Click
         ResetOverlayNumber(SliderOverlayOverallScale, 50, "DstGameOverlayOverallScale", 100)
     End Sub
-    Private Sub BtnResetOverlayBackgroundScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScale.Click
-        ResetOverlayNumber(SliderOverlayBackgroundScale, 50, "DstGameOverlayBackgroundScale", 65)
+    Private Sub BtnResetOverlayBackgroundScaleX_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScaleX.Click
+        ResetOverlayNumber(SliderOverlayBackgroundScaleX, 50, "DstGameOverlayBackgroundScale", 65)
+    End Sub
+    Private Sub BtnResetOverlayBackgroundScaleY_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScaleY.Click
+        ResetOverlayNumber(SliderOverlayBackgroundScaleY, 50, "DstGameOverlayBackgroundScaleY", 65)
     End Sub
 
-    ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、15..150；背景缩放原始值0对应15%、原始50对应65%，默认/重置65%。</summary>
-    Private Sub MappedSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayFontSize.Change, SliderOverlayOverallScale.Change, SliderOverlayBackgroundScale.Change
+    ''' <summary>字号、整体缩放与背景横纵缩放都用 PCL 原生滑块；背景两个方向分别映射到 15..150，默认/重置65%。</summary>
+    Private Sub MappedSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayFontSize.Change, SliderOverlayOverallScale.Change, SliderOverlayBackgroundScaleX.Change, SliderOverlayBackgroundScaleY.Change
         If AniControlEnabled <> 0 Then Return
         Select Case DirectCast(sender, MySlider).Name
             Case "SliderOverlayFontSize" : Settings.Set("DstGameOverlayFontSize", SliderOverlayFontSize.Value + 8)
             Case "SliderOverlayOverallScale" : Settings.Set("DstGameOverlayOverallScale", SliderOverlayOverallScale.Value + 50)
-            Case "SliderOverlayBackgroundScale" : Settings.Set("DstGameOverlayBackgroundScale", SliderOverlayBackgroundScale.Value + 15)
+            Case "SliderOverlayBackgroundScaleX" : Settings.Set("DstGameOverlayBackgroundScale", SliderOverlayBackgroundScaleX.Value + 15)
+            Case "SliderOverlayBackgroundScaleY" : Settings.Set("DstGameOverlayBackgroundScaleY", SliderOverlayBackgroundScaleY.Value + 15)
         End Select
     End Sub
 
@@ -190,6 +225,10 @@ Public Class PageGameOverlaySetup
 
     Private Sub PlaySettingsEntrance()
         PlayStagger({LabOverlayShowDuration, SwitchOverlayDuration, LabOverlayDurationFormat, ComboOverlayDurationFormat}, SettingsEntranceName)
+    End Sub
+    Private Sub PlayMetricsEntrance()
+        Dim Rows = PanOverlayMetrics.Children.OfType(Of FrameworkElement)().ToArray()
+        PlayStagger(Rows, MetricsEntranceName)
     End Sub
     Private Sub PlayAppearanceEntrance()
         Dim Rows = PanOverlayAppearance.Children.OfType(Of FrameworkElement)().ToArray()

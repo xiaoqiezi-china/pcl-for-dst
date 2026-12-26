@@ -38,6 +38,7 @@ End Class
 ''' </summary>
 Public Module ModGtnh
     Private Const ProfileKey As String = "dpclGtnhProfile"
+    Private Const ProfileBackupKey As String = "dpclGtnhProfileDisabled"
     Private Const RfbMainClassPrefix As String = "com.gtnewhorizons.retrofuturabootstrap."
     Private Const RfbClassLoaderProperty As String = "-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader"
 
@@ -61,6 +62,26 @@ Public Module ModGtnh
     Public Function IsGtnhRuntime(JsonObject As JObject) As Boolean
         Return JsonObject IsNot Nothing AndAlso TypeOf JsonObject(ProfileKey) Is JObject
     End Function
+
+    ''' <summary>
+    ''' 修改版本 JSON 中真正参与 GTNH 判定的 dpclGtnhProfile 字段。
+    ''' 开启时保留现有运行配置；原本没有有效配置就写入空对象。关闭时写 false，
+    ''' 既不再满足 GTNH 判定，也能阻止该版本从继承链重新获得 GTNH 标识。
+    ''' </summary>
+    Friend Sub SetGtnhRuntimeMarker(JsonObject As JObject, Enabled As Boolean)
+        If JsonObject Is Nothing Then Throw New ArgumentNullException(NameOf(JsonObject))
+        If Enabled Then
+            If TypeOf JsonObject(ProfileKey) IsNot JObject Then
+                Dim Backup = TryCast(JsonObject(ProfileBackupKey), JObject)
+                JsonObject(ProfileKey) = If(Backup IsNot Nothing, Backup.DeepClone(), New JObject)
+                JsonObject.Remove(ProfileBackupKey)
+            End If
+        Else
+            Dim Current = TryCast(JsonObject(ProfileKey), JObject)
+            If Current IsNot Nothing Then JsonObject(ProfileBackupKey) = Current.DeepClone()
+            JsonObject(ProfileKey) = False
+        End If
+    End Sub
 
     ''' <summary>
     ''' 读取已安装版本的 JSON，确认它是否带有 GTNH 专用标记。只用于统计分类，不加载整合包补丁或额外运行参数。

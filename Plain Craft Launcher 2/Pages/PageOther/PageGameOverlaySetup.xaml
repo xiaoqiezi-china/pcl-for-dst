@@ -32,6 +32,44 @@
                     </local:MyComboBox>
                 </Grid>
             </local:MyCard>
+            <local:MyCard x:Name="CardOverlayMetrics" Margin="0,0,0,15" Title="系统监控">
+                <StackPanel x:Name="PanOverlayMetrics" Margin="25,40,25,22">
+                    <TextBlock Text="选择要在悬浮窗中额外显示的系统数据，可以任意组合。" FontSize="12" Opacity="0.6"
+                               TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="CPU 占用" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                            <TextBlock Text="显示全系统 CPU 使用率" FontSize="11" Opacity="0.5" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <local:MySwitch x:Name="SwitchOverlayCpu" Grid.Column="1" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="GPU 占用" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                            <TextBlock Text="显示 Windows GPU Engine 总体使用率" FontSize="11" Opacity="0.5" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <local:MySwitch x:Name="SwitchOverlayGpu" Grid.Column="1" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="物理内存占用" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                            <TextBlock Text="显示系统物理内存使用率" FontSize="11" Opacity="0.5" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <local:MySwitch x:Name="SwitchOverlayMemory" Grid.Column="1" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="网络 IO" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                            <TextBlock Text="显示实时上传与下载速度（↑上传 ↓下载）" FontSize="11" Opacity="0.5" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <local:MySwitch x:Name="SwitchOverlayNetwork" Grid.Column="1" VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+            </local:MyCard>
             <local:MyCard x:Name="CardOverlayAppearance" Margin="0,0,0,15" Title="个性化">
                 <StackPanel x:Name="PanOverlayAppearance" Margin="25,40,25,22">
                     <Grid Margin="0,0,0,7">
@@ -82,12 +120,20 @@
                         <local:MySlider x:Name="SliderOverlayOverallScale" Grid.Column="1" Width="220" Height="24" MaxValue="150" VerticalAlignment="Center"/>
                         <local:MyIconButton x:Name="BtnResetOverlayOverallScale" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置整体缩放"/>
                     </Grid>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="背景缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
-                        <local:MySlider x:Name="SliderOverlayBackgroundScale" Grid.Column="1" Width="220" Height="24" MaxValue="135" VerticalAlignment="Center"/>
-                        <local:MyIconButton x:Name="BtnResetOverlayBackgroundScale" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置背景缩放"/>
-                    </Grid>
+                    <StackPanel>
+                        <Grid Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="横向缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                            <local:MySlider x:Name="SliderOverlayBackgroundScaleX" Grid.Column="1" Width="220" Height="24" MaxValue="135" VerticalAlignment="Center"/>
+                            <local:MyIconButton x:Name="BtnResetOverlayBackgroundScaleX" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置背景横向缩放"/>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="纵向缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
+                            <local:MySlider x:Name="SliderOverlayBackgroundScaleY" Grid.Column="1" Width="220" Height="24" MaxValue="135" VerticalAlignment="Center"/>
+                            <local:MyIconButton x:Name="BtnResetOverlayBackgroundScaleY" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置背景纵向缩放"/>
+                        </Grid>
+                    </StackPanel>
                 </StackPanel>
             </local:MyCard>
         </StackPanel>
