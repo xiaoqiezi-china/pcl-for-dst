@@ -334,7 +334,7 @@ Public Class WindowGameOverlay
         End If
 
         _OverallScale = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale"))) / 100.0
-        _BackgroundScale = Math.Max(50, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale"))) / 100.0
+        _BackgroundScale = Math.Max(15, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale"))) / 100.0
         BackgroundScaleTransform.ScaleX = _BackgroundScale
         BackgroundScaleTransform.ScaleY = _BackgroundScale
         BackgroundShadowScaleTransform.ScaleX = _BackgroundScale

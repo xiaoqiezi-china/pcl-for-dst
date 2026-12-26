@@ -81,7 +81,7 @@ Public Class PageGameOverlaySetup
             SwitchOverlayTextRgbGlow.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbGlowEnabled"), False)
             SliderOverlayFontSize.Value = ClampSetting("DstGameOverlayFontSize", 8, 48, 18) - 8
             SliderOverlayOverallScale.Value = ClampSetting("DstGameOverlayOverallScale", 50, 200, 100) - 50
-            SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 50, 150, 100) - 50
+            SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 15, 150, 15) - 15
             EnsureFontFamilies()
             SelectSavedFont(Settings.Get(Of String)("DstGameOverlayFontFamily"))
         Finally
@@ -171,16 +171,16 @@ Public Class PageGameOverlaySetup
         ResetOverlayNumber(SliderOverlayOverallScale, 50, "DstGameOverlayOverallScale", 100)
     End Sub
     Private Sub BtnResetOverlayBackgroundScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScale.Click
-        ResetOverlayNumber(SliderOverlayBackgroundScale, 50, "DstGameOverlayBackgroundScale", 100)
+        ResetOverlayNumber(SliderOverlayBackgroundScale, 0, "DstGameOverlayBackgroundScale", 15)
     End Sub
 
-    ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、50..150。</summary>
+    ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、15..150；背景缩放原始0对应15%，默认15%。</summary>
     Private Sub MappedSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayFontSize.Change, SliderOverlayOverallScale.Change, SliderOverlayBackgroundScale.Change
         If AniControlEnabled <> 0 Then Return
         Select Case DirectCast(sender, MySlider).Name
             Case "SliderOverlayFontSize" : Settings.Set("DstGameOverlayFontSize", SliderOverlayFontSize.Value + 8)
             Case "SliderOverlayOverallScale" : Settings.Set("DstGameOverlayOverallScale", SliderOverlayOverallScale.Value + 50)
-            Case "SliderOverlayBackgroundScale" : Settings.Set("DstGameOverlayBackgroundScale", SliderOverlayBackgroundScale.Value + 50)
+            Case "SliderOverlayBackgroundScale" : Settings.Set("DstGameOverlayBackgroundScale", SliderOverlayBackgroundScale.Value + 15)
         End Select
     End Sub
 

@@ -85,7 +85,7 @@
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock Text="背景缩放" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}"/>
-                        <local:MySlider x:Name="SliderOverlayBackgroundScale" Grid.Column="1" Width="220" Height="24" MaxValue="100" VerticalAlignment="Center"/>
+                        <local:MySlider x:Name="SliderOverlayBackgroundScale" Grid.Column="1" Width="220" Height="24" MaxValue="135" VerticalAlignment="Center"/>
                         <local:MyIconButton x:Name="BtnResetOverlayBackgroundScale" Grid.Column="2" Width="24" Height="24" Margin="7,0,0,0" VerticalAlignment="Center" Logo="{StaticResource OverlayResetLogo}" LogoScale="0.55" ToolTip="重置背景缩放"/>
                     </Grid>
                 </StackPanel>
