@@ -7,8 +7,27 @@
     mc:Ignorable="d" PanScroll="PanBack">
     <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="25,15,25,15">
-            <!-- 具体配置项尚未加入，先保留一张参与页面原生进入/退出动画的空白卡片。 -->
-            <local:MyCard x:Name="CardGameOverlayConfig" Height="180" />
+            <local:MyCard x:Name="CardGameOverlayConfig" Title="游戏时长">
+                <Grid Margin="25,40,25,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="LabOverlayShowDuration" Text="显示时长" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                    <local:MySwitch x:Name="SwitchOverlayDuration" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="LabOverlayDurationFormat" Grid.Row="1" Text="显示方式" Margin="0,14,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                    <local:MyComboBox x:Name="ComboOverlayDurationFormat" Grid.Row="1" Grid.Column="1" Margin="12,14,0,0" Width="230" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <local:MyComboBoxItem Content="以 时:分:秒 显示" IsSelected="True" />
+                        <local:MyComboBoxItem Content="以 时:分:秒.毫秒 显示" />
+                        <local:MyComboBoxItem Content="以 秒 显示" />
+                        <local:MyComboBoxItem Content="以 毫秒 显示" />
+                    </local:MyComboBox>
+                </Grid>
+            </local:MyCard>
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageRight>

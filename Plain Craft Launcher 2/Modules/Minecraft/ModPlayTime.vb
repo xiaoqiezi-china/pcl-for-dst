@@ -161,6 +161,25 @@ Public Module ModPlayTime
     End Sub
 
     ''' <summary>
+    ''' 获取启动器当前仍在跟踪的游玩会话快照。每个元素都是副本，调用方读取时无需持有内部锁。
+    ''' 只读取已有的会话监测表，不自行枚举系统进程；由既有监控线程在进程退出时移除会话。
+    ''' </summary>
+    Public Function PlayTimeRunningSnapshot() As List(Of PlayTimeSession)
+        Dim Result As New List(Of PlayTimeSession)
+        SyncLock RunningLock
+            For Each Session In Sessions.Values
+                Result.Add(New PlayTimeSession With {
+                    .Pid = Session.Pid,
+                    .VersionPath = Session.VersionPath,
+                    .StartTime = Session.StartTime,
+                    .LastSeen = Session.LastSeen
+                })
+            Next
+        End SyncLock
+        Return Result
+    End Function
+
+    ''' <summary>
     ''' 等待指定进程退出并结算这次游玩。每个会话只会执行一次。
     ''' </summary>
     Private Sub PlayTimeMonitor(Session As PlayTimeSession, GameProcess As Process)
