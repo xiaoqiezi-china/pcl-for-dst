@@ -849,7 +849,18 @@ ExitDataLoad:
             End Try
             '整合包标识：固定显示「整合包」。更新入口移到版本设置的整合包版本页，
             '这里不再随检查结果变成「可更新」——版本列表是选版本的地方，不该兼职做更新提示。
-            If ModpackSource IsNot Nothing Then NewItem.Badge = "整合包"
+            'GTNH 专用安装带有运行标记，优先显示更具体的「GTNH」标识，不依赖手填的版本名或外部整合包来源。
+            Dim IsGtnh As Boolean = False
+            Try
+                IsGtnh = IsGtnhRuntime(JsonObject)
+            Catch ex As Exception
+                Logger.Warn(ex, $"读取版本 {Name} 的 GTNH 标识失败")
+            End Try
+            If IsGtnh Then
+                NewItem.Badge = "GTNH"
+            ElseIf ModpackSource IsNot Nothing Then
+                NewItem.Badge = "整合包"
+            End If
             Return NewItem
         End Function
         ''' <summary>
