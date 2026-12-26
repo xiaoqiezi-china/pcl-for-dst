@@ -107,6 +107,7 @@ Public Class PageMy
         ToolTipService.SetIsEnabled(SkinMs, False)
         '多选条用 PCL 自带的图标
         BtnSelectDelete.Logo = Logo.IconButtonDelete
+        BtnGtnhClear.Logo = Logo.IconButtonDelete
         BtnSelectAll.Logo = Logo.IconButtonCheck
         BtnSelectCancel.Logo = Logo.IconButtonCross
         '衣柜按钮
@@ -238,6 +239,36 @@ Public Class PageMy
         LabGtnhLaunchCount.Text = $"启动次数  {Gtnh.LaunchCount} 次"
         LabGtnhLastLaunch.Text = "最后一次启动  " & FormatGtnhLaunchTime(Gtnh.LastLaunch)
         LabGtnhFirstLaunch.Text = "第一次启动  " & FormatGtnhLaunchTime(Gtnh.FirstLaunch)
+    End Sub
+
+    ''' <summary>
+    ''' 清空 GTNH 统计：仍有 GTNH 版本时保留独立页并刷新为零值，否则关闭一次性激活并返回账号页。
+    ''' </summary>
+    Private Sub BtnGtnhClear_Click(sender As Object, e As RoutedEventArgs) Handles BtnGtnhClear.Click
+        If MyMsgBox("确定清空 GTNH 的游戏时长统计吗？清空后无法恢复。" & vbCrLf &
+                    "其他版本的统计不受影响；正在游玩的这一局不会中断，退出后仍照常记录。",
+                    "清空 GTNH 数据", "清空", "取消", IsWarn:=True) <> 1 Then Return
+        ClearGtnhStatistics()
+    End Sub
+
+    ''' <summary>执行已确认的 GTNH 数据清理；对话框与清理结果分离，便于独立验证当前版本分支。</summary>
+    Private Sub ClearGtnhStatistics()
+        PlayTimeClearGtnh()
+        If HasInstalledGtnhRuntime() Then
+            '当前列表仍有 GTNH：页面与导航保留，清掉的是数据而不是入口。
+            RefreshGtnhStatistics(Rebuild:=False)
+            RefreshStatistics(Rebuild:=True)
+        Else
+            '没有任何 GTNH 版本时连同入口一起收起；集中配置写为未激活，下次启动不会再出现。
+            GtnhStatisticsDeactivate()
+            RefreshGtnhStatistics(Rebuild:=False)
+            If FrmMyLeft IsNot Nothing Then
+                FrmMyLeft.ResetSection()
+            Else
+                SetSection(0)
+            End If
+        End If
+        Hint("已清空 GTNH 游戏时长", HintType.Green)
     End Sub
 
     ''' <summary>

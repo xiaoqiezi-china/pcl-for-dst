@@ -4,7 +4,7 @@
 ''' </summary>
 Public Module ModGtnhStatistics
 
-    ''' <summary>是否已经安装过 GTNH 并激活统计入口。首次激活后永久为 True。</summary>
+    ''' <summary>GTNH 独立页当前是否已激活。安装后保持为 True，只有无 GTNH 版本时清理数据才由用户操作显式关闭。</summary>
     Public Function GtnhStatisticsIsActivated() As Boolean
         Try
             Return Configs.GtnhStatisticsActivated.Get()
@@ -25,6 +25,23 @@ Public Module ModGtnhStatistics
             Return Configs.GtnhStatisticsActivated.Get()
         Catch ex As Exception
             Logger.Warn(ex, "保存 GTNH 统计激活状态失败，将在下次启动重新检测")
+            Return False
+        End Try
+    End Function
+
+    ''' <summary>
+    ''' 在用户清空 GTNH 数据且当前版本列表已无 GTNH 时关闭独立页，并持久化到集中配置。
+    ''' 只清除一次激活标记，不改动任何时长或版本文件；以后再次安装/识别到 GTNH 仍可重新激活。
+    ''' </summary>
+    Public Function GtnhStatisticsDeactivate() As Boolean
+        Try
+            If Configs.GtnhStatisticsActivated.Get() Then
+                Configs.GtnhStatisticsActivated.Set(False)
+                ConfigUtils.SaveAll()
+            End If
+            Return Not Configs.GtnhStatisticsActivated.Get()
+        Catch ex As Exception
+            Logger.Warn(ex, "关闭 GTNH 统计入口失败")
             Return False
         End Try
     End Function

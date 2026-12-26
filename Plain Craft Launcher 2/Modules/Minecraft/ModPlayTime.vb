@@ -736,6 +736,75 @@ Public Module ModPlayTime
     End Function
 
     ''' <summary>
+    ''' 只清空 GTNH 类型的时长记录，普通版本数据不受影响。
+    ''' 正在游玩的 GTNH 会话不会中断，会按当前仍运行的会话重新建立记录，退出后照常结算。
+    ''' </summary>
+    Public Function PlayTimeClearGtnh() As Integer
+        PlayTimeResolveLegacyGtnhTypes()
+        '先记录仍存活的 GTNH 会话；分类与单版本删除重建时保持一致，按当前安装标记识别。
+        Dim RunningPaths As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        Dim RunningStarts As New Dictionary(Of String, List(Of Date))(StringComparer.OrdinalIgnoreCase)
+        SyncLock RunningLock
+            For Each Session In Sessions.Values
+                If Not IsGtnhRuntimeAtPath(Session.VersionPath) Then Continue For
+                Dim Key As String = PlayTimeKey(Session.VersionPath)
+                If Not RunningStarts.ContainsKey(Key) Then
+                    RunningPaths(Key) = Session.VersionPath
+                    RunningStarts(Key) = New List(Of Date)
+                End If
+                RunningStarts(Key).Add(Session.StartTime)
+            Next
+        End SyncLock
+        Try
+            SyncLock StatsLock
+                Dim Stats As JObject = PlayTimeLoadStats()
+                Dim Versions As JObject = CType(Stats("Versions"), JObject)
+                Dim RemovedKeys As New List(Of String)
+                Dim RemovedEntries As New Dictionary(Of String, JObject)
+                For Each Pair As KeyValuePair(Of String, JToken) In Versions
+                    Dim Entry As JObject = TryCast(Pair.Value, JObject)
+                    If Entry Is Nothing OrElse Not PlayTimeGetBool(Entry("IsGtnh"), False) Then Continue For
+                    RemovedKeys.Add(Pair.Key)
+                    RemovedEntries(Pair.Key) = Entry
+                Next
+                For Each Key As String In RemovedKeys
+                    Versions.Remove(Key)
+                Next
+                '当前正在玩的 GTNH 不算历史数据：只保留这些实际启动的会话，下一局仍正常计时。
+                For Each Pair As KeyValuePair(Of String, List(Of Date)) In RunningStarts
+                    Dim Key As String = Pair.Key
+                    Dim OldEntry As JObject = Nothing
+                    RemovedEntries.TryGetValue(Key, OldEntry)
+                    Dim OldInVersions As JObject = TryCast(Versions(Key), JObject)
+                    If OldInVersions IsNot Nothing Then OldEntry = OldInVersions
+                    Dim VersionPath As String = If(OldEntry IsNot Nothing AndAlso OldEntry("Path") IsNot Nothing, OldEntry("Path").ToString, RunningPaths(Key))
+                    Dim EntryName As String = If(OldEntry IsNot Nothing AndAlso OldEntry("Name") IsNot Nothing, OldEntry("Name").ToString, PathUtils.GetLastPart(VersionPath))
+                    Dim EntryLogo As String = If(OldEntry IsNot Nothing AndAlso OldEntry("Logo") IsNot Nothing, OldEntry("Logo").ToString, "")
+                    Dim FirstRunning As Date = Pair.Value.Min()
+                    Dim LastRunning As Date = Pair.Value.Max()
+                    Versions(Key) = New JObject From {
+                        {"Name", EntryName},
+                        {"Logo", EntryLogo},
+                        {"Path", VersionPath},
+                        {"Days", New JObject()},
+                        {"LaunchCount", Pair.Value.Count},
+                        {"LastSeconds", 0},
+                        {"LastEndTime", ""},
+                        {"IsGtnh", True},
+                        {"FirstLaunchTime", PlayTimeToTimeString(FirstRunning)},
+                        {"LastLaunchTime", PlayTimeToTimeString(LastRunning)}
+                    }
+                Next
+                If RemovedKeys.Count > 0 OrElse RunningStarts.Count > 0 Then PlayTimeSaveStats(Stats)
+                Return RemovedKeys.Count
+            End SyncLock
+        Catch ex As Exception
+            Logger.Warn(ex, "清空 GTNH 游玩时长失败")
+            Return 0
+        End Try
+    End Function
+
+    ''' <summary>
     ''' 删除某个版本的游玩时长记录。只是清理统计信息，不影响版本本身。
     ''' 若该版本正在游玩，删除后会立即按当前这一局重新建立记录，退出时照常结算。
     ''' </summary>
