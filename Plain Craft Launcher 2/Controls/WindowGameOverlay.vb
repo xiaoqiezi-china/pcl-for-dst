@@ -26,7 +26,7 @@ Public Class WindowGameOverlay
 
     ''' <summary>透明的内容命中与拖动区，时长标签是其子元素。</summary>
     Public ReadOnly Property Card As Border
-    ''' <summary>独立于文字的背景圆角层，背景缩放和模糊只影响它。</summary>
+    ''' <summary>真正的背景盒：直接包含透明标签层和时长标签；自身背景/边框/渲染尺寸随标签自然撑大。</summary>
     Public ReadOnly Property BackgroundShape As Border
     Public ReadOnly Property LayoutRoot As Grid
     ''' <summary>卡片内显示运行时长或“未运行”的标签，双击缩放方向由本标签的鼠标事件处理。</summary>
@@ -52,6 +52,9 @@ Public Class WindowGameOverlay
     Private _RgbPhaseStartTicks As Long = Stopwatch.GetTimestamp()
     Private _RgbLightEnabled As Boolean = False
     Private ReadOnly BackgroundScaleTransform As New ScaleTransform(1, 1)
+    Private ReadOnly BackgroundShadowScaleTransform As New ScaleTransform(1, 1)
+    Private ReadOnly CardCompensationTransform As New ScaleTransform(1, 1)
+    Private ReadOnly ShadowLayer As Border
     Private _CardWidth As Double = CardWidth
     Private _CardHeight As Double = CardHeight
     Private _BackgroundScale As Double = 1.0
@@ -155,29 +158,43 @@ Public Class WindowGameOverlay
         Width = CardWidth + ShadowPadding * 2
         Height = CardHeight + ShadowPadding * 2
 
+        '整体盒 LayoutRoot → 背景盒 BackgroundShape → 透明标签层 Card → DurationText；
+        '阴影单独放背景视觉下层，避免 WPF 父级 Effect 连文字一起栅格化。
+        ShadowLayer = New Border With {
+            .CornerRadius = New CornerRadius(CardRadius),
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .RenderTransformOrigin = New Point(0.5, 0.5),
+            .RenderTransform = BackgroundShadowScaleTransform,
+            .Effect = CreateBackgroundShadow(),
+            .Background = Brushes.White,
+            .IsHitTestVisible = False,
+            .Visibility = Visibility.Collapsed
+        }
         BackgroundShape = New Border With {
-            .Width = CardWidth,
-            .Height = CardHeight,
+            .MinWidth = CardWidth,
+            .MinHeight = CardHeight,
+            .Padding = New Thickness(CardHorizontalPadding, CardVerticalPadding, CardHorizontalPadding, CardVerticalPadding),
             .CornerRadius = New CornerRadius(CardRadius),
             .BorderThickness = New Thickness(1),
             .HorizontalAlignment = HorizontalAlignment.Center,
             .VerticalAlignment = VerticalAlignment.Center,
             .RenderTransformOrigin = New Point(0.5, 0.5),
             .RenderTransform = BackgroundScaleTransform,
-            .IsHitTestVisible = False
+            .IsHitTestVisible = True,
+            .Child = Nothing
         }
         BackgroundShape.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
-        BackgroundShape.Effect = CreateBackgroundShadow()
         BackgroundShape.Background = Brushes.White
 
-        'Card 现在只是透明内容层；外部 LayoutRoot 统一接收拖动与未标记事件。
+        'Card 是背景盒内部的透明标签载体，反向缩放抵消背景缩放，标签字号永远不随背景盒放大/缩小。
         Card = New Border With {
-            .Width = CardWidth,
-            .Height = CardHeight,
-            .Padding = New Thickness(12),
+            .Padding = New Thickness(0),
             .Background = Brushes.Transparent,
-            .HorizontalAlignment = HorizontalAlignment.Center,
-            .VerticalAlignment = VerticalAlignment.Center,
+            .HorizontalAlignment = HorizontalAlignment.Stretch,
+            .VerticalAlignment = VerticalAlignment.Stretch,
+            .RenderTransformOrigin = New Point(0.5, 0.5),
+            .RenderTransform = CardCompensationTransform,
             .Cursor = Cursors.SizeAll
         }
         DurationText = New TextBlock With {
@@ -193,6 +210,7 @@ Public Class WindowGameOverlay
         }
         AddHandler DurationText.MouseLeftButtonDown, AddressOf DurationText_MouseLeftButtonDown
         Card.Child = DurationText
+        BackgroundShape.Child = Card
 
         LayoutRoot = New Grid With {
             .Background = Brushes.Transparent,
@@ -201,8 +219,8 @@ Public Class WindowGameOverlay
             .RenderTransformOrigin = New Point(0.5, 0.5)
         }
         LayoutRoot.RenderTransform = New TransformGroup With {.Children = New TransformCollection({EnterScale, EnterTranslate})}
+        LayoutRoot.Children.Add(ShadowLayer)
         LayoutRoot.Children.Add(BackgroundShape)
-        LayoutRoot.Children.Add(Card)
         AddHandler LayoutRoot.MouseLeftButtonDown, AddressOf LayoutRoot_MouseLeftButtonDown
         AddHandler LayoutRoot.MouseMove, AddressOf LayoutRoot_MouseMove
         AddHandler LayoutRoot.MouseLeftButtonUp, AddressOf LayoutRoot_MouseLeftButtonUp
@@ -331,47 +349,66 @@ Public Class WindowGameOverlay
         End Try
         DurationText.FontSize = Math.Max(8, Math.Min(48, Settings.Get(Of Integer)("DstGameOverlayFontSize")))
 
-        BackgroundShape.Visibility = If(ShowBackground, Visibility.Visible, Visibility.Collapsed)
+        '背景盒永远不折叠：隐藏背景只隐藏其视觉绘制，内部的标签继续可见并可拖动。
+        BackgroundShape.Visibility = Visibility.Visible
         _FrostedActive = ShowBackground AndAlso Settings.Get(Of Boolean)("DstGameOverlayBackgroundBlur")
         If _FrostedActive Then
-            '毛玻璃完全由系统 Acrylic 实时模糊窗口背后内容；不再把自定义背景色铺在下面，也不叠加 WPF BlurEffect。
+            '毛玻璃由系统 Acrylic 实时模糊背后内容；WPF背景透明，自定义原色不绘制。
             BackgroundShape.Background = Brushes.Transparent
-            BackgroundShape.Effect = Nothing
             BackgroundShape.BorderThickness = New Thickness(0)
             BackgroundShape.CornerRadius = New CornerRadius(0)
-        Else
+            ShadowLayer.Visibility = Visibility.Collapsed
+        ElseIf ShowBackground Then
             BackgroundShape.BorderThickness = New Thickness(1)
             BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
             Dim BackgroundColor = DstGameOverlayPalette.ColorFromColorRef(Settings.Get(Of Integer)("DstGameOverlayBackgroundColor"))
             Dim BackgroundBrush As New SolidColorBrush(BackgroundColor)
             BackgroundBrush.Freeze()
             BackgroundShape.Background = BackgroundBrush
-            BackgroundShape.Effect = CreateBackgroundShadow()
+            ShadowLayer.Background = BackgroundBrush
+            ShadowLayer.Visibility = Visibility.Visible
             BackgroundShape.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
+        Else
+            '无背景：只有标签裸露；背景盒保留透明命中区域供拖动。
+            BackgroundShape.Background = Brushes.Transparent
+            BackgroundShape.BorderThickness = New Thickness(0)
+            BackgroundShape.CornerRadius = New CornerRadius(CardRadius)
+            ShadowLayer.Visibility = Visibility.Collapsed
         End If
 
         _OverallScale = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale"))) / 100.0
         _BackgroundScale = Math.Max(50, Math.Min(150, Settings.Get(Of Integer)("DstGameOverlayBackgroundScale"))) / 100.0
         BackgroundScaleTransform.ScaleX = _BackgroundScale
         BackgroundScaleTransform.ScaleY = _BackgroundScale
+        BackgroundShadowScaleTransform.ScaleX = _BackgroundScale
+        BackgroundShadowScaleTransform.ScaleY = _BackgroundScale
+        '背景盒缩放会沿视觉树传给子级，透明标签层以反向缩放抵消，保持字号和内部布局不变。
+        CardCompensationTransform.ScaleX = 1.0 / _BackgroundScale
+        CardCompensationTransform.ScaleY = 1.0 / _BackgroundScale
         UpdateCardSize()
         ApplyTextForeground(LastRunning)
         UpdateFrostedBackdrop()
     End Sub
 
-    ''' <summary>按标签实际字体和当前文本测量自然尺寸；宽高只增不减到最小卡片，文字换行关闭，背景与窗口包络随卡片一起更新。</summary>
+    ''' <summary>让 WPF 从标签自然测量透明层再传给背景 Border（含Padding/MinWidth/MinHeight），整体盒只需容纳该背景盒及其缩放后的外形。</summary>
     Private Function UpdateCardSize() As Boolean
-        DurationText.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
-        Dim DesiredSize = DurationText.DesiredSize
-        Dim NewWidth As Double = Math.Max(CardWidth, Math.Ceiling(DesiredSize.Width + CardHorizontalPadding * 2 + 2))
-        Dim NewHeight As Double = Math.Max(CardHeight, Math.Ceiling(DesiredSize.Height + CardVerticalPadding * 2 + 2))
-        If NewWidth = _CardWidth AndAlso NewHeight = _CardHeight Then Return False
+        '标签/字体/内边距或边框变化会先使子级测量失效；直接测量真实背景盒得到自然DesiredSize，不再手工拼宽高。
+        BackgroundShape.InvalidateMeasure()
+        BackgroundShape.Measure(New Size(Double.PositiveInfinity, Double.PositiveInfinity))
+        Dim NaturalSize = BackgroundShape.DesiredSize
+        Dim NewWidth As Double = Math.Max(CardWidth, Math.Ceiling(NaturalSize.Width))
+        Dim NewHeight As Double = Math.Max(CardHeight, Math.Ceiling(NaturalSize.Height))
+        If NewWidth = _CardWidth AndAlso NewHeight = _CardHeight Then
+            '背景缩放或边距变化时自然尺寸可能不变，但整体盒仍必须按新的缩放/留白重算。
+            ApplyLayoutMetrics()
+            If IsVisible Then UpdateFrostedBackdrop()
+            Return False
+        End If
         _CardWidth = NewWidth
         _CardHeight = NewHeight
-        Card.Width = _CardWidth
-        Card.Height = _CardHeight
-        BackgroundShape.Width = _CardWidth
-        BackgroundShape.Height = _CardHeight
+        '阴影辅助层复刻背景盒的外形；它不包含标签，因此父级DropShadow不会作用到文字或RGB光效。
+        ShadowLayer.Width = _CardWidth
+        ShadowLayer.Height = _CardHeight
         ApplyLayoutMetrics()
         If IsVisible Then UpdateFrostedBackdrop()
         Return True
@@ -390,9 +427,6 @@ Public Class WindowGameOverlay
         Height = EnvelopeHeight * _OverallScale
     End Sub
 
-    Private Shared Function ToByteColor(Value As Integer) As Byte
-        Return CByte(Math.Max(0, Math.Min(255, Value)))
-    End Function
     ''' <summary>彩色RGB开启时文字使用同时可见多色的流动光谱，并叠加同色系柔和光晕；关闭时恢复主题前景且不留光效。</summary>
     Private Sub ApplyTextForeground(Running As Boolean)
         If _RgbLightEnabled Then
