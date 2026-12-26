@@ -14,6 +14,11 @@ public static class Configs {
     public static readonly DynamicConfigEntry<bool> JavaMigrated = new("InstanceMigratedJava", false);
     public static readonly DynamicConfigEntry<Java> JavaForced = new("InstanceForcedJava", null);
 
+    // GTNH
+
+    /// <summary>安装过 GTNH 后永久保留统计入口；作为普通启动器配置保存在 AppData 的 config.json。</summary>
+    public static readonly ConfigEntry<bool> GtnhStatisticsActivated = new("GtnhStatisticsActivated", false);
+
     // 提示
 
     public static readonly ConfigEntry<bool> HintModifyInstanceWarning = new("HintModifyInstanceWarning", false);

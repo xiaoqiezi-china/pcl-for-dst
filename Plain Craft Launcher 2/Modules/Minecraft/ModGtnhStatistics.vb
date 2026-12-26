@@ -1,57 +1,41 @@
-Imports System.Globalization
-
 ''' <summary>
-''' GTNH 统计入口的一次性激活状态。
-''' 独立保存在 %AppData%\PCL\GtnhStatistics.json 中；激活后不会因版本删除或清空时长统计而消失。
+''' GTNH 统计入口的一次性激活。状态复用启动器集中配置（%AppData%\PCL\config.json），
+''' 只通过 Configs / ConfigProviders.Default 读写；不另建文件或缓存。
 ''' </summary>
 Public Module ModGtnhStatistics
 
-    Private ReadOnly StateLock As New Object
-    Private _StateLoaded As Boolean = False
-    Private _Activated As Boolean = False
-    Private _Persisted As Boolean = False
-    Private _ActivatedAtText As String = ""
-
-    ''' <summary>激活状态的持久化文件；新文件只写入 AppData，不写启动器目录或 Minecraft 目录。</summary>
-    Public Function GetGtnhStatisticsPath() As String
-        Return Paths.AppDataThenName & "GtnhStatistics.json"
-    End Function
-
     ''' <summary>是否已经安装过 GTNH 并激活统计入口。首次激活后永久为 True。</summary>
     Public Function GtnhStatisticsIsActivated() As Boolean
-        SyncLock StateLock
-            EnsureGtnhStatisticsLoaded()
-            Return _Activated
-        End SyncLock
+        Try
+            Return Configs.GtnhStatisticsActivated.Get()
+        Catch ex As Exception
+            Logger.Warn(ex, "读取 GTNH 统计激活状态失败")
+            Return False
+        End Try
     End Function
 
-    ''' <summary>首次激活时间（ISO 8601）；尚未激活时为空字符串。</summary>
-    Public Function GtnhStatisticsGetActivatedAt() As String
-        SyncLock StateLock
-            EnsureGtnhStatisticsLoaded()
-            Return _ActivatedAtText
-        End SyncLock
-    End Function
-
-    ''' <summary>在当前进程中记录一次性激活并原子写入 AppData；已有有效状态时不会重复写入。</summary>
+    ''' <summary>记录一次性激活并立即保存启动器配置；已激活时不重复写入。</summary>
     Public Function GtnhStatisticsActivate() As Boolean
-        SyncLock StateLock
-            EnsureGtnhStatisticsLoaded()
-            If Not _Activated Then
-                _Activated = True
-                _ActivatedAtText = Date.Now.ToString("o", CultureInfo.InvariantCulture)
+        Try
+            If Not Configs.GtnhStatisticsActivated.Get() Then
+                Configs.GtnhStatisticsActivated.Set(True)
+                '集中配置默认延迟保存；激活是持久承诺，立即落盘并在退出时也会由原有流程保存。
+                ConfigUtils.SaveAll()
             End If
-            If Not _Persisted Then _Persisted = TryPersistGtnhStatistics()
-            Return _Activated
-        End SyncLock
+            Return Configs.GtnhStatisticsActivated.Get()
+        Catch ex As Exception
+            Logger.Warn(ex, "保存 GTNH 统计激活状态失败，将在下次启动重新检测")
+            Return False
+        End Try
     End Function
 
     ''' <summary>
-    ''' 在启动时补做激活：已有时长记录带 GTNH 类型，或当前目录仍有带标记的 GTNH 版本。
+    ''' 启动时补做激活：已有时长记录带 GTNH 类型，或当前目录仍有带标记的 GTNH 版本。
     ''' 新安装由安装流程直接调用 <see cref="GtnhStatisticsActivateFromInstalledVersion"/>，这里只负责旧数据与兜底识别。
     ''' </summary>
     Public Function GtnhStatisticsActivateIfDetected() As Boolean
         Try
+            GtnhStatisticsMigrateLegacyFile()
             If GtnhStatisticsIsActivated() Then Return False
             Dim Found As Boolean = False
             Try
@@ -61,10 +45,9 @@ Public Module ModGtnhStatistics
             End Try
             If Not Found Then Found = HasInstalledGtnhRuntime()
             If Not Found Then Return False
-            Dim WasActivated As Boolean = GtnhStatisticsIsActivated()
-            GtnhStatisticsActivate()
-            If Not WasActivated Then Logger.Info("GTNH 统计入口已根据已安装版本或已有记录激活")
-            Return Not WasActivated
+            If Not GtnhStatisticsActivate() Then Return False
+            Logger.Info("GTNH 统计入口已根据已安装版本或已有记录激活")
+            Return True
         Catch ex As Exception
             Logger.Warn(ex, "检测 GTNH 统计入口激活状态失败")
             Return False
@@ -72,10 +55,11 @@ Public Module ModGtnhStatistics
     End Function
 
     ''' <summary>
-    ''' 安装流程在确认最终版本 JSON 已写入并完成所有安装步骤后调用；只对实际带专用标记的版本生效。
+    ''' 安装流程在版本与运行库安装完成后调用；只对实际带专用标记的版本生效。
     ''' </summary>
     Public Function GtnhStatisticsActivateFromInstalledVersion(VersionPath As String, Optional PackVersion As String = "") As Boolean
         Try
+            GtnhStatisticsMigrateLegacyFile()
             If Not IsGtnhRuntimeAtPath(VersionPath) Then
                 Logger.Warn($"GTNH 安装后未找到持久化标记，统计入口保持原状态：{VersionPath}")
                 Return False
@@ -90,56 +74,34 @@ Public Module ModGtnhStatistics
         End Try
     End Function
 
-    ''' <summary>启动时恢复持久化的激活状态；尚未激活时检查已安装版本和已有统计记录。</summary>
+    ''' <summary>启动时恢复集中配置里的激活状态；尚未激活时检查已安装版本和已有统计记录。</summary>
     Public Sub GtnhStatisticsInitialize()
+        GtnhStatisticsMigrateLegacyFile()
         If GtnhStatisticsIsActivated() Then Return
         GtnhStatisticsActivateIfDetected()
     End Sub
 
-    Private Sub EnsureGtnhStatisticsLoaded()
-        If _StateLoaded Then Return
-        _StateLoaded = True
+    ''' <summary>
+    ''' 将过渡版本单独创建在 AppData 的 GtnhStatistics.json 合并回集中配置，成功后移除旧文件。
+    ''' 新版本不再创建该文件；迁移失败时保留旧文件，后续启动重试，已激活用户不会丢状态。
+    ''' </summary>
+    Private Sub GtnhStatisticsMigrateLegacyFile()
         Try
-            Dim FilePath As String = GetGtnhStatisticsPath()
-            If Not FileUtils.Exists(FilePath) Then Return
-            Dim Root As JObject = TryCast(FileUtils.ReadAsJson(FilePath), JObject)
-            If Root Is Nothing Then Return
-            Dim Flag As JToken = Root("Activated")
-            If Flag Is Nothing OrElse Flag.Type <> JTokenType.Boolean Then Return
-            _Activated = Flag.Value(Of Boolean)()
-            If Not _Activated Then Return
-            _Persisted = True
-            Dim TimeToken As JToken = Root("ActivatedAt")
-            If TimeToken Is Nothing Then Return
-            'JSON 读取会把 ISO 时间文本识别为日期类型；按日期取回再转回 ISO，保留首次激活时间。
-            If TimeToken.Type = JTokenType.Date Then
-                _ActivatedAtText = TimeToken.Value(Of Date)().ToString("o", CultureInfo.InvariantCulture)
-            ElseIf TimeToken.Type = JTokenType.String Then
-                _ActivatedAtText = TimeToken.ToString()
+            Dim OldPath As String = Paths.AppDataThenName & "GtnhStatistics.json"
+            If Not FileUtils.Exists(OldPath) Then Return
+            Dim OldState As JObject = TryCast(FileUtils.ReadAsJson(OldPath), JObject)
+            Dim Flag As JToken = If(OldState Is Nothing, Nothing, OldState("Activated"))
+            If Flag IsNot Nothing AndAlso Flag.Type = JTokenType.Boolean AndAlso Flag.Value(Of Boolean)() Then
+                If Not Configs.GtnhStatisticsActivated.Get() Then
+                    Configs.GtnhStatisticsActivated.Set(True)
+                    ConfigUtils.SaveAll()
+                End If
             End If
+            FileUtils.Delete(OldPath)
+            Logger.Info("已将 GTNH 统计激活状态并入 AppData 启动器集中配置")
         Catch ex As Exception
-            _Activated = False
-            _Persisted = False
-            _ActivatedAtText = ""
-            Logger.Warn(ex, "读取 GTNH 统计激活状态失败")
+            Logger.Warn(ex, "迁移旧 GTNH 统计激活状态到启动器集中配置失败")
         End Try
     End Sub
-
-    Private Function TryPersistGtnhStatistics() As Boolean
-        Try
-            Dim FilePath As String = GetGtnhStatisticsPath()
-            DirectoryUtils.Create(Paths.AppDataThenName)
-            Dim Root As New JObject From {
-                {"SchemaVersion", 1},
-                {"Activated", True},
-                {"ActivatedAt", _ActivatedAtText}
-            }
-            FileUtils.WriteAtomic(FilePath, Root.ToString(Formatting.Indented))
-            Return True
-        Catch ex As Exception
-            Logger.Warn(ex, "保存 GTNH 统计激活状态失败，将在下次启动重新检测")
-            Return False
-        End Try
-    End Function
 
 End Module
