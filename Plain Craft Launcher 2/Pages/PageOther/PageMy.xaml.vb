@@ -231,10 +231,9 @@ Public Class PageMy
                 If PlayTimeRows.TryGetValue(Entry.VersionPath, Item) Then Item.Info = PlayTimeEntryInfo(Entry)
             Next
         End If
-        If Rebuild Then LoadGtnhQuestProgressOnce()
     End Sub
 
-    ''' <summary>进入统计时只启动一次后台读取，不在每秒的时长刷新中重复扫描磁盘。</summary>
+    ''' <summary>进入 GTNH 页时只启动一次后台读取，不在每秒的时长刷新中重复扫描磁盘。</summary>
     Private Sub LoadGtnhQuestProgressOnce()
         If GtnhProgressData IsNot Nothing OrElse GtnhProgressLoading Then Return
         GtnhProgressLoading = True
@@ -427,6 +426,7 @@ Public Class PageMy
         If Rebuild AndAlso Not GtnhStatisticsIsActivated() Then GtnhStatisticsActivateIfDetected()
         If FrmMyLeft IsNot Nothing Then FrmMyLeft.RefreshGtnhTabVisibility()
         If Not GtnhStatisticsIsActivated() Then Return
+        If Rebuild Then LoadGtnhQuestProgressOnce()
         Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAll()
         Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
         LabGtnhTotal.Text = PlayTimeFormat(Gtnh.Total)

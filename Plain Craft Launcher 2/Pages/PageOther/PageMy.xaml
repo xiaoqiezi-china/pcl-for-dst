@@ -42,32 +42,6 @@
                     <local:MyCard Margin="0,0,0,15" Title="各版本游戏时长">
                         <StackPanel x:Name="PanVersionPlayTime" Margin="20,46,18,18" />
                     </local:MyCard>
-                    <local:MyCard Margin="0,0,0,15" Title="最高任务进度">
-                        <Grid Margin="25,42,25,24">
-                            <StackPanel x:Name="PanGtnhBestData">
-                                <TextBlock x:Name="LabGtnhBestName" Text="" FontSize="22" FontWeight="Bold"
-                                           Foreground="{DynamicResource ColorBrush1}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="LabGtnhBestStage" Text="" FontSize="13.5" FontWeight="Bold" Margin="0,9,0,0"
-                                           Foreground="{DynamicResource ColorBrush3}" />
-                                <TextBlock x:Name="LabGtnhBestTotal" Text="" FontSize="12.5" Margin="0,7,0,0" Opacity="0.82" />
-                                <TextBlock x:Name="LabGtnhBestChapter" Text="" FontSize="12.5" Margin="0,4,0,0" Opacity="0.72" />
-                                <TextBlock x:Name="LabGtnhBestSource" Text="" FontSize="11" Margin="0,8,0,0" Opacity="0.48"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <TextBlock x:Name="LabGtnhBestStatus" Text="" Visibility="Collapsed" FontSize="12.5" Opacity="0.55"
-                                       VerticalAlignment="Center" TextWrapping="Wrap" />
-                            <local:MyIconButton x:Name="BtnGtnhBestFilter" Width="26" Height="26" LogoScale="0.8"
-                                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-14,-8,0"
-                                                ToolTip="指定玩家" IsEnabled="False" />
-                        </Grid>
-                    </local:MyCard>
-                    <local:MyCard Margin="0,0,0,15" Title="GTNH 任务进度">
-                        <StackPanel Margin="20,44,18,18">
-                            <TextBlock x:Name="LabGtnhQuestStatus" Text="正在读取任务书进度…" FontSize="12" Opacity="0.55"
-                                       Margin="10,2,0,12" TextWrapping="Wrap" />
-                            <StackPanel x:Name="PanGtnhProgressTree" />
-                        </StackPanel>
-                    </local:MyCard>
                 </StackPanel>
                 <StackPanel x:Name="PanWardrobe" Visibility="Collapsed">
                     <local:MyCard Margin="0,15,0,15" Title="衣柜">
@@ -156,6 +130,32 @@
                             <local:MyIconButton x:Name="BtnGtnhClear" Grid.Column="1" Width="26" Height="26" LogoScale="0.8"
                                                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-14,-8,0" ToolTip="清空 GTNH 数据" />
                         </Grid>
+                    </local:MyCard>
+                    <local:MyCard Margin="0,0,0,15" Title="最高任务进度">
+                        <Grid Margin="25,42,25,24">
+                            <StackPanel x:Name="PanGtnhBestData">
+                                <TextBlock x:Name="LabGtnhBestName" Text="" FontSize="22" FontWeight="Bold"
+                                           Foreground="{DynamicResource ColorBrush1}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="LabGtnhBestStage" Text="" FontSize="13.5" FontWeight="Bold" Margin="0,9,0,0"
+                                           Foreground="{DynamicResource ColorBrush3}" />
+                                <TextBlock x:Name="LabGtnhBestTotal" Text="" FontSize="12.5" Margin="0,7,0,0" Opacity="0.82" />
+                                <TextBlock x:Name="LabGtnhBestChapter" Text="" FontSize="12.5" Margin="0,4,0,0" Opacity="0.72" />
+                                <TextBlock x:Name="LabGtnhBestSource" Text="" FontSize="11" Margin="0,8,0,0" Opacity="0.48"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock x:Name="LabGtnhBestStatus" Text="" Visibility="Collapsed" FontSize="12.5" Opacity="0.55"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <local:MyIconButton x:Name="BtnGtnhBestFilter" Width="26" Height="26" LogoScale="0.8"
+                                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-14,-8,0"
+                                                ToolTip="指定玩家" IsEnabled="False" />
+                        </Grid>
+                    </local:MyCard>
+                    <local:MyCard Margin="0,0,0,15" Title="GTNH 任务进度">
+                        <StackPanel Margin="20,44,18,18">
+                            <TextBlock x:Name="LabGtnhQuestStatus" Text="正在读取任务书进度…" FontSize="12" Opacity="0.55"
+                                       Margin="10,2,0,12" TextWrapping="Wrap" />
+                            <StackPanel x:Name="PanGtnhProgressTree" />
+                        </StackPanel>
                     </local:MyCard>
                 </StackPanel>
             </Grid>
