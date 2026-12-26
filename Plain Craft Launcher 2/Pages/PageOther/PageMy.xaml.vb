@@ -20,6 +20,12 @@ Public Class PageMy
     ''' 多选时保存被选中版本的路径。
     ''' </summary>
     Private ReadOnly SelectedPaths As New HashSet(Of String)
+    'GTNH 任务书进度：后台读取一次，展开状态只存在本页实例内，指定玩家持久化到 Settings。
+    Private GtnhProgressData As GtnhProgressSnapshot = Nothing
+    Private GtnhProgressLoading As Boolean = False
+    Private GtnhProgressGeneration As Integer = 0
+    Private ReadOnly GtnhExpandedVersions As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+    Private ReadOnly GtnhExpandedSaves As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
 
     '衣柜
     ''' <summary>
@@ -108,6 +114,7 @@ Public Class PageMy
         '多选条用 PCL 自带的图标
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnGtnhClear.Logo = Logo.IconButtonDelete
+        BtnGtnhBestFilter.Logo = Logo.IconButtonSetup
         BtnSelectAll.Logo = Logo.IconButtonCheck
         BtnSelectCancel.Logo = Logo.IconButtonCross
         '衣柜按钮
@@ -224,6 +231,193 @@ Public Class PageMy
                 If PlayTimeRows.TryGetValue(Entry.VersionPath, Item) Then Item.Info = PlayTimeEntryInfo(Entry)
             Next
         End If
+        If Rebuild Then LoadGtnhQuestProgressOnce()
+    End Sub
+
+    ''' <summary>进入统计时只启动一次后台读取，不在每秒的时长刷新中重复扫描磁盘。</summary>
+    Private Sub LoadGtnhQuestProgressOnce()
+        If GtnhProgressData IsNot Nothing OrElse GtnhProgressLoading Then Return
+        GtnhProgressLoading = True
+        GtnhProgressGeneration += 1
+        Dim Generation As Integer = GtnhProgressGeneration
+        BtnGtnhBestFilter.IsEnabled = False
+        PanGtnhBestData.Visibility = Visibility.Collapsed
+        LabGtnhBestStatus.Text = "正在读取任务书进度…"
+        LabGtnhBestStatus.Visibility = Visibility.Visible
+        LabGtnhQuestStatus.Text = "正在读取任务书进度…"
+        LabGtnhQuestStatus.Visibility = Visibility.Visible
+        PanGtnhProgressTree.Children.Clear()
+        RunInNewThread(
+        Sub()
+            Dim Scanned As GtnhProgressSnapshot
+            Try
+                Scanned = GtnhProgressScan()
+            Catch ex As Exception
+                Logger.Warn(ex, "读取 GTNH 任务书进度失败")
+                Scanned = New GtnhProgressSnapshot
+            End Try
+            RunInUi(
+            Sub()
+                If Generation <> GtnhProgressGeneration Then Return
+                GtnhProgressLoading = False
+                GtnhProgressData = Scanned
+                BtnGtnhBestFilter.IsEnabled = True
+                RefreshGtnhQuestProgressUi()
+            End Sub)
+        End Sub, "GTNH Quest Progress")
+    End Sub
+
+    ''' <summary>更新最高任务进度卡片，并重建版本 → 存档 → 玩家树。展开集合只影响呈现。</summary>
+    Private Sub RefreshGtnhQuestProgressUi()
+        If GtnhProgressData Is Nothing Then Return
+        Dim Filter As String = If(Settings.Get(Of String)("DstGtnhProgressPlayer"), "").Trim()
+        Dim Best As GtnhQuestPlayerProgress = GtnhProgressTopPlayer(GtnhProgressData, Filter)
+        If Best Is Nothing Then
+            PanGtnhBestData.Visibility = Visibility.Collapsed
+            LabGtnhBestStatus.Visibility = Visibility.Visible
+            LabGtnhBestStatus.Text = If(Filter <> "", "未找到玩家「" & Filter & "」的任务进度", "暂无可统计的任务书进度")
+        Else
+            PanGtnhBestData.Visibility = Visibility.Visible
+            LabGtnhBestStatus.Visibility = Visibility.Collapsed
+            LabGtnhBestName.Text = Best.PlayerName
+            LabGtnhBestStage.Text = If(Best.HighestVoltage <> "", "最高电压  " & Best.HighestVoltage, "当前阶段  " & Best.CurrentChapter)
+            LabGtnhBestTotal.Text = $"任务完成  {Best.Completed} / {Best.Total}  ·  {GtnhQuestPercent(Best)}"
+            If Best.CurrentChapter <> "" Then
+                LabGtnhBestChapter.Text = $"当前章节  {Best.CurrentChapter}  {Best.CurrentChapterCompleted} / {Best.CurrentChapterTotal}"
+                LabGtnhBestChapter.Visibility = Visibility.Visible
+            Else
+                LabGtnhBestChapter.Visibility = Visibility.Collapsed
+            End If
+            LabGtnhBestSource.Text = Best.VersionName & " · " & Best.SaveName
+        End If
+        BuildGtnhQuestProgressTree()
+    End Sub
+
+    Private Function GtnhQuestPercent(Player As GtnhQuestPlayerProgress) As String
+        Return (Player.CompletionRate * 100).ToString("0.0", Globalization.CultureInfo.InvariantCulture) & "%"
+    End Function
+
+    Private Function GtnhPlayerProgressInfo(Player As GtnhQuestPlayerProgress) As String
+        Dim Parts As New List(Of String)
+        Parts.Add("最高电压 " & If(Player.HighestVoltage <> "", Player.HighestVoltage, "暂无"))
+        If Player.CurrentChapter <> "" Then Parts.Add($"{Player.CurrentChapter} {Player.CurrentChapterCompleted}/{Player.CurrentChapterTotal}")
+        Parts.Add($"总进度 {Player.Completed}/{Player.Total}（{GtnhQuestPercent(Player)}）")
+        Return String.Join(" · ", Parts)
+    End Function
+
+    Private Sub BuildGtnhQuestProgressTree()
+        PanGtnhProgressTree.Children.Clear()
+        If GtnhProgressData Is Nothing Then Return
+        If GtnhProgressData.Versions.Count = 0 Then
+            LabGtnhQuestStatus.Text = "未找到 GTNH 版本或存档"
+            LabGtnhQuestStatus.Visibility = Visibility.Visible
+            Return
+        End If
+        LabGtnhQuestStatus.Visibility = Visibility.Collapsed
+        For Each Version As GtnhProgressVersion In GtnhProgressData.Versions
+            Dim VersionKey As String = Version.VersionPath
+            Dim VersionOpen As Boolean = GtnhExpandedVersions.Contains(VersionKey)
+            Dim VersionRow As New MyListItem With {
+                .Type = MyListItem.CheckType.Clickable,
+                .Height = 44,
+                .Logo = GetGtnhIconPath(),
+                .Title = If(VersionOpen, "▼ ", "▶ ") & Version.VersionName,
+                .Info = Version.Saves.Count & " 个存档",
+                .Margin = New Thickness(0, 0, 0, 4)
+            }
+            AddHandler VersionRow.Click, Sub(sender As Object, e As MouseButtonEventArgs)
+                                                ToggleGtnhVersion(VersionKey)
+                                            End Sub
+            PanGtnhProgressTree.Children.Add(VersionRow)
+            If Not VersionOpen Then Continue For
+            Dim VersionPanel As New StackPanel With {.Margin = New Thickness(24, 0, 0, 5)}
+            PanGtnhProgressTree.Children.Add(VersionPanel)
+            If Version.Saves.Count = 0 Then
+                VersionPanel.Children.Add(GtnhProgressHint("没有存档"))
+                Continue For
+            End If
+            For Each Save As GtnhProgressSave In Version.Saves
+                Dim SaveKey As String = VersionKey & "|" & Save.SavePath
+                Dim SaveOpen As Boolean = GtnhExpandedSaves.Contains(SaveKey)
+                Dim SaveInfo As String
+                If Save.Readable Then
+                    SaveInfo = Save.Players.Count & " 名玩家"
+                ElseIf Save.ErrorText <> "" Then
+                    SaveInfo = "读取失败"
+                Else
+                    SaveInfo = "没有任务书进度"
+                End If
+                Dim SaveRow As New MyListItem With {
+                    .Type = MyListItem.CheckType.Clickable,
+                    .Height = 42,
+                    .Title = If(SaveOpen, "▼ ", "▶ ") & Save.SaveName,
+                    .Info = SaveInfo,
+                    .Margin = New Thickness(0, 0, 0, 3)
+                }
+                AddHandler SaveRow.Click, Sub(sender As Object, e As MouseButtonEventArgs)
+                                                ToggleGtnhSave(SaveKey)
+                                            End Sub
+                VersionPanel.Children.Add(SaveRow)
+                If Not SaveOpen Then Continue For
+                Dim SavePanel As New StackPanel With {.Margin = New Thickness(24, 0, 0, 6)}
+                VersionPanel.Children.Add(SavePanel)
+                If Not Save.Readable Then
+                    SavePanel.Children.Add(GtnhProgressHint(If(Save.ErrorText <> "", "读取这个存档的任务书失败", "这个存档没有任务书进度")))
+                    Continue For
+                End If
+                If Save.Players.Count = 0 Then
+                    SavePanel.Children.Add(GtnhProgressHint("没有可显示的任务进度"))
+                    Continue For
+                End If
+                For Each Player As GtnhQuestPlayerProgress In Save.Players
+                    SavePanel.Children.Add(New MyListItem With {
+                        .Type = MyListItem.CheckType.None,
+                        .Height = 46,
+                        .Title = Player.PlayerName,
+                        .Info = GtnhPlayerProgressInfo(Player),
+                        .IsMouseOverAnimationEnabled = False,
+                        .Margin = New Thickness(0, 0, 0, 2)
+                    })
+                Next
+            Next
+        Next
+    End Sub
+
+    Private Function GtnhProgressHint(Text As String) As TextBlock
+        Return New TextBlock With {
+            .Text = Text,
+            .FontSize = 11.5,
+            .Opacity = 0.5,
+            .Margin = New Thickness(8, 5, 0, 8)
+        }
+    End Function
+
+    Private Sub ToggleGtnhVersion(Key As String)
+        If Not GtnhExpandedVersions.Add(Key) Then GtnhExpandedVersions.Remove(Key)
+        BuildGtnhQuestProgressTree()
+    End Sub
+
+    Private Sub ToggleGtnhSave(Key As String)
+        If Not GtnhExpandedSaves.Add(Key) Then GtnhExpandedSaves.Remove(Key)
+        BuildGtnhQuestProgressTree()
+    End Sub
+
+    ''' <summary>齿轮打开现有输入弹窗；不存在时由业务校验保留弹窗并触发红色边框与错误文案。留空确定清除指定，恢复搜索全部玩家。</summary>
+    Private Sub BtnGtnhBestFilter_Click(sender As Object, e As RoutedEventArgs) Handles BtnGtnhBestFilter.Click
+        If GtnhProgressData Is Nothing Then Return
+        Dim CurrentFilter As String = If(Settings.Get(Of String)("DstGtnhProgressPlayer"), "").Trim()
+        Dim Entered As String = MyMsgBoxInput("指定玩家", "输入要指定的玩家名，留空显示所有玩家。", CurrentFilter,
+            CustomInputValidator:=Function(InputName)
+                                      Dim Typed As String = If(InputName, "").Trim()
+                                      If Typed = "" Then Return ""
+                                      If GtnhProgressFindPlayerName(GtnhProgressData, Typed) = "" Then Return "玩家不存在"
+                                      Return ""
+                                  End Function)
+        If Entered Is Nothing Then Return
+        Entered = Entered.Trim()
+        Dim CanonicalName As String = If(Entered = "", "", GtnhProgressFindPlayerName(GtnhProgressData, Entered))
+        Settings.Set("DstGtnhProgressPlayer", CanonicalName)
+        RefreshGtnhQuestProgressUi()
     End Sub
 
     ''' <summary>

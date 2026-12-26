@@ -2,6 +2,9 @@ Public Class MyMsgInput
 
     Private ReadOnly MyConverter As MyMsgBoxConverter
     Private ReadOnly Uuid As Integer = GetUuid()
+    Private ReadOnly CustomValidator As Func(Of String, String)
+    Private BusinessCheckArmed As Boolean = False
+    Private Const CustomErrorAnimation As String = "MyMsgInput Business Error"
 
     Public Sub New(Converter As MyMsgBoxConverter)
         Try
@@ -15,6 +18,15 @@ Public Class MyMsgInput
             PanText.Visibility = If(Converter.Text = "", Visibility.Collapsed, Visibility.Visible)
             TextArea.HintText = Converter.HintText
             TextArea.ValidateRules = Converter.ValidateRules
+            CustomValidator = Converter.CustomInputValidator
+            If CustomValidator IsNot Nothing Then
+                '业务检查只在按下确定时启用，输入过程中仍使用 MyTextBox 原有的普通校验与颜色。
+                TextArea.ShowValidateResult = False
+                TextArea.ValidateRules.Add(New ValidateFunc(Function(Value)
+                                                                   If BusinessCheckArmed Then Return CustomValidator(Value)
+                                                                   Return ""
+                                                               End Function))
+            End If
             Btn1.Text = Converter.Button1
             If Converter.IsWarn Then
                 Btn1.ColorType = MyButton.ColorState.Red
@@ -57,6 +69,7 @@ Public Class MyMsgInput
         End Try
     End Sub
     Private Sub Close()
+        AniStop(CustomErrorAnimation)
         '结束线程阻塞
         MyConverter.WaitFrame.Continue = False
         Interop.ComponentDispatcher.PopModal()
@@ -76,8 +89,23 @@ Public Class MyMsgInput
     End Sub
 
     Public Sub Btn1_Click() Handles Btn1.Click
-        TextArea.Validate() '#5773
-        If MyConverter.IsExited OrElse Not TextArea.IsValidated Then Return
+        If MyConverter.IsExited Then Return
+        If CustomValidator IsNot Nothing Then
+            '由 MyTextBox 自己完成失败态切换，边框才会走原有的颜色渐变动画；业务错误正文单独在下方播放入场效果。
+            BusinessCheckArmed = True
+            Try
+                TextArea.Validate()
+            Finally
+                BusinessCheckArmed = False
+            End Try
+            If Not TextArea.IsValidated Then
+                ShowCustomError(TextArea.ValidateResult)
+                Return
+            End If
+        Else
+            TextArea.Validate() '#5773
+            If Not TextArea.IsValidated Then Return
+        End If
         MyConverter.IsExited = True
         MyConverter.Result = TextArea.Text
         Close()
@@ -90,7 +118,48 @@ Public Class MyMsgInput
     End Sub
 
     Private Sub TextCaption_ValidateChanged(sender As Object, e As EventArgs) Handles TextArea.ValidateChanged
-        Btn1.IsEnabled = TextArea.IsValidated
+        If CustomValidator Is Nothing Then Btn1.IsEnabled = TextArea.IsValidated
+    End Sub
+
+    ''' <summary>输入变化才使业务校验的旧错误失效；边框和文案同时恢复，等待下一次确定重新检查。</summary>
+    Private Sub TextArea_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextArea.TextChanged
+        If CustomValidator IsNot Nothing Then DismissCustomError()
+    End Sub
+
+    ''' <summary>错误文案从透明逐步显现，按从左到右揭开，并在显现后短促水平颤动。边框红渐变由 MyTextBox 的失败态负责。</summary>
+    Private Sub ShowCustomError(ErrorText As String)
+        AniStop(CustomErrorAnimation)
+        LabCustomError.Text = ErrorText
+        LabCustomError.Visibility = Visibility.Visible
+        LabCustomError.Opacity = 0
+        LabCustomError.UpdateLayout()
+        Dim Width As Double = Math.Max(1, LabCustomError.ActualWidth)
+        Dim Height As Double = Math.Max(1, LabCustomError.ActualHeight)
+        LabCustomError.RenderTransform = New TranslateTransform(0, 0)
+        LabCustomError.Clip = New RectangleGeometry(New Rect(0, 0, 0, Height))
+        Dim Reveal As Double = 0
+        AniStart({
+            AaOpacity(LabCustomError, 1, 300, 0, New AniEaseOutFluent(AniEasePower.Weak)),
+            AaDouble(Sub(Delta As Object)
+                         Reveal = Math.Min(1, Reveal + CDbl(Delta))
+                         LabCustomError.Clip = New RectangleGeometry(New Rect(0, 0, Width * Reveal, Height))
+                     End Sub, 1, 380, 0, New AniEaseOutFluent(AniEasePower.Weak)),
+            AaTranslateX(LabCustomError, -6, 55, 390, New AniEaseInFluent(AniEasePower.Weak)),
+            AaTranslateX(LabCustomError, 11, 55, 445, New AniEaseOutFluent(AniEasePower.Weak)),
+            AaTranslateX(LabCustomError, -9, 55, 500, New AniEaseInFluent(AniEasePower.Weak)),
+            AaTranslateX(LabCustomError, 7, 55, 555, New AniEaseOutFluent(AniEasePower.Weak)),
+            AaTranslateX(LabCustomError, -3, 55, 610, New AniEaseInFluent(AniEasePower.Weak)),
+            AaTranslateX(LabCustomError, 0, 55, 665, New AniEaseOutFluent(AniEasePower.Weak))
+        }, CustomErrorAnimation)
+    End Sub
+
+    Private Sub DismissCustomError()
+        If LabCustomError Is Nothing OrElse LabCustomError.Visibility <> Visibility.Visible Then Return
+        AniStop(CustomErrorAnimation)
+        LabCustomError.Visibility = Visibility.Collapsed
+        LabCustomError.Opacity = 0
+        LabCustomError.Clip = Nothing
+        LabCustomError.RenderTransform = Nothing
     End Sub
 
     Private Sub Drag(sender As Object, e As MouseButtonEventArgs) Handles PanBorder.MouseLeftButtonDown, LabTitle.MouseLeftButtonDown

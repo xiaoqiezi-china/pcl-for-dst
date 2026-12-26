@@ -200,6 +200,7 @@ Public Class Settings
         New Setting("DstNeMusicLevel", "standard"),
         New Setting("DstDisclaimerAgreed", False),
         New Setting("DstGuideSeen", False),
+        New Setting("DstGtnhProgressPlayer", ""),
         New Setting("DstLastAnnounceVersion", ""),
         New Setting("DstHomeOrder", "servers,report,bot"),
         New Setting("DstSeenReports", ""),
