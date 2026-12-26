@@ -973,6 +973,13 @@ Public Class PageMy
         ShowSkinLayerMenu(BtnSkinLayers, PlacementMode.Bottom)
     End Sub
 
+    ''' <summary>整个预览区域（包括底部提示文字与悬浮按钮）都接收滚轮缩放，并阻止外层的垂直滚动抢先处理。</summary>
+    Private Sub PanWardrobePreview_MouseWheel(sender As Object, e As MouseWheelEventArgs)
+        If e.Handled Then Return
+        SkinPreview.ZoomByWheel(e.Delta)
+        e.Handled = True
+    End Sub
+
     Private Sub PanWardrobePreview_MouseRightButtonUp(sender As Object, e As MouseButtonEventArgs) Handles PanWardrobePreview.MouseRightButtonUp
         ShowSkinLayerMenu(PanWardrobePreview, PlacementMode.MousePoint)
         e.Handled = True

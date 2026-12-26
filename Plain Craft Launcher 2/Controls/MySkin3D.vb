@@ -23,6 +23,10 @@ Public Class MySkin3D
     Private _yaw As Double = -24
     Private _pitch As Double = 6
     Private _distance As Double = 58
+    '相机距离：默认 58，缩到 32 可查看脸部/贴图细节，退到 120 可完整观察放大后的姿态。
+    Private Const MinZoomDistance As Double = 32
+    Private Const MaxZoomDistance As Double = 120
+    Private Const ZoomFactorPerNotch As Double = 0.88
 
     ''' <summary>
     ''' 贴图先按最近邻放大若干倍再交给 3D 采样，避免线性过滤把像素皮肤糊成一团。
@@ -285,9 +289,19 @@ Public Class MySkin3D
         Cursor = Cursors.Hand
     End Sub
 
-    Private Sub SkinMouseWheel(sender As Object, e As MouseWheelEventArgs)
-        _distance = Math.Max(52, Math.Min(120, _distance - e.Delta * 0.03))
+    ''' <summary>
+    ''' 按滚轮增量缩放 3D 预览。向上滚每格拉近约 12%，向下滚等比例推远；支持高精度滚轮的细小增量。
+    ''' </summary>
+    Public Sub ZoomByWheel(Delta As Integer)
+        If Delta = 0 Then Return
+        Dim Notches As Double = Math.Max(-20, Math.Min(20, Delta / 120.0))
+        _distance = Math.Max(MinZoomDistance, Math.Min(MaxZoomDistance, _distance * Math.Pow(ZoomFactorPerNotch, Notches)))
         UpdateCamera()
+    End Sub
+
+    Private Sub SkinMouseWheel(sender As Object, e As MouseWheelEventArgs)
+        If e.Handled Then Return
+        ZoomByWheel(e.Delta)
         e.Handled = True
     End Sub
 

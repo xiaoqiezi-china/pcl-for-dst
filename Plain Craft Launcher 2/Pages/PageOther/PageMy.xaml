@@ -53,7 +53,8 @@
                             </Grid.ColumnDefinitions>
                             <Border Width="250" Height="300" CornerRadius="8" Background="{DynamicResource ColorBrush7}"
                                     ClipToBounds="True">
-                                <Grid x:Name="PanWardrobePreview" Background="Transparent">
+                                <Grid x:Name="PanWardrobePreview" Background="Transparent"
+                                      MouseWheel="PanWardrobePreview_MouseWheel">
                                     <local:MySkin3D x:Name="SkinPreview" />
                                     <TextBlock x:Name="LabWardrobeEmpty" Text="还没有皮肤&#x000A;点击「导入皮肤」开始"
                                                FontSize="12" Opacity="0.5" TextAlignment="Center"
