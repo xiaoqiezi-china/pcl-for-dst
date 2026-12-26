@@ -1,9 +1,10 @@
 Public Class PageSetupLeft
 
+    Private UserAvatarGeneration As Integer = 0
     Private IsLoad As Boolean = False
     Private IsPageSwitched As Boolean = False '如果在 Loaded 前切换到其他页面，会导致触发 Loaded 时再次切换一次
     Private Sub PageSetupLeft_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
-
+        RefreshUserAvatar()
         '是否处于隐藏的子页面
         Dim IsHiddenPage As Boolean = False
         If ItemLaunch.Checked AndAlso Settings.Get(Of Boolean)("UiHiddenSetupLaunch") Then IsHiddenPage = True
@@ -35,7 +36,98 @@ Public Class PageSetupLeft
     End Sub
     Private Sub PageOtherLeft_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
         IsPageSwitched = False
+        '脱离主窗口后，旧的后台头像请求不得再覆盖已经隐藏的入口。
+        UserAvatarGeneration += 1
     End Sub
+
+#Region "我的入口"
+
+    Private Sub ItemMyAccount_Click(sender As Object, e As MouseButtonEventArgs) Handles ItemMyAccount.Click
+        PageMyLeft.OpenMyPage()
+    End Sub
+
+    ''' <summary>
+    ''' 只决定设置页底部“我的”入口头像：正版已登录时取其皮肤脸，未登录正版才尝试已绑定 QQ，均无则内置史蒂夫。
+    ''' 不改动正版账号卡片、皮肤加载器或 QQ 的登录与资料策略。
+    ''' </summary>
+    Private Sub RefreshUserAvatar()
+        UserAvatarGeneration += 1
+        Dim Generation As Integer = UserAvatarGeneration
+        ItemMyAccount.Visibility = If(PageSetupUI.FeatureHidden("UiHiddenFunctionMy"), Visibility.Collapsed, Visibility.Visible)
+        If ItemMyAccount.Visibility <> Visibility.Visible Then
+            ItemMyAccount.AvatarSource = Nothing
+            Return
+        End If
+        '先显示可离线使用的默认头像；外部头像就绪后在 UI 线程替换。
+        ItemMyAccount.AvatarSource = UserAvatarLoadImage(UserAvatarDefaultPath())
+        Dim MsName As String = Settings.Get(Of String)("CacheMsV2Name").Trim()
+        Dim Qq As String = DstBot.SelfQq
+        Select Case UserAvatarSelectSource(MsName, DstBot.IsQqBound, Qq)
+            Case ModUserAvatar.UserAvatarKind.Microsoft
+                LoadMicrosoftUserAvatar(Generation)
+            Case ModUserAvatar.UserAvatarKind.Qq
+                LoadQqUserAvatar(Generation, Qq)
+        End Select
+    End Sub
+
+    Private Sub LoadMicrosoftUserAvatar(Generation As Integer)
+        Dim Loader As LoaderTask(Of (String, String), String) = PageLaunchLeft.SkinMs
+        Try
+            If Loader.State = LoadState.Waiting Then Loader.Start()
+        Catch ex As Exception
+            Logger.Warn(ex, "启动主界面头像皮肤加载失败")
+            Return
+        End Try
+        RunInNewThread(
+        Sub()
+            Try
+                Loader.WaitForExit()
+                If Generation <> UserAvatarGeneration OrElse Loader.State <> LoadState.Finished Then Return
+                Dim TexturePath As String = Loader.Output
+                If String.IsNullOrWhiteSpace(TexturePath) Then Return
+                Dim FaceFile As String = PathTemp & "DstAvatar\LauncherMs.png"
+                If Not UserAvatarPrepareMicrosoftFace(TexturePath, FaceFile) Then Return
+                Dim Face As ImageSource = UserAvatarLoadImage(FaceFile)
+                If Face Is Nothing Then Return
+                RunInUi(
+                Sub()
+                    If Generation = UserAvatarGeneration Then ItemMyAccount.AvatarSource = Face
+                End Sub)
+            Catch ex As Exception
+                Logger.Info("加载主界面正版头像失败：" & ex.Message)
+            End Try
+        End Sub, "User Avatar Microsoft")
+    End Sub
+
+    Private Sub LoadQqUserAvatar(Generation As Integer, Qq As String)
+        '聊天头像缓存已存在时同步使用，避免先闪一下默认头像。
+        Dim Cached As String = DstBot.AvatarCacheFile(Qq)
+        If FileUtils.Exists(Cached) Then
+            Dim CachedFace As ImageSource = UserAvatarLoadImage(Cached)
+            If CachedFace IsNot Nothing Then
+                ItemMyAccount.AvatarSource = CachedFace
+                Return
+            End If
+        End If
+        RunInNewThread(
+        Sub()
+            Try
+                Dim Saved As String = DstBot.EnsureAvatarFile(Qq)
+                If Saved = "" OrElse Generation <> UserAvatarGeneration Then Return
+                Dim Face As ImageSource = UserAvatarLoadImage(Saved)
+                If Face Is Nothing Then Return
+                RunInUi(
+                Sub()
+                    If Generation = UserAvatarGeneration Then ItemMyAccount.AvatarSource = Face
+                End Sub)
+            Catch ex As Exception
+                Logger.Info("加载主界面 QQ 头像失败：" & ex.Message)
+            End Try
+        End Sub, "User Avatar QQ")
+    End Sub
+
+#End Region
+
 
 #Region "页面切换"
 

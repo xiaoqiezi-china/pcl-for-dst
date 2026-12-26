@@ -9,6 +9,7 @@ Public Class PageLoginDstMode
 
     '点击头像进入「我的 → 统计」。
     Private Sub PanAvatar_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        PageMyLeft.DismissToolTipBeforeNavigation(PanAvatar)
         PageMyLeft.OpenStatisticsPage()
     End Sub
 

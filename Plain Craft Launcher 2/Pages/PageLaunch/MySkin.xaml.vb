@@ -54,6 +54,8 @@ Public Class MySkin
         AniStart(AaScaleTransform(Me, 1 - CType(Me.RenderTransform, ScaleTransform).ScaleX, 60,, New AniEaseOutFluent), "Skin Scale")
         If IsSkinMouseDown Then
             IsSkinMouseDown = False
+            '先用切换中的页面关闭提示浮层，再让调用方进入我的页面。
+            PageMyLeft.DismissToolTipBeforeNavigation(Me)
             RaiseEvent Click(sender, e)
         End If
     End Sub

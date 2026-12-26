@@ -6,6 +6,7 @@ Public Class PageLoginQq
 
     '点击头像进入「我的 → 统计」。
     Private Sub PanQqAvatar_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs)
+        PageMyLeft.DismissToolTipBeforeNavigation(PanQqAvatar)
         PageMyLeft.OpenStatisticsPage()
     End Sub
 

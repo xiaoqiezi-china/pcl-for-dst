@@ -136,6 +136,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <local:MyCard x:Name="CardMusic" Grid.Row="0" Grid.Column="0" Margin="0,0,0,14" Title="音乐播放器" UseAnimation="False">
@@ -423,6 +424,11 @@
                                    MaxWidth="112" TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Bottom" Text="" />
                     </Grid>
                 </StackPanel>
+            </local:MyCard>
+
+            <!-- 游戏悬浮窗：功能内容尚未加入，先保留与其他卡片相同的原生占位。 -->
+            <local:MyCard x:Name="CardGameOverlay" Grid.Row="3" Grid.Column="0" Margin="0,0,0,14" Title="游戏悬浮窗" UseAnimation="False">
+                <Grid Margin="18,34,18,16" Height="64" />
             </local:MyCard>
 
         </Grid>

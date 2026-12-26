@@ -10,6 +10,7 @@ Public Class PageLoginMsSkin
 
     '点击头像进入「我的 → 统计」。
     Private Sub BtnMy_Click(sender As Object, e As MouseButtonEventArgs)
+        PageMyLeft.DismissToolTipBeforeNavigation(TryCast(sender, FrameworkElement))
         PageMyLeft.OpenStatisticsPage()
     End Sub
 

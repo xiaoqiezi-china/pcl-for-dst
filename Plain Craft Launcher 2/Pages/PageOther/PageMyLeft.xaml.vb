@@ -31,6 +31,33 @@ Public Class PageMyLeft
     End Sub
 
     ''' <summary>
+    ''' 在页面切换前立即关闭指定入口的气泡，并在它重新进入界面或再次悬停时恢复，避免浮层跟随旧坐标闪动。
+    ''' </summary>
+    Public Shared Sub DismissToolTipBeforeNavigation(Element As FrameworkElement)
+        If Element Is Nothing Then Return
+        Dim Original As Object = Element.ToolTip
+        If Original Is Nothing Then Return
+        Dim Tip As ToolTip = TryCast(Original, ToolTip)
+        If Tip IsNot Nothing Then Tip.IsOpen = False
+        Dim WasEnabled As Boolean = ToolTipService.GetIsEnabled(Element)
+        Element.ToolTip = Nothing
+        ToolTipService.SetIsEnabled(Element, False)
+        Dim RestoreHandler As RoutedEventHandler = Nothing
+        Dim EnterHandler As MouseEventHandler = Nothing
+        Dim Restore As Action =
+            Sub()
+                RemoveHandler Element.Loaded, RestoreHandler
+                RemoveHandler Element.MouseEnter, EnterHandler
+                If Element.ToolTip Is Nothing Then Element.ToolTip = Original
+                ToolTipService.SetIsEnabled(Element, WasEnabled)
+            End Sub
+        RestoreHandler = Sub(sender As Object, e As RoutedEventArgs) Restore()
+        EnterHandler = Sub(sender As Object, e As MouseEventArgs) Restore()
+        AddHandler Element.Loaded, RestoreHandler
+        AddHandler Element.MouseEnter, EnterHandler
+    End Sub
+
+    ''' <summary>
     ''' 进入「我的」并落在账号分类。遵循功能隐藏开关，是主界面各头像入口共用的导航方式。
     ''' </summary>
     Public Shared Function OpenMyPage() As Boolean
