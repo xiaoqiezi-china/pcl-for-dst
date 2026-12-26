@@ -1,4 +1,5 @@
 Imports System.IO.Compression
+Imports System.Security.Cryptography
 
 ''' <summary>
 ''' GTNH 2.9.3 CurseForge 官方包自带的运行配置。
@@ -23,11 +24,12 @@ Public Class GtnhLibraryPatch
     Public Add As New JArray
 End Class
 
-''' <summary>包内随附、需要从实例覆写目录放入全局 Maven 仓库的运行库。</summary>
+''' <summary>包内随附、由安装器直接写入全局 Maven 仓库的运行库。内容在归档关闭前读入，不依赖实例覆写文件是否已解压。</summary>
 Public Class GtnhBundledLibrary
     Public Name As String = ""
-    Public SourceRelative As String = ""
     Public MavenRelative As String = ""
+    Public Content As Byte()
+    Public Sha1 As String = ""
 End Class
 
 ''' <summary>
@@ -215,9 +217,18 @@ Public Module ModGtnh
                 Dim Entry = Archive.GetEntry(EntryPath)
                 If Entry Is Nothing Then Entry = Archive.Entries.FirstOrDefault(Function(candidate) candidate.FullName.Equals(EntryPath, StringComparison.OrdinalIgnoreCase))
                 If Entry Is Nothing OrElse Entry.Length <= 0 Then Throw New Exception("GTNH 随包运行库缺失：" & EntryPath)
-                Dim RelativePath As String = Entry.FullName.Substring(ArchiveLibrariesRoot.Length)
                 If Profile.BundledLibraries.Any(Function(existing) existing.Name.Equals(Name, StringComparison.OrdinalIgnoreCase)) Then Continue For
-                Profile.BundledLibraries.Add(New GtnhBundledLibrary With {.Name = Name, .SourceRelative = "libraries/" & RelativePath, .MavenRelative = MavenRelative})
+                Dim Content As Byte()
+                Using Stream = Entry.Open(), Buffer As New MemoryStream()
+                    Stream.CopyTo(Buffer)
+                    Content = Buffer.ToArray()
+                End Using
+                If Content.Length = 0 Then Throw New Exception("GTNH 随包运行库为空：" & EntryPath)
+                Dim Digest As String
+                Using Algorithm = SHA1.Create()
+                    Digest = BitConverter.ToString(Algorithm.ComputeHash(Content)).Replace("-", "").ToLowerInvariant()
+                End Using
+                Profile.BundledLibraries.Add(New GtnhBundledLibrary With {.Name = Name, .MavenRelative = MavenRelative, .Content = Content, .Sha1 = Digest})
             End If
             Result.Add(Library.DeepClone())
         Next
@@ -270,27 +281,27 @@ Public Module ModGtnh
     End Sub
 
     ''' <summary>
-    ''' 合并游戏版本后写入 GTNH 的独立启动链：随包运行库、LWJGL3 库、主类、JVM 参数与 Java 要求。
+    ''' 合并游戏版本后写入 GTNH 的独立启动链：由安装器落盘随包运行库，再写入 LWJGL3 库、主类、JVM 参数与 Java 要求。
     ''' </summary>
-    Public Sub ApplyGtnhRuntimeProfile(VersionFolder As String, Json As JObject, Profile As GtnhRuntimeProfile)
+    Public Sub ApplyGtnhRuntimeProfile(Json As JObject, Profile As GtnhRuntimeProfile)
         If Profile Is Nothing Then Return
         Dim Libraries = TryCast(Json("libraries"), JArray)
         If Libraries Is Nothing Then Throw New Exception("GTNH 安装后缺少支持库列表，无法配置运行环境")
 
-        ' 先落盘随包运行库，并补全它们的 Maven 元数据，后续支持库下载可直接校验并复用。
+        ' CurseForge 的 GTNH 包用定制启动链读取运行库；解压覆写文件与游戏安装并行，运行库不能等那里的副本。
+        ' 安装器在解析清单时已从归档读出内容，这里直接校验并写入全局 Maven 目录，再补全版本 JSON 的元数据。
         Dim BundledByName As New Dictionary(Of String, GtnhBundledLibrary)(StringComparer.OrdinalIgnoreCase)
+        Dim LibraryRoot As String = McFolderSelected & "libraries\"
         For Each Bundled In Profile.BundledLibraries
-            Dim SourceRelative As String = Bundled.SourceRelative.Replace("/"c, "\"c)
-            Dim SourcePath As String = Path.Combine(VersionFolder, SourceRelative)
-            If Not PathUtils.IsParentOf(VersionFolder, SourcePath) Then Throw New Exception("GTNH 随包运行库路径超出了实例目录：" & Bundled.SourceRelative)
-            If Not FileUtils.Exists(SourcePath) Then Throw New Exception("GTNH 安装后找不到随包运行库：" & Bundled.SourceRelative)
-            Dim SourceHash As String = CryptographyUtils.ComputeFileHash(SourcePath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant()
-            Dim TargetPath As String = McFolderSelected & "libraries\" & Bundled.MavenRelative.Replace("/"c, "\"c)
-            If Not PathUtils.IsParentOf(McFolderSelected & "libraries\", TargetPath) Then Throw New Exception("GTNH 随包运行库的目标路径无效：" & Bundled.MavenRelative)
+            If Bundled.Content Is Nothing OrElse Bundled.Content.Length = 0 OrElse Bundled.Sha1 = "" Then Throw New Exception("GTNH 随包运行库内容无效：" & Bundled.Name)
+            Dim TargetPath As String = LibraryRoot & Bundled.MavenRelative.Replace("/"c, "\"c)
+            If Not PathUtils.IsParentOf(LibraryRoot, TargetPath) Then Throw New Exception("GTNH 随包运行库的目标路径无效：" & Bundled.MavenRelative)
             DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetPath))
-            If Not FileUtils.Exists(TargetPath) OrElse CryptographyUtils.ComputeFileHash(TargetPath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant() <> SourceHash Then
-                FileUtils.Copy(SourcePath, TargetPath)
-                Logger.Info($"GTNH 随包运行库已放入全局支持库目录：{Bundled.Name} → {TargetPath}")
+            Dim NeedsWrite As Boolean = True
+            If FileUtils.Exists(TargetPath) AndAlso CryptographyUtils.ComputeFileHash(TargetPath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant() = Bundled.Sha1 Then NeedsWrite = False
+            If NeedsWrite Then
+                FileUtils.Write(TargetPath, Bundled.Content)
+                Logger.Info($"GTNH 安装器已写入运行库：{Bundled.Name} → {TargetPath}（SHA-1 {Bundled.Sha1}）")
             End If
             BundledByName(Bundled.Name) = Bundled
         Next
@@ -308,7 +319,6 @@ Public Module ModGtnh
             If Library Is Nothing Then Continue For
             Dim Bundled As GtnhBundledLibrary = Nothing
             If Not BundledByName.TryGetValue(If(Library("name")?.ToString(), ""), Bundled) Then Continue For
-            Dim SourcePath As String = Path.Combine(VersionFolder, Bundled.SourceRelative.Replace("/"c, "\"c))
             Dim Downloads = TryCast(Library("downloads"), JObject)
             If Downloads Is Nothing Then
                 Downloads = New JObject
@@ -320,8 +330,8 @@ Public Module ModGtnh
                 Downloads("artifact") = Artifact
             End If
             Artifact("path") = Bundled.MavenRelative
-            Artifact("sha1") = CryptographyUtils.ComputeFileHash(SourcePath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant()
-            Artifact("size") = FileUtils.GetInfo(SourcePath).Length
+            Artifact("sha1") = Bundled.Sha1
+            Artifact("size") = CLng(Bundled.Content.LongLength)
         Next
 
         Json("mainClass") = Profile.MainClass

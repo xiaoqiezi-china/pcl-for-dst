@@ -370,7 +370,8 @@ Public Module ModModpack
             .NewInstanceName = InstanceName, .InstanceFolder = VersionFolder, .Components = Target, .GtnhProfile = GtnhProfile})
         '构造总加载器
         Dim Loaders As New List(Of LoaderBase)
-        Loaders.Add(New LoaderCombo(Of String)("整合包安装", InstallLoaders) With {.Show = False, .Block = False, .ProgressWeight = InstallLoaders.Sum(Function(l) l.ProgressWeight)})
+        'GTNH 的随包运行库与配置来自归档本身：必须等覆写文件解压、复制和全部下载完成，再合并版本并写入运行库
+        Loaders.Add(New LoaderCombo(Of String)("整合包安装", InstallLoaders) With {.Show = False, .Block = GtnhProfile IsNot Nothing, .ProgressWeight = InstallLoaders.Sum(Function(l) l.ProgressWeight)})
         Loaders.Add(New LoaderCombo(Of String)("游戏安装", MergeLoaders) With {.Show = False, .ProgressWeight = MergeLoaders.Sum(Function(l) l.ProgressWeight)})
         Loaders.Add(New LoaderTask(Of String, String)("最终整理文件",
         Sub(Task As LoaderTask(Of String, String))

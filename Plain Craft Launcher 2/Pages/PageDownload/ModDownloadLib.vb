@@ -1951,7 +1951,7 @@ Retry:
         MergedJson.Remove("jar")
         Dim VersionName = PathUtils.GetLastPart(VersionFolder)
         MergedJson("id") = VersionName
-        If GtnhProfile IsNot Nothing Then ApplyGtnhRuntimeProfile(VersionFolder, MergedJson, GtnhProfile)
+        If GtnhProfile IsNot Nothing Then ApplyGtnhRuntimeProfile(MergedJson, GtnhProfile)
         '保存
         FileUtils.Write(Path.Combine(VersionFolder, VersionName & ".json"), MergedJson.ToString())
         Logger.Info($"版本合并 {VersionName} 完成")
