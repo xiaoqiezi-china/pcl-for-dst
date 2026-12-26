@@ -338,18 +338,24 @@ Friend Module DstGameOverlay
                 HideFollowOverlay()
                 Return
             End If
+            '非游戏窗口获得焦点不会隐藏：只要还有被跟踪游戏的可见、未最小化窗口就继续显示。
+            '先跟最后锁定的游戏；它被最小化时改用任意仍在前台的受跟踪游戏窗口，全部最小化/隐藏才隐藏。
             Dim GameWindow = FindGameWindowForPid(_LockedPid)
             If GameWindow = IntPtr.Zero OrElse IsIconic(GameWindow) Then
-                HideFollowOverlay()
-                Return
+                GameWindow = IntPtr.Zero
+                For Each Session In Sessions
+                    Dim Candidate = FindGameWindowForPid(Session.Pid)
+                    If Candidate <> IntPtr.Zero AndAlso Not IsIconic(Candidate) Then
+                        GameWindow = Candidate
+                        Exit For
+                    End If
+                Next
+                If GameWindow = IntPtr.Zero Then
+                    HideFollowOverlay()
+                    Return
+                End If
             End If
             Dim OverlayHandle = New WindowInteropHelper(_Window).Handle
-            '无激活样式生效时前台仍是游戏；即使系统短暂把前台给悬浮窗（用户正在点选/拖动），也不应误判为离开游戏。
-            '要求是这扇被锁定的实际游戏窗口在前台，而不是同进程的任意辅助窗口。
-            If FgWindow <> GameWindow AndAlso FgWindow <> OverlayHandle Then
-                HideFollowOverlay()
-                Return
-            End If
             _Window.Topmost = False
             If Not _Window.IsVisible OrElse _Window.IsExitAnimating Then
                 _Window.ShowAnimated()
@@ -370,7 +376,7 @@ Friend Module DstGameOverlay
     Private Function FindGameWindowForPid(ProcessId As Integer) As IntPtr
         '该进程拥有当前前台窗口时直接采用它；否则选面积最大的可见顶层窗口（通常是游戏主窗口）。
         Dim Foreground = GetForegroundWindow()
-        If Foreground <> IntPtr.Zero AndAlso IsWindowVisible(Foreground) AndAlso Not IsIconic(Foreground) Then
+        If Foreground <> IntPtr.Zero AndAlso ( _Window Is Nothing OrElse Foreground <> New WindowInteropHelper(_Window).Handle ) AndAlso IsWindowVisible(Foreground) AndAlso Not IsIconic(Foreground) Then
             Dim ForegroundOwner As Integer = 0
             GetWindowThreadProcessId(Foreground, ForegroundOwner)
             If ForegroundOwner = ProcessId Then Return Foreground
@@ -382,6 +388,7 @@ Friend Module DstGameOverlay
         Return _EnumBest
     End Function
     Private Function EnumGameWindowCallback(hwnd As IntPtr, lParam As IntPtr) As Boolean
+        If _Window IsNot Nothing AndAlso hwnd = New WindowInteropHelper(_Window).Handle Then Return True
         If Not IsWindowVisible(hwnd) OrElse IsIconic(hwnd) Then Return True
         Dim OwnerPid As Integer
         GetWindowThreadProcessId(hwnd, OwnerPid)
