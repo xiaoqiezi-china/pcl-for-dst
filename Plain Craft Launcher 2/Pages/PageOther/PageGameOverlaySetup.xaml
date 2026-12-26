@@ -11,7 +11,7 @@
     </local:MyPageRight.Resources>
     <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="25,15,25,15">
-            <local:MyCard x:Name="CardGameOverlayConfig" Title="游戏时长">
+            <local:MyCard x:Name="CardGameOverlayConfig" Margin="0,0,0,15" Title="游戏时长">
                 <Grid Margin="25,40,25,22">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
