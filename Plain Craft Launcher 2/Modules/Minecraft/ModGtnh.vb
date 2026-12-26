@@ -49,9 +49,77 @@ Public Module ModGtnh
         "org.lwjgl3"
     }
 
+    ''' <summary>百科首页站点图标；版本列表标签与统计卡片共用这一张内嵌资源。</summary>
+    Public Const GtnhIconResource As String = "Icons/Gtnh.png"
+
+    ''' <summary>取得 GTNH 百科站点图标的 WPF 资源地址。</summary>
+    Public Function GetGtnhIconPath() As String
+        Return PathImage & GtnhIconResource
+    End Function
+
     ''' <summary>版本 JSON 是否由 GTNH 专用安装流程生成。</summary>
     Public Function IsGtnhRuntime(JsonObject As JObject) As Boolean
         Return JsonObject IsNot Nothing AndAlso TypeOf JsonObject(ProfileKey) Is JObject
+    End Function
+
+    ''' <summary>
+    ''' 读取已安装版本的 JSON，确认它是否带有 GTNH 专用标记。只用于统计分类，不加载整合包补丁或额外运行参数。
+    ''' 与 McInstance.JsonObject 一样会沿 inheritsFrom 取得继承的标记，保证与版本列表的 GTNH 标签一致。
+    ''' </summary>
+    Public Function IsGtnhRuntimeAtPath(VersionPath As String) As Boolean
+        Try
+            If String.IsNullOrWhiteSpace(VersionPath) Then Return False
+            Dim Root As String = PathUtils.AddSlashSuffix(VersionPath)
+            If Not DirectoryUtils.Exists(Root) Then Return False
+            Return IsGtnhRuntimeAtRoot(Root, New HashSet(Of String)(StringComparer.OrdinalIgnoreCase))
+        Catch ex As Exception
+            Logger.Warn(ex, $"读取 GTNH 版本标记失败（{VersionPath}）")
+        End Try
+        Return False
+    End Function
+
+    ''' <summary>沿版本继承链查找实际生效的标记；子版本显式写了自己的标记（即使不是对象）时不再取父版本。</summary>
+    Private Function IsGtnhRuntimeAtRoot(Root As String, Visited As HashSet(Of String)) As Boolean
+        If Not Visited.Add(PathUtils.ForCompare(Root)) Then Return False
+        Dim Json As JObject = ReadVersionJsonAtRoot(Root)
+        If Json Is Nothing Then Return False
+        If Json.ContainsKey(ProfileKey) Then Return IsGtnhRuntime(Json)
+        Dim InheritName As String = If(Json("inheritsFrom")?.Type = JTokenType.String, Json("inheritsFrom").ToString().Trim(), "")
+        If InheritName = "" OrElse InheritName = "." OrElse InheritName = ".." OrElse InheritName.IndexOfAny({"/"c, "\"c}) >= 0 Then Return False
+        Dim ParentRoot As String = PathUtils.AddSlashSuffix(Path.Combine(PathUtils.RemoveLastPart(Root), InheritName))
+        If Not DirectoryUtils.Exists(ParentRoot) Then Return False
+        Return IsGtnhRuntimeAtRoot(ParentRoot, Visited)
+    End Function
+
+    ''' <summary>找到版本自己的 JSON（没有同名文件时与版本列表一样选择带核心字段的候选文件）。</summary>
+    Private Function ReadVersionJsonAtRoot(Root As String) As JObject
+        Dim MainJson As String = Root & PathUtils.GetLastPart(Root) & ".json"
+        If FileUtils.Exists(MainJson) Then Return TryCast(FileUtils.ReadAsJson(MainJson), JObject)
+        For Each Candidate As String In DirectoryUtils.EnumerateFiles(Root, searchPattern:="*.json")
+            Try
+                Dim Json As JObject = TryCast(FileUtils.ReadAsJson(Candidate), JObject)
+                If Json Is Nothing OrElse Not Json.ContainsKey("mainClass") OrElse Not Json.ContainsKey("type") OrElse Not Json.ContainsKey("id") Then Continue For
+                Return Json
+            Catch
+                Continue For
+            End Try
+        Next
+        Return Nothing
+    End Function
+
+    ''' <summary>当前 Minecraft 目录下是否至少有一个带 GTNH 标记的版本，用于决定统计卡片是否显示（无需启动过游戏）。</summary>
+    Public Function HasInstalledGtnhRuntime() As Boolean
+        Try
+            If String.IsNullOrEmpty(McFolderSelected) Then Return False
+            Dim VersionsRoot As String = McFolderSelected & "versions\"
+            If Not DirectoryUtils.Exists(VersionsRoot) Then Return False
+            For Each Folder As String In Directory.GetDirectories(PathUtils.ForApi(VersionsRoot))
+                If IsGtnhRuntimeAtPath(PathUtils.RemoveExtendedPrefix(Folder)) Then Return True
+            Next
+        Catch ex As Exception
+            Logger.Warn(ex, "扫描已安装的 GTNH 版本失败")
+        End Try
+        Return False
     End Function
 
     ''' <summary>读取 GTNH 安装后写入版本 JSON 的 JVM 参数；非 GTNH 版本返回空列表。</summary>

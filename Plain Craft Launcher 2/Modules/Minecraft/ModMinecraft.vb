@@ -857,6 +857,7 @@ ExitDataLoad:
                 Logger.Warn(ex, $"读取版本 {Name} 的 GTNH 标识失败")
             End Try
             If IsGtnh Then
+                NewItem.BadgeIcon = GetGtnhIconPath()
                 NewItem.Badge = "GTNH"
             ElseIf ModpackSource IsNot Nothing Then
                 NewItem.Badge = "整合包"

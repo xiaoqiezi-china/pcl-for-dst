@@ -62,6 +62,19 @@ Public Module ModPlayTime
         Public Running As TimeSpan
     End Class
 
+    ''' <summary>同一类型的所有版本合并后的统计。</summary>
+    Public Class PlayTimeGtnhSummary
+        ''' <summary>各版本已结算时长与当前正在游玩时长之和。</summary>
+        Public Total As TimeSpan
+        Public LaunchCount As Integer
+        ''' <summary>各版本中最早的启动时间；旧记录未保存启动时间时为 MinValue。</summary>
+        Public FirstLaunch As Date = Date.MinValue
+        ''' <summary>各版本中最晚的启动时间；尚未记录时为 MinValue。</summary>
+        Public LastLaunch As Date = Date.MinValue
+        ''' <summary>参与合并的版本数。</summary>
+        Public VersionCount As Integer
+    End Class
+
     ''' <summary>
     ''' 统计列表中的一条版本记录。
     ''' </summary>
@@ -77,6 +90,12 @@ Public Module ModPlayTime
         ''' </summary>
         Public Total As TimeSpan
         Public LaunchCount As Integer
+        ''' <summary>该版本是否为 GTNH 类型；已删除的版本沿用最后启动时保存的分类。</summary>
+        Public IsGtnh As Boolean
+        ''' <summary>该版本第一次启动的时间（游戏进程启动时间，本机时区）；升级前的旧记录没有时为 MinValue。</summary>
+        Public FirstLaunch As Date = Date.MinValue
+        ''' <summary>该版本最近一次启动的时间（游戏进程启动时间，本机时区）；尚未记录时为 MinValue。</summary>
+        Public LastLaunch As Date = Date.MinValue
         ''' <summary>
         ''' 上一次的游玩时长。
         ''' </summary>
@@ -123,8 +142,14 @@ Public Module ModPlayTime
                 If Sessions.ContainsKey(Session.Pid) Then Return
                 Sessions(Session.Pid) = Session
             End SyncLock
-            '启动次数在打开游戏时就算一次，不等到退出结算
-            PlayTimeRegisterLaunch(Session.VersionPath, Instance.Name, Instance.Logo)
+            '启动次数、版本类型和启动时间在打开游戏时保存，不依赖版本之后仍然存在
+            Dim IsGtnh As Boolean = False
+            Try
+                IsGtnh = IsGtnhRuntime(Instance.JsonObject)
+            Catch ex As Exception
+                Logger.Warn(ex, $"识别 GTNH 版本类型失败（{Instance.Name}）")
+            End Try
+            PlayTimeRegisterLaunch(Session.VersionPath, Instance.Name, Instance.Logo, IsGtnh, Session.StartTime)
             Logger.Info($"开始统计游玩时长：PID {Session.Pid}（{Instance.Name}）")
             PlayTimeSaveRunning()
             PlayTimeEnsureHeartbeat()
@@ -179,6 +204,7 @@ Public Module ModPlayTime
     Public Sub PlayTimeInitialize()
         PlayTimeMigrateLegacyFiles()
         PlayTimeImportAllLegacy()
+        PlayTimeResolveLegacyGtnhTypes()
         Try
             Dim FilePath As String = PlayTimeRunningPath()
             If Not FileUtils.Exists(FilePath) Then Return
@@ -545,15 +571,53 @@ Public Module ModPlayTime
     End Sub
 
     ''' <summary>
-    ''' 打开游戏时就把启动次数加一。
+    ''' 为升级前已有的记录补充类型：仅在当前安装目录仍带有 GTNH 标记时写入，不猜测已删除或损坏的版本。
+    ''' 已由启动流程记录的类型不会被覆盖。
     ''' </summary>
-    Private Sub PlayTimeRegisterLaunch(VersionPath As String, Name As String, Logo As String)
+    Public Sub PlayTimeResolveLegacyGtnhTypes()
+        Try
+            SyncLock StatsLock
+                Dim Stats As JObject = PlayTimeLoadStats()
+                Dim Changed As Boolean = False
+                For Each Pair As KeyValuePair(Of String, JToken) In CType(Stats("Versions"), JObject)
+                    Dim Entry As JObject = TryCast(Pair.Value, JObject)
+                    If Entry Is Nothing OrElse Entry("IsGtnh") IsNot Nothing Then Continue For
+                    Dim VersionPath As String = If(Entry("Path") Is Nothing, "", Entry("Path").ToString)
+                    If String.IsNullOrEmpty(VersionPath) OrElse Not DirectoryUtils.Exists(VersionPath) Then Continue For
+                    If IsGtnhRuntimeAtPath(VersionPath) Then
+                        Entry("IsGtnh") = True
+                        Changed = True
+                    End If
+                Next
+                If Changed Then PlayTimeSaveStats(Stats)
+            End SyncLock
+        Catch ex As Exception
+            Logger.Warn(ex, "补充旧统计记录的 GTNH 类型失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 打开游戏时就把启动次数加一，并保存版本类型与首次、最近一次启动时间。
+    ''' </summary>
+    Private Sub PlayTimeRegisterLaunch(VersionPath As String, Name As String, Logo As String, IsGtnh As Boolean, StartTime As Date)
+        If StartTime = Date.MinValue Then StartTime = Date.Now
         SyncLock StatsLock
             Dim Stats As JObject = PlayTimeLoadStats()
             Dim Entry As JObject = PlayTimeEnsureEntry(Stats, VersionPath)
             If Not String.IsNullOrEmpty(Name) Then Entry("Name") = Name
             If Not String.IsNullOrEmpty(Logo) Then Entry("Logo") = Logo
-            Entry("LaunchCount") = PlayTimeGetInt(Entry("LaunchCount"), 0) + 1
+            Dim PreviousCount As Integer = PlayTimeGetInt(Entry("LaunchCount"), 0)
+            Dim FirstLaunch As Date = PlayTimeParseTime(If(Entry("FirstLaunchTime") Is Nothing, "", Entry("FirstLaunchTime").ToString))
+            Dim LastLaunch As Date = PlayTimeParseTime(If(Entry("LastLaunchTime") Is Nothing, "", Entry("LastLaunchTime").ToString))
+            '旧记录只有启动次数而没有启动时间时，不把升级后的第一次启动冒充为历史首次启动。
+            If FirstLaunch = Date.MinValue Then
+                If PreviousCount = 0 Then Entry("FirstLaunchTime") = PlayTimeToTimeString(StartTime)
+            ElseIf StartTime < FirstLaunch Then
+                Entry("FirstLaunchTime") = PlayTimeToTimeString(StartTime)
+            End If
+            If LastLaunch = Date.MinValue OrElse StartTime > LastLaunch Then Entry("LastLaunchTime") = PlayTimeToTimeString(StartTime)
+            Entry("LaunchCount") = PreviousCount + 1
+            Entry("IsGtnh") = IsGtnh
             PlayTimeSaveStats(Stats)
         End SyncLock
     End Sub
@@ -617,6 +681,9 @@ Public Module ModPlayTime
                         .Logo = If(Entry("Logo") Is Nothing, "", Entry("Logo").ToString),
                         .Total = TimeSpan.FromSeconds(PlayTimeEntryTotal(Entry)),
                         .LaunchCount = PlayTimeGetInt(Entry("LaunchCount"), 0),
+                        .IsGtnh = PlayTimeGetBool(Entry("IsGtnh"), False),
+                        .FirstLaunch = PlayTimeParseTime(If(Entry("FirstLaunchTime") Is Nothing, "", Entry("FirstLaunchTime").ToString)),
+                        .LastLaunch = PlayTimeParseTime(If(Entry("LastLaunchTime") Is Nothing, "", Entry("LastLaunchTime").ToString)),
                         .Last = TimeSpan.FromSeconds(PlayTimeGetDouble(Entry("LastSeconds"), 0))
                     }
                     If String.IsNullOrEmpty(Item.Name) Then
@@ -652,14 +719,36 @@ Public Module ModPlayTime
     End Function
 
     ''' <summary>
+    ''' 合并所有 GTNH 类型的版本：总时长含当前进行中的会话，启动时间为各版本中最早 / 最晚的一次。
+    ''' </summary>
+    Public Function PlayTimeSummarizeGtnh(Entries As IEnumerable(Of PlayTimeEntry)) As PlayTimeGtnhSummary
+        Dim Summary As New PlayTimeGtnhSummary
+        If Entries Is Nothing Then Return Summary
+        For Each Entry As PlayTimeEntry In Entries
+            If Entry Is Nothing OrElse Not Entry.IsGtnh Then Continue For
+            Summary.VersionCount += 1
+            Summary.Total += Entry.TotalWithRunning
+            Summary.LaunchCount += Entry.LaunchCount
+            If Entry.FirstLaunch <> Date.MinValue AndAlso (Summary.FirstLaunch = Date.MinValue OrElse Entry.FirstLaunch < Summary.FirstLaunch) Then Summary.FirstLaunch = Entry.FirstLaunch
+            If Entry.LastLaunch <> Date.MinValue AndAlso (Summary.LastLaunch = Date.MinValue OrElse Entry.LastLaunch > Summary.LastLaunch) Then Summary.LastLaunch = Entry.LastLaunch
+        Next
+        Return Summary
+    End Function
+
+    ''' <summary>
     ''' 删除某个版本的游玩时长记录。只是清理统计信息，不影响版本本身。
     ''' 若该版本正在游玩，删除后会立即按当前这一局重新建立记录，退出时照常结算。
     ''' </summary>
     Public Sub PlayTimeDelete(VersionPath As String)
         Dim RunningCount As Integer = 0
+        Dim FirstRunning As Date = Date.MinValue
+        Dim LastRunning As Date = Date.MinValue
         SyncLock RunningLock
             For Each Session In Sessions.Values
-                If PathUtils.IsSame(Session.VersionPath, VersionPath) Then RunningCount += 1
+                If Not PathUtils.IsSame(Session.VersionPath, VersionPath) Then Continue For
+                RunningCount += 1
+                If FirstRunning = Date.MinValue OrElse Session.StartTime < FirstRunning Then FirstRunning = Session.StartTime
+                If LastRunning = Date.MinValue OrElse Session.StartTime > LastRunning Then LastRunning = Session.StartTime
             Next
         End SyncLock
         SyncLock StatsLock
@@ -671,10 +760,18 @@ Public Module ModPlayTime
                                          OldEntry("Name").ToString, PathUtils.GetLastPart(VersionPath))
             Dim EntryLogo As String = If(OldEntry IsNot Nothing AndAlso OldEntry("Logo") IsNot Nothing,
                                          OldEntry("Logo").ToString, "")
+            Dim EntryIsGtnh As Boolean? = Nothing
+            If OldEntry IsNot Nothing AndAlso OldEntry("IsGtnh") IsNot Nothing Then
+                Try
+                    EntryIsGtnh = OldEntry("IsGtnh").Value(Of Boolean)()
+                Catch
+                    EntryIsGtnh = Nothing
+                End Try
+            End If
             Versions.Remove(Key)
             If RunningCount > 0 Then
-                '正在游玩的版本：删除后立即按当前正在运行的会话重新建立统计信息
-                Versions(Key) = New JObject From {
+                '正在游玩的版本：删除后立即按当前正在运行的会话重新建立统计信息，分类与本次启动时间随当前会话保留。
+                Dim Fresh As New JObject From {
                     {"Name", EntryName},
                     {"Logo", EntryLogo},
                     {"Path", VersionPath},
@@ -683,6 +780,16 @@ Public Module ModPlayTime
                     {"LastSeconds", 0},
                     {"LastEndTime", ""}
                 }
+                If EntryIsGtnh.HasValue Then
+                    Fresh("IsGtnh") = EntryIsGtnh.Value
+                ElseIf IsGtnhRuntimeAtPath(VersionPath) Then
+                    Fresh("IsGtnh") = True
+                End If
+                If FirstRunning <> Date.MinValue Then
+                    Fresh("FirstLaunchTime") = PlayTimeToTimeString(FirstRunning)
+                    Fresh("LastLaunchTime") = PlayTimeToTimeString(LastRunning)
+                End If
+                Versions(Key) = Fresh
             End If
             PlayTimeSaveStats(Stats)
         End SyncLock
@@ -706,6 +813,15 @@ Public Module ModPlayTime
         If Token Is Nothing Then Return DefaultValue
         Try
             Return Token.Value(Of Double)()
+        Catch
+            Return DefaultValue
+        End Try
+    End Function
+
+    Private Function PlayTimeGetBool(Token As JToken, DefaultValue As Boolean) As Boolean
+        If Token Is Nothing Then Return DefaultValue
+        Try
+            Return Token.Value(Of Boolean)()
         Catch
             Return DefaultValue
         End Try

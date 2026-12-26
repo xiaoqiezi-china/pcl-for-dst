@@ -207,39 +207,93 @@ Public Class MyListItem
         Set(value As String)
             If _Badge = value Then Return
             _Badge = value
-            If String.IsNullOrWhiteSpace(value) Then
-                If _BadgePanel IsNot Nothing Then
-                    PanTitleRow.Children.Remove(_BadgePanel)
-                    _BadgePanel = Nothing
-                End If
-                ColumnBadge.Width = New GridLength(0)
-                Return
-            End If
-            If _BadgePanel Is Nothing Then
-                Dim Lab As New TextBlock With {
-                    .FontSize = 10.5,
-                    .IsHitTestVisible = False,
-                    .VerticalAlignment = VerticalAlignment.Center
-                }
-                Lab.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushWhite")
-                Dim Panel As New Border With {
-                    .CornerRadius = New CornerRadius(4),
-                    .Padding = New Thickness(6, 0, 6, 1),
-                    .VerticalAlignment = VerticalAlignment.Center,
-                    .Margin = New Thickness(6, 0, 0, 0),
-                    .IsHitTestVisible = False,
-                    .Child = Lab
-                }
-                Panel.SetResourceReference(Border.BackgroundProperty, "ColorBrush3")
-                SetColumn(Panel, 1)
-                PanTitleRow.Children.Add(Panel)
-                _BadgePanel = Panel
-            End If
-            CType(_BadgePanel.Child, TextBlock).Text = value
+            UpdateBadge()
         End Set
     End Property
     Private _Badge As String = ""
+
+    ''' <summary>
+    ''' 标识文字左侧的 14 像素位图图标，例如 GTNH 的站点图标。留空时只显示文字。
+    ''' </summary>
+    Public Property BadgeIcon As String
+        Get
+            Return _BadgeIcon
+        End Get
+        Set(value As String)
+            If _BadgeIcon = value Then Return
+            _BadgeIcon = If(value, "")
+            UpdateBadge()
+        End Set
+    End Property
+    Private _BadgeIcon As String = ""
     Private _BadgePanel As Border = Nothing
+    Private _BadgeImage As MyImage = Nothing
+    Private _BadgeLabel As TextBlock = Nothing
+
+    ''' <summary>同步文字和图标；两者都为空时移除标识，让标题恢复完整的自适应宽度。</summary>
+    Private Sub UpdateBadge()
+        Dim HasText As Boolean = Not String.IsNullOrWhiteSpace(_Badge)
+        Dim HasIcon As Boolean = Not String.IsNullOrWhiteSpace(_BadgeIcon)
+        If Not HasText AndAlso Not HasIcon Then
+            If _BadgePanel IsNot Nothing Then
+                PanTitleRow.Children.Remove(_BadgePanel)
+                _BadgePanel = Nothing
+                _BadgeImage = Nothing
+                _BadgeLabel = Nothing
+            End If
+            ColumnBadge.Width = New GridLength(0)
+            UpdateTitleLimit()
+            Return
+        End If
+        If _BadgePanel Is Nothing Then
+            _BadgeLabel = New TextBlock With {
+                .FontSize = 10.5,
+                .IsHitTestVisible = False,
+                .VerticalAlignment = VerticalAlignment.Center
+            }
+            _BadgeLabel.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushWhite")
+            Dim Content As New StackPanel With {
+                .Orientation = Orientation.Horizontal,
+                .VerticalAlignment = VerticalAlignment.Center
+            }
+            Content.Children.Add(_BadgeLabel)
+            Dim Panel As New Border With {
+                .CornerRadius = New CornerRadius(4),
+                .Padding = New Thickness(6, 0, 6, 1),
+                .VerticalAlignment = VerticalAlignment.Center,
+                .Margin = New Thickness(6, 0, 0, 0),
+                .IsHitTestVisible = False,
+                .Child = Content
+            }
+            Panel.SetResourceReference(Border.BackgroundProperty, "ColorBrush3")
+            SetColumn(Panel, 1)
+            PanTitleRow.Children.Add(Panel)
+            _BadgePanel = Panel
+        End If
+        Dim Stack = CType(_BadgePanel.Child, StackPanel)
+        If HasIcon Then
+            If _BadgeImage Is Nothing Then
+                _BadgeImage = New MyImage With {
+                    .Width = 14, .Height = 14,
+                    .Stretch = Stretch.Uniform,
+                    .VerticalAlignment = VerticalAlignment.Center,
+                    .IsHitTestVisible = False,
+                    .Source = _BadgeIcon
+                }
+                RenderOptions.SetBitmapScalingMode(_BadgeImage, BitmapScalingMode.HighQuality)
+                Stack.Children.Insert(0, _BadgeImage)
+            Else
+                _BadgeImage.Source = _BadgeIcon
+            End If
+            _BadgeImage.Visibility = Visibility.Visible
+        ElseIf _BadgeImage IsNot Nothing Then
+            _BadgeImage.Visibility = Visibility.Collapsed
+        End If
+        _BadgeLabel.Text = _Badge
+        _BadgeLabel.Visibility = If(HasText, Visibility.Visible, Visibility.Collapsed)
+        _BadgeLabel.Margin = If(HasIcon, New Thickness(4, 0, 0, 0), New Thickness(0))
+        UpdateTitleLimit()
+    End Sub
 
     ''' <summary>
     ''' 限制标题宽度，给标识让位。
@@ -274,9 +328,10 @@ Public Class MyListItem
             If _BadgePanel IsNot Nothing Then
                 If _BadgePanel.ActualWidth > 0 Then
                     BadgeWidth = _BadgePanel.ActualWidth + _BadgePanel.Margin.Left + _BadgePanel.Margin.Right
-                ElseIf _BadgePanel.Child IsNot Nothing Then
-                    '标识刚创建还没布局，先用字宽估算
-                    BadgeWidth = GetBadgeReserve(CType(_BadgePanel.Child, TextBlock).Text)
+                Else
+                    '标识刚创建还没布局，先按字号与图标宽度估算
+                    Dim HasIcon As Boolean = _BadgeImage IsNot Nothing AndAlso _BadgeImage.Visibility = Visibility.Visible
+                    BadgeWidth = GetBadgeReserve(_BadgeLabel.Text, HasIcon)
                 End If
             End If
             Dim Limit As Double = Total - Used - BadgeWidth
@@ -291,15 +346,15 @@ Public Class MyListItem
         End Try
     End Sub
 
-    ''' <summary>按文字估算标识宽度（字体 10.5，中文字宽约等于字号）。</summary>
-    Private Shared Function GetBadgeReserve(Text As String) As Double
+    ''' <summary>按文字估算标识宽度（字体 10.5，中文字宽约等于字号），存在图标时加上图标与间距。</summary>
+    Private Shared Function GetBadgeReserve(Text As String, HasIcon As Boolean) As Double
         Dim Width As Double = 0
         If Not String.IsNullOrEmpty(Text) Then
             For Each C As Char In Text
                 Width += If(AscW(C) > 255, 10.5, 6.2)
             Next
         End If
-        Return Width + 18
+        Return Width + 18 + If(HasIcon, 18.0, 0.0)
     End Function
 
     '常驻按钮

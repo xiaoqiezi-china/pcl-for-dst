@@ -20,6 +20,10 @@ Public Class PageMy
     ''' 多选时保存被选中版本的路径。
     ''' </summary>
     Private ReadOnly SelectedPaths As New HashSet(Of String)
+    ''' <summary>最近一次检查已安装 GTNH 版本的时间；用于安装完成后无需重启即可显示卡片。</summary>
+    Private LastGtnhScanAt As Date = Date.MinValue
+    ''' <summary>没有已分类记录时，当前目录是否扫描到 GTNH 版本。</summary>
+    Private HasInstalledGtnh As Boolean = False
 
     '衣柜
     ''' <summary>
@@ -108,6 +112,7 @@ Public Class PageMy
         BtnActionWalk.ToolTip = "走路"
         BtnActionRun.ToolTip = "跑步"
         BtnActionWave.ToolTip = "挥手"
+        GtnhIcon.Source = New MyBitmap(GetGtnhIconPath())
         SetWardrobeAction(MySkin3D.PreviewAction.Idle)
         RefreshAccount()
         RefreshStatistics(Rebuild:=True)
@@ -175,11 +180,12 @@ Public Class PageMy
 #Region "统计"
 
     ''' <summary>
-    ''' 刷新总游戏时长与各版本时长列表。Rebuild 为 False 时只更新文字，避免列表项被反复重建。
+    ''' 刷新 GTNH 汇总、总游戏时长与各版本时长列表。Rebuild 为 False 时只更新文字，避免列表项被反复重建。
     ''' </summary>
     Private Sub RefreshStatistics(Rebuild As Boolean)
-        '把还在旧格式里的记录迁移到总表
+        '把还在旧格式里的记录迁移到总表；打开或重新进入统计页时，为仍安装着的旧 GTNH 记录补上类型。
         PlayTimeImportAllLegacy()
+        If Rebuild Then PlayTimeResolveLegacyGtnhTypes()
         Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAll()
         Dim Total As TimeSpan = TimeSpan.Zero
         For Each Entry In Entries
@@ -187,6 +193,21 @@ Public Class PageMy
         Next
         LabTotalPlayTime.Text = PlayTimeFormat(Total)
         LabTotalPlayTimeHint.Text = $"已统计 {Entries.Count} 个版本"
+
+        '汇总所有带有 GTNH 类型的记录。还没启动过的新安装版本没有记录，但仍需显示零值卡片。
+        Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
+        If Gtnh.VersionCount = 0 AndAlso (Rebuild OrElse LastGtnhScanAt = Date.MinValue OrElse (Date.Now - LastGtnhScanAt).TotalSeconds >= 3) Then
+            HasInstalledGtnh = HasInstalledGtnhRuntime()
+            LastGtnhScanAt = Date.Now
+        End If
+        Dim ShowGtnhCard As Boolean = Gtnh.VersionCount > 0 OrElse HasInstalledGtnh
+        CardGtnh.Visibility = If(ShowGtnhCard, Visibility.Visible, Visibility.Collapsed)
+        If ShowGtnhCard Then
+            LabGtnhTotal.Text = PlayTimeFormat(Gtnh.Total)
+            LabGtnhLaunchCount.Text = $"启动次数  {Gtnh.LaunchCount} 次"
+            LabGtnhLastLaunch.Text = "最后一次启动  " & FormatGtnhLaunchTime(Gtnh.LastLaunch)
+            LabGtnhFirstLaunch.Text = "第一次启动  " & FormatGtnhLaunchTime(Gtnh.FirstLaunch)
+        End If
 
         Dim StructureChanged As Boolean = PlayTimeRows.Count <> Entries.Count
         If Not StructureChanged Then
@@ -254,6 +275,12 @@ Public Class PageMy
         Next
         RefreshSelectBar()
     End Sub
+
+    ''' <summary>旧记录未保存启动时间时明确显示暂无记录，不用计时或最后结束时间代替。</summary>
+    Private Function FormatGtnhLaunchTime(Value As Date) As String
+        If Value = Date.MinValue Then Return "暂无记录"
+        Return Value.ToString("yyyy-MM-dd HH:mm:ss", Globalization.CultureInfo.InvariantCulture)
+    End Function
 
     Private Function PlayTimeEntryInfo(Entry As ModPlayTime.PlayTimeEntry) As String
         Dim Parts As New List(Of String)
