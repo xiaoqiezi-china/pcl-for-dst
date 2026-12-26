@@ -34,6 +34,8 @@ Public Class WindowGameOverlay
 
     Private ReadOnly DurationTimer As DispatcherTimer
     Private ReadOnly RgbTimer As DispatcherTimer
+    Private ReadOnly OverlayContextMenu As ContextMenu
+    Private Const OverallZoomWheelStep As Integer = 5
     Private Const RgbRefreshMilliseconds As Integer = 33
     Private Const RgbCycleSeconds As Double = 4.8
     Private ReadOnly RgbGradient As New LinearGradientBrush With {
@@ -227,6 +229,12 @@ Public Class WindowGameOverlay
         AddHandler LayoutRoot.MouseMove, AddressOf LayoutRoot_MouseMove
         AddHandler LayoutRoot.MouseLeftButtonUp, AddressOf LayoutRoot_MouseLeftButtonUp
         AddHandler LayoutRoot.LostMouseCapture, AddressOf LayoutRoot_LostMouseCapture
+        AddHandler LayoutRoot.PreviewMouseWheel, AddressOf LayoutRoot_PreviewMouseWheel
+        OverlayContextMenu = New ContextMenu
+        Dim SettingsMenuItem As New MenuItem With {.Header = "设置"}
+        AddHandler SettingsMenuItem.Click, AddressOf OverlaySettingsMenuItem_Click
+        OverlayContextMenu.Items.Add(SettingsMenuItem)
+        LayoutRoot.ContextMenu = OverlayContextMenu
         Content = LayoutRoot
 
         For Index = 0 To 6
@@ -603,6 +611,36 @@ Public Class WindowGameOverlay
         HasRenderedState = True
         LastTargetPid = NewPid
         LastRunning = NewRunning
+    End Sub
+
+    Private Sub OverlaySettingsMenuItem_Click(sender As Object, e As RoutedEventArgs)
+        DstGameOverlay.OpenSetupPage()
+    End Sub
+
+    ''' <summary>滚轮缩放整体盒：保持鼠标下的同一局部点在屏幕原位不动，范围沿用设置的50..200%，每格5%。</summary>
+    Private Sub LayoutRoot_PreviewMouseWheel(sender As Object, e As MouseWheelEventArgs)
+        If e.Delta = 0 Then Return
+        Dim Current As Integer = Math.Max(50, Math.Min(200, Settings.Get(Of Integer)("DstGameOverlayOverallScale")))
+        Dim WheelSteps As Double = e.Delta / 120.0
+        Dim Change As Integer = CInt(Math.Round(WheelSteps * OverallZoomWheelStep))
+        If Change = 0 Then Change = If(e.Delta > 0, OverallZoomWheelStep, -OverallZoomWheelStep)
+        Dim NextScale As Integer = Math.Max(50, Math.Min(200, Current + Change))
+        e.Handled = True
+        If NextScale = Current Then Return
+        Dim AnchorLocal As Point = e.GetPosition(LayoutRoot)
+        Dim AnchorScreen As Point = PointToScreen(e.GetPosition(Me))
+        'Settings.OnChanged 同步刷新几何；随后平移窗口使同一局部点仍位于原屏幕位置。
+        Settings.Set("DstGameOverlayOverallScale", NextScale)
+        RepositionAfterOverallZoom(AnchorLocal, AnchorScreen)
+        DstGameOverlay.OnOverlayZoomCompleted()
+    End Sub
+
+    Private Sub RepositionAfterOverallZoom(AnchorLocal As Point, AnchorScreenBefore As Point)
+        Dim AnchorInWindow As Point = LayoutRoot.TransformToAncestor(Me).Transform(AnchorLocal)
+        Dim AnchorScreenAfter As Point = PointToScreen(AnchorInWindow)
+        Dim Dpi = VisualTreeHelper.GetDpi(Me)
+        Left += (AnchorScreenBefore.X - AnchorScreenAfter.X) / Dpi.DpiScaleX
+        Top += (AnchorScreenBefore.Y - AnchorScreenAfter.Y) / Dpi.DpiScaleY
     End Sub
 
     ''' <summary>标签自己的双击事件：循环到下一显示方式并写回设置，不在卡片或窗口上猜点击来源。</summary>

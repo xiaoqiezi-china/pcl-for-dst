@@ -117,6 +117,37 @@ Friend Module DstGameOverlay
         End Try
     End Sub
 
+    ''' <summary>悬浮窗右键菜单“设置”：先恢复并置前启动器窗口（含托盘隐藏/最小化），再跳到现有游戏悬浮窗设置子页。</summary>
+    Friend Sub OpenSetupPage()
+        Try
+            Dim App = System.Windows.Application.Current
+            If App Is Nothing Then Return
+            If Not App.Dispatcher.CheckAccess() Then
+                App.Dispatcher.Invoke(Sub() OpenSetupPage())
+                Return
+            End If
+            If FrmMain Is Nothing Then Return
+            FrmMain.ShowWindowToTop()
+            FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.GameOverlaySetup})
+        Catch ex As Exception
+            Logger.Warn(ex, "从悬浮窗菜单打开设置页失败")
+        End Try
+    End Sub
+
+    ''' <summary>滚轮缩放并完成鼠标锚点平移后，记忆变换后的位置：自由模式更新绝对坐标，跟随模式重算相对百分比。</summary>
+    Friend Sub OnOverlayZoomCompleted()
+        If Not _Enabled OrElse _Window Is Nothing OrElse Not _Window.IsVisible Then Return
+        Try
+            If GetMoveMode() = "follow" Then
+                Overlay_UserDragCompleted()
+            Else
+                PersistAbsolutePositionIfFree()
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "保存悬浮窗滚轮缩放后的位置失败")
+        End Try
+    End Sub
+
     ''' <summary>Settings.OnChanged 回调：双击标签与下拉框写入格式后都经同一路径刷新并通知设置页。</summary>
     Friend Sub OnDurationFormatSettingChanged(value As Object)
         RefreshDisplaySettings()
