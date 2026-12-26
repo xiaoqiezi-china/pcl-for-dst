@@ -127,15 +127,49 @@ Public Module ModModpack
     End Sub
     ''' <summary>
     ''' 从整合包的 override 目录复制文件，同时设置 PCL 的配置文件与版本隔离。
-    ''' 对路径末尾是否为 \ 没有要求。
+    ''' 对路径末尾是否为 \ 没有要求。复制过程会从加载器当前进度平滑推进至 <paramref name="ProgressTo"/>。
     ''' </summary>
-    Private Sub CopyOverrideDirectory(OverridesFolder As String, VersionFolder As String, Loader As LoaderBase)
+    Private Sub CopyOverrideDirectory(OverridesFolder As String, VersionFolder As String, Loader As LoaderBase, Optional ProgressTo As Double = 1)
         OverridesFolder = PathUtils.AddSlashSuffix(OverridesFolder)
         VersionFolder = PathUtils.AddSlashSuffix(VersionFolder)
+        Dim ProgressFrom As Double = Loader.Progress.Clamp(0, 1)
+        ProgressTo = ProgressTo.Clamp(ProgressFrom, 1)
+        Dim ReportProgress = Sub(Fraction As Double)
+                                Loader.Progress = ProgressFrom + (ProgressTo - ProgressFrom) * Fraction.Clamp(0, 1)
+                            End Sub
         '复制文件
         If DirectoryUtils.Exists(OverridesFolder) Then
             Logger.Info($"处理整合包覆写文件夹：{OverridesFolder} → {VersionFolder}")
-            DirectoryUtils.Copy(OverridesFolder, VersionFolder)
+            'DirectoryUtils.Copy 不汇报进度；大型整合包复制数千个文件时，只显示解压阶段的上限会像卡死。
+            Dim Files = DirectoryUtils.EnumerateFiles(OverridesFolder, includeSubDirectories:=True).ToList()
+            Dim Lengths As New List(Of Long)
+            Dim TotalBytes As Long = 0
+            For Each File In Files
+                Dim Length As Long = Math.Max(0, FileUtils.GetInfo(File).Length)
+                Lengths.Add(Length)
+                TotalBytes += Length
+            Next
+            Dim SourceRoot As String = PathUtils.ForCompare(OverridesFolder)
+            Dim DoneFiles As Integer = 0
+            Dim DoneBytes As Long = 0
+            Dim Watch = Diagnostics.Stopwatch.StartNew()
+            Dim LastReport As Long = -1000
+            ReportProgress(0)
+            If Files.Count > 0 Then
+                For i = 0 To Files.Count - 1
+                    Dim RelativePath As String = PathUtils.ForCompare(Files(i)).Substring(SourceRoot.Length).TrimStart("\"c)
+                    FileUtils.Copy(Files(i), VersionFolder & RelativePath)
+                    DoneFiles += 1
+                    DoneBytes += Lengths(i)
+                    If DoneFiles = Files.Count OrElse Watch.ElapsedMilliseconds - LastReport >= 50 Then
+                        Dim CountFraction As Double = CDbl(DoneFiles) / Files.Count
+                        Dim ByteFraction As Double = If(TotalBytes > 0, CDbl(DoneBytes) / TotalBytes, CountFraction)
+                        ReportProgress(CountFraction * 0.5 + ByteFraction * 0.5)
+                        LastReport = Watch.ElapsedMilliseconds
+                    End If
+                Next
+            End If
+            Watch.Stop()
         Else
             Logger.Info($"整合包中没有覆写文件夹：{OverridesFolder}")
         End If
@@ -152,6 +186,7 @@ Public Module ModModpack
             WriteIni(VersionIni, "VersionArgumentIndieV2", True)
         End If
         IniClearCache(VersionIni) '重置缓存，避免被安装过程中写入的 ini 覆盖
+        Loader.Progress = ProgressTo
     End Sub
     ''' <summary>
     ''' 整合包用到了 PCL 还不支持的启动组件（典型例子是 GTNH 的 LWJGL3ify / RetrofuturaBootstrap）。
@@ -459,7 +494,7 @@ Public Module ModModpack
         InstallLoaders.Add(New LoaderTask(Of String, Integer)("解压整合包文件",
         Sub(Task As LoaderTask(Of String, Integer))
             ExtractModpackFiles(InstallTemp, FileAddress, Task.CreateCancellationToken(), Task.CreateSyncProgressProvider(ToPercentage:=0.5))
-            CopyOverrideDirectory(InstallTemp & ArchiveBaseFolder & "overrides", VersionFolder, Task)
+            CopyOverrideDirectory(InstallTemp & ArchiveBaseFolder & "overrides", VersionFolder, Task, 0.75)
             CopyOverrideDirectory(InstallTemp & ArchiveBaseFolder & "client-overrides", VersionFolder, Task)
         End Sub) With {.ProgressWeight = FileUtils.GetInfo(FileAddress).Length / 1024 / 1024 / 6, .Block = False}) '每 6M 需要 1s
         '获取下载文件列表
