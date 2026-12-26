@@ -130,6 +130,7 @@ Public Class PageOtherTest
         Finally
             AniControlEnabled -= 1
         End Try
+        DstGameOverlay.SetEnabled(Enabled)
         PlayGameOverlayEntrance()
     End Sub
 
@@ -152,6 +153,7 @@ Public Class PageOtherTest
     Private Sub SwitchGameOverlay_Changed(sender As Object, user As Boolean) Handles SwitchGameOverlay.Changed
         If Not user Then Return
         Settings.Set("DstGameOverlayEnabled", SwitchGameOverlay.IsOn)
+        DstGameOverlay.SetEnabled(SwitchGameOverlay.IsOn)
     End Sub
 
     Private Sub ComboGameOverlayMode_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboGameOverlayMode.SelectionChanged

@@ -321,6 +321,7 @@
   <Compile Include="Pages\PageInstance\DstItemPanel.vb" />
   <Compile Include="Modules\DstDelete.vb" />
   <Compile Include="Modules\DstNoKeys.vb" />
+  <Compile Include="Modules\DstGameOverlay.vb" />
   <Compile Include="Modules\DstPopup.vb" />
   <Compile Include="Modules\DstDisclaimer.vb" />
   <Compile Include="Modules\DstGuide.vb" />
@@ -329,6 +330,7 @@
     <Compile Include="Modules\DstAnnounce.vb" />
         <Compile Include="Modules\ModFavorite.vb" />
     <Compile Include="Controls\WindowImagePreview.vb" />
+    <Compile Include="Controls\WindowGameOverlay.vb" />
     <Compile Include="Controls\WindowVideoPreview.vb" />
     <Compile Include="Controls\DstChatRow.vb" />
         <Compile Include="Controls\DstSpinner.vb" />

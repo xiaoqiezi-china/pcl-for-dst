@@ -139,6 +139,8 @@ Public Class FormMain
                 PanBack.RenderTransform = Nothing
                 IsWindowLoadFinished = True
                 Logger.Info($"DPI：{DPI}，系统版本：{Environment.OSVersion.VersionString}，DPCL 位置：{PathExe}")
+                '开关会持久化；启动完成后恢复用户上次开启的悬浮窗，隐藏状态不在这里主动重建。
+                If Settings.Get(Of Boolean)("DstGameOverlayEnabled") Then DstGameOverlay.SetEnabled(True)
             End Sub, , True)
         }, "Form Show")
         'Timer 启动
@@ -349,6 +351,7 @@ Public Class FormMain
         '关闭
         RunInUiWait(
         Sub()
+            DstGameOverlay.Shutdown()
             IsHitTestVisible = False
             If PanBack.RenderTransform Is Nothing Then
                 Dim TransformPos As New TranslateTransform(0, 0)
