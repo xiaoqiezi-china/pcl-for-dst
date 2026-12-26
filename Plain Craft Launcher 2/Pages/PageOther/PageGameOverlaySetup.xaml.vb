@@ -81,7 +81,7 @@ Public Class PageGameOverlaySetup
             SwitchOverlayTextRgbGlow.SetOn(Settings.Get(Of Boolean)("DstGameOverlayTextRgbGlowEnabled"), False)
             SliderOverlayFontSize.Value = ClampSetting("DstGameOverlayFontSize", 8, 48, 18) - 8
             SliderOverlayOverallScale.Value = ClampSetting("DstGameOverlayOverallScale", 50, 200, 100) - 50
-            SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 15, 150, 15) - 15
+            SliderOverlayBackgroundScale.Value = ClampSetting("DstGameOverlayBackgroundScale", 15, 150, 65) - 15
             EnsureFontFamilies()
             SelectSavedFont(Settings.Get(Of String)("DstGameOverlayFontFamily"))
         Finally
@@ -171,10 +171,10 @@ Public Class PageGameOverlaySetup
         ResetOverlayNumber(SliderOverlayOverallScale, 50, "DstGameOverlayOverallScale", 100)
     End Sub
     Private Sub BtnResetOverlayBackgroundScale_Click(sender As Object, e As EventArgs) Handles BtnResetOverlayBackgroundScale.Click
-        ResetOverlayNumber(SliderOverlayBackgroundScale, 0, "DstGameOverlayBackgroundScale", 15)
+        ResetOverlayNumber(SliderOverlayBackgroundScale, 50, "DstGameOverlayBackgroundScale", 65)
     End Sub
 
-    ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、15..150；背景缩放原始0对应15%，默认15%。</summary>
+    ''' <summary>字号与两个缩放用 PCL 原生滑块（从 0 起）；存储值分别为 8..48、50..200、15..150；背景缩放原始值0对应15%、原始50对应65%，默认/重置65%。</summary>
     Private Sub MappedSlider_Change(sender As Object, user As Boolean) Handles SliderOverlayFontSize.Change, SliderOverlayOverallScale.Change, SliderOverlayBackgroundScale.Change
         If AniControlEnabled <> 0 Then Return
         Select Case DirectCast(sender, MySlider).Name
