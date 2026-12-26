@@ -1316,6 +1316,13 @@ NextInstance:
             Args.Add("-cp") : Args.Add("${classpath}")
         End If
 
+        'GTNH 的 Java 17+ 启动链：随包补丁要求的系统类加载器、模块开放与应用参数
+        Dim GtnhJvmArgs = GetGtnhJvmArgs(McInstanceSelected.JsonObject)
+        If GtnhJvmArgs.Count > 0 Then
+            McLaunchLog($"GTNH 专用 JVM 参数：添加 {GtnhJvmArgs.Count} 项")
+            Args.AddRange(GtnhJvmArgs)
+        End If
+
         '设置里自定义的参数
         Dim CustomArg As String = Settings.Get(Of String)("VersionAdvanceJvm", Instance:=McInstanceSelected)
         If CustomArg = "" Then CustomArg = Settings.Get(Of String)("LaunchAdvanceJvm")
@@ -1363,6 +1370,11 @@ NextInstance:
         If UseJLW AndAlso CustomArg.Contains("-javaagent") Then
             UseJLW = False
             McLaunchLog("由于使用了自定义 javaagent，已禁用 JLW，这可能导致游戏崩溃！", LogLevel.Warn)
+        End If
+        'RfbSystemClassLoader 必须在 JVM 初始化时从主 classpath 加载；JLW 的 -jar 会把 classpath 换成包装器自身
+        If IsGtnhRuntime(McInstanceSelected.JsonObject) Then
+            If UseJLW Then McLaunchLog("GTNH 使用 RetroFuturaBootstrap，已自动禁用不兼容的 JLW 包装器")
+            UseJLW = False
         End If
         If UseJLW Then
             If McLaunchJavaSelected.Version.Major >= 9 Then

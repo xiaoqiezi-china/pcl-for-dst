@@ -1,0 +1,340 @@
+Imports System.IO.Compression
+
+''' <summary>
+''' GTNH 2.9.3 CurseForge 官方包自带的运行配置。
+''' 只由安装流程在识别到指定的 GTNH 包后读取，不作为通用整合包补丁接口使用。
+''' </summary>
+Public Class GtnhRuntimeProfile
+    Public PackVersion As String = ""
+    Public MainClass As String = ""
+    Public JavaVersion As Integer
+    Public RecommendedRam As Integer
+    Public JvmArgs As New List(Of String)
+    Public MinecraftPatch As New GtnhLibraryPatch
+    Public ForgePatch As New GtnhLibraryPatch
+    Public StartupLibraries As New JArray
+    Public RuntimeLibraries As New JArray
+    Public BundledLibraries As New List(Of GtnhBundledLibrary)
+End Class
+
+''' <summary>针对某一种基础组件的库增删项。Remove 中的名称不含版本号与分类器。</summary>
+Public Class GtnhLibraryPatch
+    Public Remove As New List(Of String)
+    Public Add As New JArray
+End Class
+
+''' <summary>包内随附、需要从实例覆写目录放入全局 Maven 仓库的运行库。</summary>
+Public Class GtnhBundledLibrary
+    Public Name As String = ""
+    Public SourceRelative As String = ""
+    Public MavenRelative As String = ""
+End Class
+
+''' <summary>
+''' GTNH 的 Java 17+ 版本使用 RetroFuturaBootstrap 与 LWJGL3ify，不能按普通 Forge 1.7.10 处理。
+''' 这里固定读取官方包内与运行相关的五种补丁，并将结果写入最终版本 JSON；不解析其他整合包或任意 MultiMC 补丁。
+''' </summary>
+Public Module ModGtnh
+    Private Const ProfileKey As String = "dpclGtnhProfile"
+    Private Const RfbMainClassPrefix As String = "com.gtnewhorizons.retrofuturabootstrap."
+    Private Const RfbClassLoaderProperty As String = "-Djava.system.class.loader=com.gtnewhorizons.retrofuturabootstrap.RfbSystemClassLoader"
+
+    Private ReadOnly RequiredPatchIds As String() = {
+        "net.minecraft",
+        "net.minecraftforge",
+        "me.eigenraven.lwjgl3ify.forgepatches",
+        "me.eigenraven.lwjgl3ify.launchargs",
+        "org.lwjgl3"
+    }
+
+    ''' <summary>版本 JSON 是否由 GTNH 专用安装流程生成。</summary>
+    Public Function IsGtnhRuntime(JsonObject As JObject) As Boolean
+        Return JsonObject IsNot Nothing AndAlso TypeOf JsonObject(ProfileKey) Is JObject
+    End Function
+
+    ''' <summary>读取 GTNH 安装后写入版本 JSON 的 JVM 参数；非 GTNH 版本返回空列表。</summary>
+    Public Function GetGtnhJvmArgs(JsonObject As JObject) As List(Of String)
+        Dim Result As New List(Of String)
+        If Not IsGtnhRuntime(JsonObject) Then Return Result
+        Dim Args = TryCast(JsonObject(ProfileKey)("jvmArgs"), JArray)
+        If Args Is Nothing Then Return Result
+        For Each Arg In Args
+            If Arg.Type = JTokenType.String AndAlso Arg.ToString.Trim() <> "" Then Result.Add(Arg.ToString.Trim())
+        Next
+        Return Result
+    End Function
+
+    ''' <summary>
+    ''' 如果这是 GTNH 官方的 CurseForge 包，则解析并校验其运行配置并返回；普通整合包或旧版 GTNH 返回 Nothing。
+    ''' </summary>
+    Public Function ReadGtnhProfile(Archive As ZipArchive, ArchiveBaseFolder As String, OverrideHome As String, Manifest As JObject) As GtnhRuntimeProfile
+        If Archive Is Nothing OrElse Manifest Is Nothing Then Return Nothing
+        Dim PackName As String = If(Manifest("name")?.ToString(), "").Trim()
+        If Not PackName.Equals("GT New Horizons", StringComparison.OrdinalIgnoreCase) Then Return Nothing
+        Dim Minecraft = TryCast(Manifest("minecraft"), JObject)
+        If Minecraft Is Nothing OrElse Minecraft("version")?.ToString() <> "1.7.10" Then Return Nothing
+        Dim ListedPatches = TryCast(Minecraft("patches"), JArray)
+        If ListedPatches Is Nothing Then Return Nothing '旧版 GTNH 或普通 CurseForge 包
+        Dim ListedNames = ListedPatches.Select(Function(token) PathUtils.GetFileNameWithoutExtension(token.ToString().Replace("\"c, "/"c).Trim())).ToList()
+        If Not ListedNames.Any(Function(name) RequiredPatchIds.Contains(name, StringComparer.OrdinalIgnoreCase)) Then Return Nothing
+
+        Dim PatchPaths As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        For Each Listed In ListedPatches
+            Dim Relative As String = Listed.ToString().Replace("\"c, "/"c).TrimStart("/"c)
+            If Not Relative.StartsWithF("patches/", True) OrElse Relative.Split("/"c).Any(Function(part) part = ".." OrElse part = ".") Then
+                Throw New Exception("GTNH 整合包的运行补丁路径无效：" & Relative)
+            End If
+            Dim PatchName As String = PathUtils.GetFileNameWithoutExtension(Relative)
+            PatchPaths(PatchName) = Relative
+        Next
+        For Each RequiredId In RequiredPatchIds
+            If Not PatchPaths.ContainsKey(RequiredId) Then Throw New Exception("GTNH 整合包缺少运行补丁：" & RequiredId)
+        Next
+
+        Dim OverrideNormalized As String = If(OverrideHome, "").Replace("\"c, "/"c).Trim("/"c)
+        Dim OverrideRoot As String = ArchiveBaseFolder & If(OverrideNormalized = "" OrElse OverrideNormalized = ".", "", OverrideNormalized & "/")
+        Dim Profile As New GtnhRuntimeProfile With {
+            .PackVersion = If(Manifest("version")?.ToString(), ""),
+            .JavaVersion = Minecraft("javaVersion")?.ToObject(Of Integer)()
+        }
+        If Profile.JavaVersion < 17 Then Throw New Exception("GTNH 整合包的运行配置缺少受支持的 Java 版本要求")
+        Dim RecommendedRamToken = Minecraft("recommendedRam")
+        If RecommendedRamToken IsNot Nothing Then Profile.RecommendedRam = RecommendedRamToken.ToObject(Of Integer)()
+
+        Dim MinecraftJson = ReadPatch(Archive, OverrideRoot & PatchPaths("net.minecraft"))
+        ExpectPatchKeys(MinecraftJson, "net.minecraft", {"-libraries", "+libraries"})
+        Profile.MinecraftPatch.Remove.AddRange(ReadStringList(MinecraftJson("-libraries")))
+        Profile.MinecraftPatch.Add = ReadPatchLibraries(MinecraftJson("+libraries"), Archive, OverrideRoot & "libraries/", Profile, "Minecraft")
+
+        Dim ForgeJson = ReadPatch(Archive, OverrideRoot & PatchPaths("net.minecraftforge"))
+        ExpectPatchKeys(ForgeJson, "net.minecraftforge", {"-libraries"})
+        Profile.ForgePatch.Remove.AddRange(ReadStringList(ForgeJson("-libraries")))
+
+        Dim ForgePatchesJson = ReadPatch(Archive, OverrideRoot & PatchPaths("me.eigenraven.lwjgl3ify.forgepatches"))
+        ExpectPatchKeys(ForgePatchesJson, "lwjgl3ify.forgepatches", {"+jvmArgs", "+libraries"})
+        ReadPatchArguments(ForgePatchesJson("+jvmArgs"), Profile.JvmArgs)
+        If Not Profile.JvmArgs.Contains(RfbClassLoaderProperty) Then
+            Throw New Exception("GTNH 的 LWJGL3ify 运行补丁缺少系统类加载器设置")
+        End If
+        Profile.StartupLibraries = ReadPatchLibraries(ForgePatchesJson("+libraries"), Archive, OverrideRoot & "libraries/", Profile, "lwjgl3ify")
+
+        Dim LaunchArgsJson = ReadPatch(Archive, OverrideRoot & PatchPaths("me.eigenraven.lwjgl3ify.launchargs"))
+        ExpectPatchKeys(LaunchArgsJson, "lwjgl3ify.launchargs", {"mainClass"})
+        Profile.MainClass = If(LaunchArgsJson("mainClass")?.ToString(), "").Trim()
+        If Not Profile.MainClass.StartsWithF(RfbMainClassPrefix, True) Then
+            Throw New Exception("GTNH 的 LWJGL3ify 启动补丁指定了不受支持的入口类：" & Profile.MainClass)
+        End If
+
+        Dim LwjglJson = ReadPatch(Archive, OverrideRoot & PatchPaths("org.lwjgl3"))
+        ExpectPatchKeys(LwjglJson, "org.lwjgl3", {"+libraries"})
+        Profile.RuntimeLibraries = ReadPatchLibraries(LwjglJson("+libraries"), Archive, OverrideRoot & "libraries/", Profile, "LWJGL3")
+        If Not Profile.BundledLibraries.Any(Function(item) item.Name.Contains("lwjgl3ify") AndAlso item.Name.EndsWithF(":forgePatches", True)) Then
+            Throw New Exception("GTNH 的 LWJGL3ify 启动库未随包提供")
+        End If
+        Return Profile
+    End Function
+
+    Private Function ReadPatch(Archive As ZipArchive, EntryPath As String) As JObject
+        Dim Entry = Archive.GetEntry(EntryPath)
+        If Entry Is Nothing Then
+            Entry = Archive.Entries.FirstOrDefault(Function(item) item.FullName.Equals(EntryPath, StringComparison.OrdinalIgnoreCase))
+        End If
+        If Entry Is Nothing Then Throw New Exception("GTNH 整合包缺少运行补丁文件：" & EntryPath)
+        Try
+            Using Reader As New StreamReader(Entry.Open(), Encoding.UTF8, True)
+                Return Reader.ReadToEnd().DeserializeJson(Of JObject)()
+            End Using
+        Catch ex As Exception
+            Throw New Exception("读取 GTNH 运行补丁失败：" & EntryPath, ex)
+        End Try
+    End Function
+
+    ''' <summary>升级包若加入新的运行指令，在这里直接停止，避免只应用一部分后生成看似正常的版本。</summary>
+    Private Sub ExpectPatchKeys(Patch As JObject, PatchName As String, AllowedKeys As String())
+        For Each [Property] In Patch.Properties()
+            If Not AllowedKeys.Contains([Property].Name, StringComparer.OrdinalIgnoreCase) Then
+                Throw New Exception($"GTNH 运行补丁 {PatchName} 含有当前 DPCL 尚未适配的项：{[Property].Name}")
+            End If
+        Next
+    End Sub
+
+    Private Function ReadStringList(Token As JToken) As List(Of String)
+        Dim Result As New List(Of String)
+        If Token Is Nothing Then Return Result
+        Dim Array = TryCast(Token, JArray)
+        If Array Is Nothing Then Throw New Exception("GTNH 运行补丁的库列表格式无效")
+        For Each Item In Array
+            Dim Value As String = If(Item?.ToString(), "").Trim()
+            If Value = "" Then Throw New Exception("GTNH 运行补丁包含空的库名称")
+            Result.Add(Value)
+        Next
+        Return Result
+    End Function
+
+    Private Sub ReadPatchArguments(Token As JToken, Result As List(Of String))
+        Dim Array = TryCast(Token, JArray)
+        If Array Is Nothing Then Throw New Exception("GTNH 运行补丁的 JVM 参数格式无效")
+        For Each Item In Array
+            If Item.Type = JTokenType.String Then
+                Dim Value As String = Item.ToString().Trim()
+                If Value <> "" Then Result.Add(Value)
+            ElseIf Item.Type = JTokenType.Object Then
+                Dim RuleArg = CType(Item, JObject)
+                If RuleArg.ContainsKey("rules") AndAlso Not McJsonRuleCheck(RuleArg("rules")) Then Continue For
+                Dim Values = RuleArg("value")
+                If Values Is Nothing Then Continue For
+                If Values.Type = JTokenType.String Then
+                    Dim Value As String = Values.ToString().Trim()
+                    If Value <> "" Then Result.Add(Value)
+                Else
+                    For Each ValueToken In Values
+                        Dim Value As String = ValueToken.ToString().Trim()
+                        If Value <> "" Then Result.Add(Value)
+                    Next
+                End If
+            End If
+        Next
+    End Sub
+
+    ''' <summary>读取某一组件的 +libraries。没有下载地址的项必须命中包内 libraries 目录中的随附文件。</summary>
+    Private Function ReadPatchLibraries(Token As JToken, Archive As ZipArchive, ArchiveLibrariesRoot As String, Profile As GtnhRuntimeProfile, PatchName As String) As JArray
+        Dim Result As New JArray
+        If Token Is Nothing Then Return Result
+        Dim Array = TryCast(Token, JArray)
+        If Array Is Nothing Then Throw New Exception("GTNH 运行补丁的库列表格式无效：" & PatchName)
+        For Each Item In Array
+            Dim Library = TryCast(Item, JObject)
+            If Library Is Nothing OrElse String.IsNullOrWhiteSpace(Library("name")?.ToString()) Then Throw New Exception("GTNH 运行补丁包含无效的库项：" & PatchName)
+            Dim Name As String = Library("name").ToString().Trim()
+            Dim Artifact = TryCast(Library("downloads")?("artifact"), JObject)
+            If Artifact Is Nothing OrElse String.IsNullOrWhiteSpace(Artifact("url")?.ToString()) Then
+                Dim MavenRelative As String = McLibGet(Name, WithHead:=False).Replace("\"c, "/"c)
+                ValidateMavenRelative(MavenRelative)
+                Dim FileName As String = PathUtils.GetLastPart(MavenRelative)
+                Dim EntryPath As String = ArchiveLibrariesRoot & FileName
+                Dim Entry = Archive.GetEntry(EntryPath)
+                If Entry Is Nothing Then Entry = Archive.Entries.FirstOrDefault(Function(candidate) candidate.FullName.Equals(EntryPath, StringComparison.OrdinalIgnoreCase))
+                If Entry Is Nothing OrElse Entry.Length <= 0 Then Throw New Exception("GTNH 随包运行库缺失：" & EntryPath)
+                Dim RelativePath As String = Entry.FullName.Substring(ArchiveLibrariesRoot.Length)
+                If Profile.BundledLibraries.Any(Function(existing) existing.Name.Equals(Name, StringComparison.OrdinalIgnoreCase)) Then Continue For
+                Profile.BundledLibraries.Add(New GtnhBundledLibrary With {.Name = Name, .SourceRelative = "libraries/" & RelativePath, .MavenRelative = MavenRelative})
+            End If
+            Result.Add(Library.DeepClone())
+        Next
+        Return Result
+    End Function
+
+    Private Sub ValidateMavenRelative(Relative As String)
+        If String.IsNullOrWhiteSpace(Relative) OrElse Relative.StartsWithF("/") OrElse Relative.Contains(":") OrElse
+           Relative.Split("/"c).Any(Function(part) part = "" OrElse part = "." OrElse part = "..") Then
+            Throw New Exception("GTNH 随包运行库的 Maven 路径无效：" & Relative)
+        End If
+    End Sub
+
+    Private Function LibraryNameWithoutVersion(Name As String) As String
+        Dim Parts As New List(Of String)(Name.Split(":"c))
+        If Parts.Count < 3 Then Return Name
+        Parts.RemoveAt(2)
+        Return Parts.Join(":"c)
+    End Function
+
+    ''' <summary>在合并版本前，把补丁限定应用在对应的基础组件（Minecraft / Forge）上。</summary>
+    Public Sub ApplyGtnhComponentPatch(ComponentName As String, ComponentJson As JObject, Profile As GtnhRuntimeProfile)
+        If Profile Is Nothing OrElse ComponentJson Is Nothing Then Return
+        Dim Patch As GtnhLibraryPatch = Nothing
+        If ComponentName = "Minecraft" Then Patch = Profile.MinecraftPatch
+        If ComponentName = "Forge" Then Patch = Profile.ForgePatch
+        If Patch Is Nothing Then Return
+        Dim LibrariesToken = ComponentJson("libraries")
+        Dim Libraries = TryCast(LibrariesToken, JArray)
+        If Libraries Is Nothing Then Throw New Exception("GTNH 安装时找不到基础组件的支持库列表：" & ComponentName)
+        ' +libraries 中同名的新版本会替换基础组件原有的旧版本（例如 gson 与 log4j）
+        Dim AddedNames As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each Library In Patch.Add
+            AddedNames.Add(LibraryNameWithoutVersion(Library("name").ToString()))
+        Next
+        Dim RemovedCount As Integer = 0
+        For i = Libraries.Count - 1 To 0 Step -1
+            Dim Name As String = If(Libraries(i)?("name")?.ToString(), "")
+            If Name = "" Then Continue For
+            Dim LibraryName As String = LibraryNameWithoutVersion(Name)
+            If Patch.Remove.Any(Function(prefix) prefix.Equals(LibraryName, StringComparison.OrdinalIgnoreCase)) OrElse AddedNames.Contains(LibraryName) Then
+                Libraries.RemoveAt(i)
+                RemovedCount += 1
+            End If
+        Next
+        For Each Library In Patch.Add
+            Libraries.Add(Library.DeepClone())
+        Next
+        Logger.Info($"GTNH 补丁已应用于 {ComponentName}：移除 {RemovedCount} 个库，添加 {Patch.Add.Count} 个库")
+    End Sub
+
+    ''' <summary>
+    ''' 合并游戏版本后写入 GTNH 的独立启动链：随包运行库、LWJGL3 库、主类、JVM 参数与 Java 要求。
+    ''' </summary>
+    Public Sub ApplyGtnhRuntimeProfile(VersionFolder As String, Json As JObject, Profile As GtnhRuntimeProfile)
+        If Profile Is Nothing Then Return
+        Dim Libraries = TryCast(Json("libraries"), JArray)
+        If Libraries Is Nothing Then Throw New Exception("GTNH 安装后缺少支持库列表，无法配置运行环境")
+
+        ' 先落盘随包运行库，并补全它们的 Maven 元数据，后续支持库下载可直接校验并复用。
+        Dim BundledByName As New Dictionary(Of String, GtnhBundledLibrary)(StringComparer.OrdinalIgnoreCase)
+        For Each Bundled In Profile.BundledLibraries
+            Dim SourceRelative As String = Bundled.SourceRelative.Replace("/"c, "\"c)
+            Dim SourcePath As String = Path.Combine(VersionFolder, SourceRelative)
+            If Not PathUtils.IsParentOf(VersionFolder, SourcePath) Then Throw New Exception("GTNH 随包运行库路径超出了实例目录：" & Bundled.SourceRelative)
+            If Not FileUtils.Exists(SourcePath) Then Throw New Exception("GTNH 安装后找不到随包运行库：" & Bundled.SourceRelative)
+            Dim SourceHash As String = CryptographyUtils.ComputeFileHash(SourcePath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant()
+            Dim TargetPath As String = McFolderSelected & "libraries\" & Bundled.MavenRelative.Replace("/"c, "\"c)
+            If Not PathUtils.IsParentOf(McFolderSelected & "libraries\", TargetPath) Then Throw New Exception("GTNH 随包运行库的目标路径无效：" & Bundled.MavenRelative)
+            DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetPath))
+            If Not FileUtils.Exists(TargetPath) OrElse CryptographyUtils.ComputeFileHash(TargetPath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant() <> SourceHash Then
+                FileUtils.Copy(SourcePath, TargetPath)
+                Logger.Info($"GTNH 随包运行库已放入全局支持库目录：{Bundled.Name} → {TargetPath}")
+            End If
+            BundledByName(Bundled.Name) = Bundled
+        Next
+
+        ' RetroFuturaBootstrap 的系统类加载器必须能从 classpath 最前面找到，forgePatches 要先于普通库。
+        For i = Profile.StartupLibraries.Count - 1 To 0 Step -1
+            Libraries.Insert(0, Profile.StartupLibraries(i).DeepClone())
+        Next
+        For Each Library In Profile.RuntimeLibraries
+            Libraries.Add(Library.DeepClone())
+        Next
+
+        For Each LibraryToken In Libraries
+            Dim Library = TryCast(LibraryToken, JObject)
+            If Library Is Nothing Then Continue For
+            Dim Bundled As GtnhBundledLibrary = Nothing
+            If Not BundledByName.TryGetValue(If(Library("name")?.ToString(), ""), Bundled) Then Continue For
+            Dim SourcePath As String = Path.Combine(VersionFolder, Bundled.SourceRelative.Replace("/"c, "\"c))
+            Dim Downloads = TryCast(Library("downloads"), JObject)
+            If Downloads Is Nothing Then
+                Downloads = New JObject
+                Library("downloads") = Downloads
+            End If
+            Dim Artifact = TryCast(Downloads("artifact"), JObject)
+            If Artifact Is Nothing Then
+                Artifact = New JObject
+                Downloads("artifact") = Artifact
+            End If
+            Artifact("path") = Bundled.MavenRelative
+            Artifact("sha1") = CryptographyUtils.ComputeFileHash(SourcePath, CryptographyUtils.HashMethod.Sha1).ToLowerInvariant()
+            Artifact("size") = FileUtils.GetInfo(SourcePath).Length
+        Next
+
+        Json("mainClass") = Profile.MainClass
+        Json("javaVersion") = New JObject(New JProperty("majorVersion", Profile.JavaVersion))
+        Dim Runtime As New JObject
+        Runtime("format") = 1
+        Runtime("name") = "GT New Horizons"
+        Runtime("version") = Profile.PackVersion
+        Runtime("javaVersion") = Profile.JavaVersion
+        Runtime("recommendedRam") = Profile.RecommendedRam
+        Runtime("jvmArgs") = JArray.FromObject(Profile.JvmArgs)
+        Json(ProfileKey) = Runtime
+        Logger.Info($"已配置 GTNH 专用运行环境：主类 {Profile.MainClass}，Java {Profile.JavaVersion}，JVM 参数 {Profile.JvmArgs.Count} 项，随包运行库 {Profile.BundledLibraries.Count} 个")
+    End Sub
+
+End Module

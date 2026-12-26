@@ -1727,6 +1727,10 @@ Retry:
         ''' 是否为中间产物。
         ''' </summary>
         Public IsIntermediateOutput As Boolean = False
+        ''' <summary>
+        ''' GTNH 专用运行配置。仅由 GTNH 官方 CurseForge 包的安装分支传入。
+        ''' </summary>
+        Public GtnhProfile As GtnhRuntimeProfile = Nothing
     End Class
 
     ''' <summary>
@@ -1839,7 +1843,7 @@ Retry:
         LoaderList.Add(New LoaderTask(Of String, String)("安装游戏",
         Sub(Task As LoaderTask(Of String, String))
             '合并 JSON：将多个版本 JSON 进行合并，如果已存在则直接覆盖
-            MergeJson(VersionFolder, OptiFineFolder, OptiFineAsMod, ForgeFolder, NeoForgeFolder, FabricFolder, LiteLoaderFolder)
+            MergeJson(VersionFolder, OptiFineFolder, OptiFineAsMod, ForgeFolder, NeoForgeFolder, FabricFolder, LiteLoaderFolder, Request.GtnhProfile)
             Task.Progress = 0.2
             '迁移文件
             DirectoryUtils.Copy(TempMcFolder & "libraries", MinecraftFolder & "libraries")
@@ -1896,7 +1900,8 @@ Retry:
         Return LoaderList
     End Function
     Private Sub MergeJson(VersionFolder As String, OptiFineFolder As String, OptiFineAsMod As Boolean,
-                          ForgeFolder As String, NeoForgeFolder As String, FabricFolder As String, LiteLoaderFolder As String)
+                          ForgeFolder As String, NeoForgeFolder As String, FabricFolder As String, LiteLoaderFolder As String,
+                          Optional GtnhProfile As GtnhRuntimeProfile = Nothing)
         Dim ProfileSources As New List(Of (Name As String, Folder As String)) From {("Minecraft", VersionFolder)}
         If OptiFineFolder IsNot Nothing AndAlso Not OptiFineAsMod Then ProfileSources.Add(("OptiFine", OptiFineFolder))
         If ForgeFolder IsNot Nothing Then ProfileSources.Add(("Forge", ForgeFolder))
@@ -1912,6 +1917,12 @@ Retry:
             If Not ProfileText.StartsWithF("{") Then Throw New Exception($"{Source.Name} json 有误，地址：{ProfilePath}，前段内容：{ProfileText.Substring(0, Math.Min(ProfileText.Length, 1000))}")
             LoadedProfiles.Add((Source.Name, ProfileText.DeserializeJson(Of JObject)()))
         Next
+        'GTNH 的移除项只针对包清单指向的组件，不能误删 Forge 提供的替代库（例如 commons-lang3）
+        If GtnhProfile IsNot Nothing Then
+            For Each Loaded In LoadedProfiles
+                ApplyGtnhComponentPatch(Loaded.Name, Loaded.Json, GtnhProfile)
+            Next
+        End If
         '先获取 minecraftArguments，避免合并时原版参数被覆盖
         Dim AllArguments = LoadedProfiles.Select(Function(Profile) If(Profile.Json("minecraftArguments")?.ToString(), " ")).Join(" ")
         '合并（相关讨论见 #2801）
@@ -1940,6 +1951,7 @@ Retry:
         MergedJson.Remove("jar")
         Dim VersionName = PathUtils.GetLastPart(VersionFolder)
         MergedJson("id") = VersionName
+        If GtnhProfile IsNot Nothing Then ApplyGtnhRuntimeProfile(VersionFolder, MergedJson, GtnhProfile)
         '保存
         FileUtils.Write(Path.Combine(VersionFolder, VersionName & ".json"), MergedJson.ToString())
         Logger.Info($"版本合并 {VersionName} 完成")

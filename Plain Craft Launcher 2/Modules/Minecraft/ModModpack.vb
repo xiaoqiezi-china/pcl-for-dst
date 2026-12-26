@@ -226,6 +226,11 @@ Public Module ModModpack
         End Try
         If Json("minecraft") Is Nothing OrElse Json("minecraft")("version") Is Nothing Then Throw New Exception("CurseForge 整合包未提供 Minecraft 版本信息")
 
+        'GTNH 官方包携带自己的 Java 17+ 启动链；仅识别该包，普通 CurseForge 整合包仍走原有流程
+        Dim OverrideHome As String = If(Json("overrides"), "")
+        Dim GtnhProfile = ReadGtnhProfile(Archive, ArchiveBaseFolder, OverrideHome, Json)
+        If GtnhProfile IsNot Nothing Then Logger.Info($"已识别 GTNH 专用运行配置：{GtnhProfile.PackVersion}，Java {GtnhProfile.JavaVersion}")
+
         '获取版本名
         If InstanceName Is Nothing Then InstanceName = GetModpackInstanceName(Json("name"))
         Dim VersionFolder As String = PathUtils.AddSlashSuffix(Path.Combine(McFolderSelected, "versions", InstanceName) & "\")
@@ -254,7 +259,6 @@ Public Module ModModpack
         '解压
         Dim InstallTemp As String = RequestTaskTempFolder()
         Dim InstallLoaders As New List(Of LoaderBase)
-        Dim OverrideHome As String = If(Json("overrides"), "")
         If OverrideHome <> "" Then
             Dim OverridesFolder As String = InstallTemp & ArchiveBaseFolder & If(OverrideHome = "." OrElse OverrideHome = "./", "", OverrideHome) '#5613
             If Not PathUtils.IsParentOf(InstallTemp, OverridesFolder) Then Throw New Exception("整合包的 overrides 路径超出了解压目录，请向整合包作者反馈此问题！")
@@ -363,7 +367,7 @@ Public Module ModModpack
         '构造加载器
         Dim Target As New McComponents(TargetVersion.VanillaName, TargetVersion.ModLoaderVersions)
         Dim MergeLoaders = McInstallLoadersGet(New McInstallRequest With {
-            .NewInstanceName = InstanceName, .InstanceFolder = VersionFolder, .Components = Target})
+            .NewInstanceName = InstanceName, .InstanceFolder = VersionFolder, .Components = Target, .GtnhProfile = GtnhProfile})
         '构造总加载器
         Dim Loaders As New List(Of LoaderBase)
         Loaders.Add(New LoaderCombo(Of String)("整合包安装", InstallLoaders) With {.Show = False, .Block = False, .ProgressWeight = InstallLoaders.Sum(Function(l) l.ProgressWeight)})

@@ -2074,6 +2074,15 @@ OnLoaded:
             If String.IsNullOrEmpty(Token.Url) AndAlso Token.Name.StartsWithF("com.cleanroommc:cleanroom:") Then 'Cleanroom 主 Jar 在 JSON 中没有下载地址
                 Token.Url = "https://repo.cleanroommc.com/releases" & Token.LocalPath.Replace(CustomMcFolder & "libraries", "").Replace("\", "/")
             End If
+            'GTNH 等自包含清单会把无下载地址的运行库放在实例的 libraries 目录，安装时已复制并校验到全局仓库
+            If Token.Url Is Nothing AndAlso FileUtils.Exists(Token.LocalPath) Then
+                Dim LocalCheckError As String = Checker.Check(Token.LocalPath)
+                If LocalCheckError Is Nothing Then
+                    Logger.Info($"使用已校验的本地支持库：{Token.LocalPath}")
+                    Continue For
+                End If
+                Throw New Exception($"本地支持库文件校验失败（{Token.LocalPath}）：{LocalCheckError}")
+            End If
             If Token.Url IsNot Nothing Then
                 '获取 URL 的真实地址
                 Urls.Add(Token.Url)

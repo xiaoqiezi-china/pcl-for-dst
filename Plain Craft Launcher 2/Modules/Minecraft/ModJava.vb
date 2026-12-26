@@ -200,7 +200,8 @@ Public Module ModJava
 
         'Forge 检测（部分测试结果见 #8432）
         'Cleanroom 会被识别为 Forge 以便复用 Mod 管理，但它运行在现代 Java 上，不能套用 Forge ≤1.12 的 Java 8 限制
-        If Instance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) AndAlso Instance.Version.Cleanroom Is Nothing Then
+        'GTNH 的 Forge 1.7.10 由 LWJGL3ify / RetroFuturaBootstrap 运行在新版 Java 上，不套用原版 Forge 的旧 Java 上限
+        If Instance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) AndAlso Instance.Version.Cleanroom Is Nothing AndAlso Not IsGtnhRuntime(Instance.JsonObject) Then
             If Instance.Version.Vanilla >= New Version(6, 0, 1) AndAlso Instance.Version.Vanilla <= New Version(7, 0, 2) Then
                 '1.6.1 - 1.7.2：必须 Java 7
                 AddConstraint(ValueRange(Of Version).ClosedOpen(New Version(7, 0), New Version(8, 0)))
