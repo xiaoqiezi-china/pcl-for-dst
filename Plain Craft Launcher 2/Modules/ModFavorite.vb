@@ -132,7 +132,7 @@ Friend Module ModFavorite
                 If GetFavoriteRecordCount(LegacySavePath) <= 0 Then Return False
                 DirectoryUtils.Create(Paths.AppDataThenName)
                 If FileUtils.Exists(LocalSavePath) Then FileUtils.Delete(LocalSavePath)
-                FileUtils.Move(LegacySavePath, LocalSavePath)
+                If Not MoveFileVerified(LegacySavePath, LocalSavePath) Then Return False
                 Logger.Info($"已迁移旧版收藏夹数据：{LegacySavePath} → {LocalSavePath}")
                 Return True
             Catch ex As Exception
@@ -177,23 +177,28 @@ Friend Module ModFavorite
             Dim Old As String = Settings.Get(Of String)(LegacyKey)
             If Not String.IsNullOrWhiteSpace(Old) Then
                 Deserialize(Old)
-                SaveLocal()
-                Settings.Set(LegacyKey, "")
-                Logger.Info("已把收藏夹从配置迁移到文件")
+                If SaveLocal() Then
+                    Settings.Set(LegacyKey, "")
+                    Logger.Info("已把收藏夹从配置迁移到文件")
+                Else
+                    Logger.Warn("收藏夹迁移文件写入失败，保留配置中的旧数据")
+                End If
             End If
         Catch ex As Exception
             Logger.Warn(ex, "读取本地收藏失败")
         End Try
     End Sub
 
-    Public Sub SaveLocal()
+    Public Function SaveLocal() As Boolean
         Try
             DirectoryUtils.Create(PathUtils.RemoveLastPart(LocalSavePath))
-            FileUtils.Write(LocalSavePath, Serialize())
+            FileUtils.WriteAtomic(LocalSavePath, Serialize())
+            Return True
         Catch ex As Exception
             Logger.Warn(ex, "保存本地收藏失败")
+            Return False
         End Try
-    End Sub
+    End Function
 
     Private Sub Save(Optional PushCloud As Boolean = True)
         Dim Json As String = Serialize()

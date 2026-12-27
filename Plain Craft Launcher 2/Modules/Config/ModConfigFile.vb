@@ -71,8 +71,11 @@ Friend Module ModConfigFile
             '旧版放在启动器目录，升级后搬到 AppData；新路径已有文件时以新路径为准
             If Not FileUtils.Exists(IniFullPath) AndAlso FileUtils.Exists(LegacyIniFullPath) Then
                 DirectoryUtils.Create(Paths.AppDataThenName)
-                FileUtils.Move(LegacyIniFullPath, IniFullPath)
-                Logger.Info($"已迁移配置文件到 AppData：{IniFullPath}")
+                If MoveFileVerified(LegacyIniFullPath, IniFullPath) Then
+                    Logger.Info($"已迁移配置文件到 AppData：{IniFullPath}")
+                Else
+                    Logger.Warn($"迁移 {IniFileName} 时发现目标已有不同内容，保留两份文件")
+                End If
             End If
             If FileUtils.Exists(IniFullPath) Then Return
             DirectoryUtils.Create(Paths.AppDataThenName)
@@ -158,17 +161,25 @@ Friend Module ModConfigFile
                 If Settings.Get(Of String)("DstOAuthClientId").Trim() = "" AndAlso
                    Settings.Get(Of String)("DstSyncedClientId").Trim() = "" Then
                     Settings.Set("DstSyncedClientId", LegacyId)
-                    Logger.Info("已把 config.ini 里的 ClientId 迁移到注册表")
+                    If Settings.Get(Of String)("DstSyncedClientId") = LegacyId Then
+                        Logger.Info("已把 config.ini 里的 ClientId 迁移到注册表")
+                        Write(SectionCredential, "ClientId", "")
+                    Else
+                        Logger.Warn("ClientId 写入注册表失败，已保留 config.ini 中的旧值")
+                    End If
                 End If
-                Write(SectionCredential, "ClientId", "")
             End If
             If LegacyCf <> "" Then
                 If Settings.Get(Of String)("DstCurseForgeKey").Trim() = "" AndAlso
                    Settings.Get(Of String)("DstSyncedCurseForgeKey").Trim() = "" Then
                     Settings.Set("DstSyncedCurseForgeKey", LegacyCf)
-                    Logger.Info("已把 config.ini 里的 CurseForgeKey 迁移到注册表")
+                    If Settings.Get(Of String)("DstSyncedCurseForgeKey") = LegacyCf Then
+                        Logger.Info("已把 config.ini 里的 CurseForgeKey 迁移到注册表")
+                        Write(SectionCredential, "CurseForgeKey", "")
+                    Else
+                        Logger.Warn("CurseForgeKey 写入注册表失败，已保留 config.ini 中的旧值")
+                    End If
                 End If
-                Write(SectionCredential, "CurseForgeKey", "")
             End If
         Catch ex As Exception
             Logger.Warn(ex, "迁移 config.ini 里的凭据到注册表失败")
@@ -245,7 +256,7 @@ Friend Module ModConfigFile
                 End If
                 Lines.Add(Key & "=" & Sanitize(Value))
             End If
-            DirectoryUtils.Create(Paths.Base & "PCL\")
+            DirectoryUtils.Create(PathUtils.RemoveLastPart(IniFullPath))
             FileUtils.WriteAtomic(IniFullPath, String.Join(vbCrLf, Lines))
             Cache(Section & "/" & Key) = Value
             Return True

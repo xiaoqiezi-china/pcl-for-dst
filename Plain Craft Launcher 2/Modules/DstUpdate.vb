@@ -28,16 +28,9 @@ Friend Module DstUpdate
         Public Property RemoteVersion As String = ""
         Public Property Announce As String = ""
         Public Property HasNew As Boolean
-        Public Property CompareOk As Boolean
         ''' <summary>服务器标记的重大更新（设置里选“仅重大更新提示”时起作用）。</summary>
         Public Property Critical As Boolean
         Public Property Err As String = ""
-        ''' <summary>服务端下发的微软 ClientId，可能为空。</summary>
-        Public Property ClientId As String = ""
-        ''' <summary>服务端下发的 CurseForge Key，可能为空。</summary>
-        Public Property CurseForgeKey As String = ""
-        ''' <summary>更新包下载地址（来自 GitHub Release）。</summary>
-        Public Property DownloadUrl As String = ""
         ''' <summary>Release 里的更新说明。</summary>
         Public Property Notes As String = ""
     End Class
@@ -111,19 +104,23 @@ Friend Module DstUpdate
         Try
             Dim Vars As JObject = FetchVars()
             If Vars Is Nothing OrElse Vars.Count = 0 Then Return False
-            Dim ClientId As String = PickVar(Vars, "clientid", "clientId", "dclclientid")
-            Dim CfKey As String = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
-            If ClientId = "" AndAlso CfKey = "" Then Return False
-            '写进注册表（加密项）：下次启动 MsClientIdResolve 直接就能读到。
-            '这两个是敏感凭据，落成明文文件等于谁都能看，所以不放 config.ini。
-            If ClientId <> "" Then Settings.Set("DstSyncedClientId", ClientId)
-            If CfKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", CfKey)
+            If Not ApplySyncedCredentials(Vars) Then Return False
             Logger.Info("已从预设服务器同步凭据")
             Return True
         Catch ex As Exception
             Logger.Info("同步预设凭据失败：" & ex.Message)
             Return False
         End Try
+    End Function
+
+    ''' <summary>把 getvar 返回的敏感凭据写入加密设置；更新检查和主动同步共用。</summary>
+    Private Function ApplySyncedCredentials(Vars As JObject) As Boolean
+        If Vars Is Nothing Then Return False
+        Dim ClientId As String = PickVar(Vars, "clientid", "clientId", "dclclientid")
+        Dim CurseForgeKey As String = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
+        If ClientId <> "" Then Settings.Set("DstSyncedClientId", ClientId)
+        If CurseForgeKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", CurseForgeKey)
+        Return ClientId <> "" OrElse CurseForgeKey <> ""
     End Function
 
     Private Function ParseVars(Json As String) As JObject
@@ -241,12 +238,7 @@ Friend Module DstUpdate
                 Function()
                     Try
                         Dim Vars As JObject = FetchVars()
-                        If Vars IsNot Nothing Then
-                            Dim ClientId As String = PickVar(Vars, "clientid", "clientId", "dclclientid")
-                            Dim CurseForgeKey As String = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
-                            If ClientId <> "" Then Settings.Set("DstSyncedClientId", ClientId)
-                            If CurseForgeKey <> "" Then Settings.Set("DstSyncedCurseForgeKey", CurseForgeKey)
-                        End If
+                        ApplySyncedCredentials(Vars)
                         Return Vars
                     Catch ex As Exception
                         Logger.Info("获取预设服务变量失败，不影响更新：" & ex.Message)
@@ -260,7 +252,6 @@ Friend Module DstUpdate
                 Dim Release As ReleaseInfo = ModUpdateSource.FetchLatest()
                 If Release.Ok Then
                     Info.RemoteVersion = Release.Version
-                    Info.DownloadUrl = Release.AssetUrl
                     Info.Notes = NormalizeAnnounce(Release.Notes)
                 Else
                     Info.Err = Release.Err
@@ -278,15 +269,12 @@ Friend Module DstUpdate
                     Info.Announce = NormalizeAnnounce(PickVar(Vars, "dclupgradeinfo", "dclupgradinfo", "upgradeinfo", "upgradenote"))
                     Dim CriticalText As String = PickVar(Vars, "dclcritical", "critical", "important")
                     Info.Critical = CriticalText.Trim().ToLower() = "1" OrElse CriticalText.Trim().ToLower() = "true"
-                    Info.ClientId = PickVar(Vars, "clientid", "clientId", "dclclientid")
-                    Info.CurseForgeKey = PickVar(Vars, "cfapikey", "curseforgekey", "dclcfapikey")
                 End If
                 If Info.RemoteVersion = "" Then
                     If Info.Err = "" Then Info.Err = "没有获取到版本号"
                 Else
                     Dim Cmp As Integer = CompareVersion(Info.RemoteVersion, VersionBaseName)
                     Info.HasNew = Cmp > 0
-                    Info.CompareOk = Cmp <> 0 OrElse Info.RemoteVersion = VersionBaseName
                 End If
             Catch ex As Exception
                 Info.Err = FriendlyError(ex.Message)

@@ -382,9 +382,20 @@ Public Module ModPlayTime
                 If Not FileUtils.Exists(OldPath) Then Continue For
                 Dim NewPath As String = PlayTimeDataFolder() & FileName
                 If FileUtils.Exists(NewPath) Then
-                    FileUtils.Delete(OldPath)
+                    If FileUtils.ReadAsBytes(OldPath).SequenceEqual(FileUtils.ReadAsBytes(NewPath)) Then
+                        Try
+                            FileUtils.Delete(OldPath)
+                        Catch ex As Exception
+                            Logger.Warn(ex, $"清理已迁移的重复统计文件失败：{OldPath}")
+                        End Try
+                    Else
+                        Logger.Warn($"检测到 AppData 与旧目录的 {FileName} 内容不同，为防数据丢失已同时保留")
+                    End If
                 Else
-                    FileUtils.Move(OldPath, NewPath)
+                    If Not MoveFileVerified(OldPath, NewPath) Then
+                        Logger.Warn($"迁移 {FileName} 时目标已有不同内容，保留两份文件")
+                        Continue For
+                    End If
                     Logger.Info($"已迁移游玩时长数据到 AppData：{FileName}")
                 End If
             Next

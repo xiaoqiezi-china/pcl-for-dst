@@ -633,6 +633,11 @@ Public Module ModModpack
         Catch ex As Exception
             Throw New Exception("MMC 整合包安装信息存在问题", ex)
         End Try
+        '新版官方 GTNH 改为 MMC/Prism 包；必须在通用组件检查前识别，否则 LWJGL3ify 组件会被误报为不支持。
+        Dim GtnhProfile As GtnhRuntimeProfile = ReadGtnhProfileFromMmc(Archive, ArchiveBaseFolder, PackJson, PackInstance)
+        If GtnhProfile IsNot Nothing Then
+            Logger.Info($"已识别 MMC 格式的 GTNH 专用运行配置：{GtnhProfile.PackVersion}，Java {GtnhProfile.JavaVersion}")
+        End If
         '获取版本名
         Dim InstanceName As String = GetModpackInstanceName(PackInstance.RegexSeek("(?m)(?<=^name=)[^\r\n]+"))
         Dim VersionFolder As String = Path.Combine(McFolderSelected, "versions", InstanceName) & "\"
@@ -725,6 +730,8 @@ Public Module ModModpack
                 Case Else
                     If UID.StartsWithF("org.lwjgl") Then '#8210
                         Logger.Info($"已跳过 LWJGL 项：{UID}")
+                    ElseIf GtnhProfile IsNot Nothing AndAlso UID.StartsWithF("me.eigenraven.lwjgl3ify", True) Then
+                        Logger.Info($"已识别 GTNH 运行组件：{UID}")
                     Else
                         UnsupportedComponents.Add(UID)
                     End If
@@ -738,10 +745,10 @@ Public Module ModModpack
         Dim Target As New McComponents(MinecraftVersion, ModLoaderVersions)
         Dim MergeLoaders = McInstallLoadersGet(New McInstallRequest With {
             .NewInstanceName = InstanceName, .InstanceFolder = VersionFolder,
-            .Components = Target})
+            .Components = Target, .GtnhProfile = GtnhProfile})
         '构造总加载器
         Dim Loaders As New List(Of LoaderBase)
-        Loaders.Add(New LoaderCombo(Of String)("整合包安装", InstallLoaders) With {.Show = False, .Block = False, .ProgressWeight = InstallLoaders.Sum(Function(l) l.ProgressWeight)})
+        Loaders.Add(New LoaderCombo(Of String)("整合包安装", InstallLoaders) With {.Show = False, .Block = GtnhProfile IsNot Nothing, .ProgressWeight = InstallLoaders.Sum(Function(l) l.ProgressWeight)})
         Loaders.Add(New LoaderCombo(Of String)("游戏安装", MergeLoaders) With {.Show = False, .ProgressWeight = MergeLoaders.Sum(Function(l) l.ProgressWeight)})
 
         '重复任务检查

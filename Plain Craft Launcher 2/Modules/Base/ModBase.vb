@@ -6,7 +6,7 @@ Public Module ModBase
 #Region "声明"
 
     '下列版本信息由更新器自动修改
-    Public Const VersionBaseName As String = "1.3.0"
+    Public Const VersionBaseName As String = "1.3.1"
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
 #If RELEASE Then
     Public Const VersionCode As Integer = 1000 '正式版
@@ -477,6 +477,32 @@ Public Module ModBase
 
 #Region "文件"
 
+    ''' <summary>
+    ''' 跨目录安全迁移单个文件：先把内容原子写到目标并逐字节校验，成功后才删除源文件。
+    ''' 目标已有不同内容时绝不覆盖，两个文件都保留，避免把更新前数据误判成可淘汰副本。
+    ''' </summary>
+    Public Function MoveFileVerified(SourcePath As String, DestPath As String) As Boolean
+        If Not FileUtils.Exists(SourcePath) Then Return FileUtils.Exists(DestPath)
+        If String.Equals(IO.Path.GetFullPath(SourcePath), IO.Path.GetFullPath(DestPath), StringComparison.OrdinalIgnoreCase) Then Return True
+        Dim SourceBytes As Byte() = FileUtils.ReadAsBytes(SourcePath)
+        If FileUtils.Exists(DestPath) Then
+            Dim ExistingBytes As Byte() = FileUtils.ReadAsBytes(DestPath)
+            If Not SourceBytes.SequenceEqual(ExistingBytes) Then Return False
+        Else
+            FileUtils.WriteAtomic(DestPath, SourceBytes)
+            If Not FileUtils.Exists(DestPath) OrElse Not SourceBytes.SequenceEqual(FileUtils.ReadAsBytes(DestPath)) Then
+                Throw New IO.IOException($"迁移校验失败：{SourcePath} → {DestPath}")
+            End If
+        End If
+        Try
+            FileUtils.Delete(SourcePath)
+        Catch ex As Exception
+            '目标已经完整落盘，删除旧副本失败不影响数据安全；留待下次迁移按相同内容清理。
+            Logger.Warn(ex, $"清理已迁移源文件失败：{SourcePath}")
+        End Try
+        Return True
+    End Function
+
     'ini
 
     Private ReadOnly IniCache As New ConcurrentDictionary(Of String, ConcurrentDictionary(Of String, String))
@@ -545,21 +571,25 @@ Public Module ModBase
     ''' <param name="FileName">文件完整路径或简写文件名。简写将会使用“ApplicationName\文件名.ini”作为路径。</param>
     ''' <param name="Key">键。</param>
     ''' <param name="Value">值。</param>
-    Public Sub WriteIni(FileName As String, Key As String, Value As String)
+    Public Function WriteIni(FileName As String, Key As String, Value As String) As Boolean
+        Dim Content As ConcurrentDictionary(Of String, String) = Nothing
+        Dim HadOld As Boolean = False
+        Dim OldValue As String = Nothing
         Try
             '预处理
             If Key.Contains(":") Then Throw New Exception($"尝试写入 ini 文件 {FileName} 的键名中包含了冒号：{Key}")
             Key = Key.ReplaceLineEndings("")
             Value = Value?.ReplaceLineEndings("")
             '获取目前文件
-            Dim Content = IniGetContent(FileName)
+            Content = IniGetContent(FileName)
             If Content Is Nothing Then Content = New ConcurrentDictionary(Of String, String)
             '更新值
+            HadOld = Content.TryGetValue(Key, OldValue)
             If Value Is Nothing Then
-                If Not Content.Remove(Key) Then Return '无需处理
+                If Not Content.Remove(Key) Then Return True '无需处理
             Else
                 Dim ExistingValue As String = Nothing
-                If Content.TryGetValue(Key, ExistingValue) AndAlso ExistingValue = Value Then Return '无需处理
+                If Content.TryGetValue(Key, ExistingValue) AndAlso ExistingValue = Value Then Return True '无需处理
                 Content(Key) = Value
             End If
             '写入文件
@@ -573,11 +603,23 @@ Public Module ModBase
             If Not FileName.Contains(":\") Then FileName = $"{Paths.Base}PCL\{FileName}.ini"
             '处理相对路径
             FileName = If(FileName.Contains(":\"), FileName, Paths.Base & FileName)
-            FileUtils.Write(FileName, FileContent.ToString)
+            FileUtils.WriteAtomic(FileName, FileContent.ToString)
+            Return True
         Catch ex As Exception
+            Try
+                If Content IsNot Nothing Then
+                    If HadOld Then
+                        Content(Key) = OldValue
+                    Else
+                        Content.Remove(Key)
+                    End If
+                End If
+            Catch
+            End Try
             Logger.Error(ex, $"写入文件失败（{FileName} → {Key}:{Value}）", LogBehavior.Toast)
+            Return False
         End Try
-    End Sub
+    End Function
 
     '权限检查
 

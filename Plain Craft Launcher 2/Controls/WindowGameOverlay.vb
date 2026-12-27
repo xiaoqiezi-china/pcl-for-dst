@@ -7,7 +7,7 @@ Imports System.Windows.Threading
 
 ''' <summary>
 ''' 游戏悬浮窗：无边框、透明底的 WPF 窗口。背景层与文字层分离，可单独着色、模糊、缩放。
-''' 文字标签自己识别双击来循环切换时长格式，并采用捕获后的阈值拖动同时保留单击/双击语义。
+''' 横向监控标签按固定槽位排版；时长标签双击切换格式，拖动采用阈值判定保留单击/双击语义。
 ''' </summary>
 Public Class WindowGameOverlay
     Inherits Window
@@ -26,7 +26,7 @@ Public Class WindowGameOverlay
 
     ''' <summary>透明的内容命中与拖动区，时长标签是其子元素。</summary>
     Public ReadOnly Property Card As Border
-    ''' <summary>真正的背景盒：直接包含透明标签层和时长标签；自身背景/边框/渲染尺寸随标签自然撑大。</summary>
+    ''' <summary>真正的背景盒。它与文字层同级，尺寸由固定槽位和实际内容高度共同计算。</summary>
     Public ReadOnly Property BackgroundShape As Border
     Public ReadOnly Property LayoutRoot As Grid
     ''' <summary>卡片内显示运行时长或“未运行”的标签，双击缩放方向由本标签的鼠标事件处理。</summary>
@@ -150,7 +150,7 @@ Public Class WindowGameOverlay
         BackgroundShape.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3")
         BackgroundShape.Background = Brushes.White
 
-        'Card 是背景盒内部的透明标签载体，反向缩放抵消背景缩放，标签字号永远不随背景盒放大/缩小。
+        'Card 是与背景盒同级的透明文字承载层；字号不随背景缩放改变。
         Card = New Border With {
             .Padding = New Thickness(0),
             .Background = Brushes.Transparent,

@@ -379,7 +379,7 @@ Public Class Settings
         ''' <summary>
         ''' 立即将当前的 Value 写入对应的注册表或文件。
         ''' </summary>
-        Public Sub Save(Optional Instance As McInstance = Nothing)
+        Public Function Save(Optional Instance As McInstance = Nothing) As Boolean
             Dim Value As String = GetCache(Instance)
             Logger.Trace($"保存设置：{Key} {If(Encrypted, "", "= " & Value)}{If(Instance Is Nothing, "", $"（实例：{Instance?.PathVersion}）")}")
             If Encrypted Then
@@ -388,25 +388,29 @@ Public Class Settings
                     Value = DesEncrypt(Value, "PCL" & Identify)
                 Catch ex As Exception
                     Logger.Warn(ex, $"加密设置失败：{Key}")
+                    Return False
                 End Try
             End If
             Select Case Source
                 Case Sources.Normal
-                    WriteIni("Setup", Key, Value)
+                    Return WriteIni("Setup", Key, Value)
                 Case Sources.Registry
                     Try
                         RegistryUtils.Write($"HKEY_CURRENT_USER\Software\{RegFolderOf(Key)}", Key, Value)
+                        Return True
                     Catch ex As Exception
                         Logger.Warn(ex, $"写入注册表失败（{Key} → {Value}）", LogBehavior.Toast)
+                        Return False
                     End Try
                 Case Sources.Instance
                     If Instance Is Nothing Then Throw New Exception($"保存版本独立设置 {Key} 时未提供目标版本")
-                    WriteIni(Instance.PathVersion & "PCL\Setup.ini", Key, Value)
+                    Return WriteIni(Instance.PathVersion & "PCL\Setup.ini", Key, Value)
                 Case Sources.AppData
                     EnsureGameOverlayDataFolder()
-                    WriteIni(GameOverlayDataPath(), Key, Value)
+                    Return WriteIni(GameOverlayDataPath(), Key, Value)
             End Select
-        End Sub
+            Return False
+        End Function
 
     End Class
 
@@ -428,7 +432,7 @@ Public Class Settings
                 Dim WasEnabled As Boolean
                 If Boolean.TryParse(PreviousRgb, WasEnabled) Then
                     Dim Migrated As String = WasEnabled.ToString()
-                    WriteIni(OverlayFile, Key, Migrated)
+                    If Not WriteIni(OverlayFile, Key, Migrated) Then Return ""
                     Return Migrated
                 End If
             End If
@@ -446,7 +450,8 @@ Public Class Settings
                 If OldB <> "" Then Integer.TryParse(OldB, NumberStyles.Integer, CultureInfo.InvariantCulture, B)
                 Dim Composed As Integer = Math.Max(0, Math.Min(255, R)) Or (Math.Max(0, Math.Min(255, G)) << 8) Or (Math.Max(0, Math.Min(255, B)) << 16)
                 Dim ComposedText As String = Composed.ToString(CultureInfo.InvariantCulture)
-                WriteIni(OverlayFile, Key, ComposedText)
+                '目标先原子落盘，成功后才删除旧三键；写入失败时保留旧数据以便下次重试。
+                If Not WriteIni(OverlayFile, Key, ComposedText) Then Return ""
                 DeleteIniKey(OverlayFile, "DstGameOverlayBackgroundR")
                 DeleteIniKey(OverlayFile, "DstGameOverlayBackgroundG")
                 DeleteIniKey(OverlayFile, "DstGameOverlayBackgroundB")
@@ -463,7 +468,7 @@ Public Class Settings
             If Not Double.TryParse(LegacyValue, NumberStyles.Float, CultureInfo.InvariantCulture, OldPermille) Then Return ""
             LegacyValue = (OldPermille / 10.0).ToString("0.###", CultureInfo.InvariantCulture)
         End If
-        WriteIni(GameOverlayDataPath(), Key, LegacyValue)
+        If Not WriteIni(GameOverlayDataPath(), Key, LegacyValue) Then Return ""
         DeleteIniKey("Setup", LegacyKey)
         Return LegacyValue
     End Function
@@ -478,10 +483,16 @@ Public Class Settings
             '判断是否一致
             Value = CTypeDynamic(Value, Entry.Type)
             If Entry.GetCache(Instance) Is Nothing Then [Get](Key, Instance)
-            If Entry.GetCache(Instance) = Value Then Return
+            Dim OldValue As Object = Entry.GetCache(Instance)
+            If OldValue = Value Then Return
             '设置新值
             Entry.Set(Value, Instance)
-            Entry.Save(Instance)
+            If Not Entry.Save(Instance) Then
+                '持久化失败时回滚缓存，避免迁移逻辑误以为新值已经安全落盘。
+                Entry.Set(OldValue, Instance)
+                Logger.Warn($"设置未保存，已回滚内存值：{Key}")
+                Return
+            End If
             '触发改变事件（必须在保存之后，以保证 VersionServerLogin 之类的在事件中读取到的是最新的值）
             If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Value)
         Catch ex As Exception
@@ -599,6 +610,8 @@ Public Class Settings
                 Case Sources.Instance
                     If Instance Is Nothing Then Throw New Exception($"重置版本设置 {Key} 时未提供目标版本")
                     DeleteIniKey(Instance.PathVersion & "PCL\Setup.ini", Key)
+                Case Sources.AppData
+                    DeleteIniKey(GameOverlayDataPath(), Key)
             End Select
             '触发改变事件
             If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Entry.DefaultValue)

@@ -57,7 +57,7 @@ Public Module DstCustomServer
             End If
             If SourcePath Is Nothing Then Return False
             DirectoryUtils.Create(Paths.AppDataThenName)
-            FileUtils.Move(SourcePath, SavePath)
+            If Not MoveFileVerified(SourcePath, SavePath) Then Return False
             Logger.Info("已迁移旧版自定义服务器列表到 AppData")
             Return True
         Catch ex As Exception
@@ -125,7 +125,7 @@ Public Module DstCustomServer
                 Next
             End SyncLock
             DirectoryUtils.Create(PathUtils.RemoveLastPart(SavePath))
-            FileUtils.Write(SavePath, Arr.ToString(Newtonsoft.Json.Formatting.Indented))
+            FileUtils.WriteAtomic(SavePath, Arr.ToString(Newtonsoft.Json.Formatting.Indented))
         Catch ex As Exception
             Logger.Warn(ex, "保存自定义服务器失败")
         End Try

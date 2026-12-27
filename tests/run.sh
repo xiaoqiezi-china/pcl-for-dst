@@ -165,4 +165,11 @@ run_tests OverlayMetricsTests \
     "$SRC/Modules/DstOverlayMetrics.vb" \
     tests/OverlayMetricsTests.vb || FAILED=1
 
+run_tests GtnhProfileTests \
+    "$SRC/Modules/Minecraft/ModGtnh.vb" \
+    tests/GtnhProfileTests.vb \
+    /r:System.IO.Compression.dll \
+    /r:System.IO.Compression.FileSystem.dll \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
 exit $FAILED
