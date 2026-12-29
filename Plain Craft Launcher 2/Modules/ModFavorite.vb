@@ -6,10 +6,14 @@ Imports Newtonsoft.Json.Linq
 Friend Module ModFavorite
 
     Private Const CloudKey As String = "dst_favorites"
+    Private Const CloudGroupsKey As String = "dst_favorite_groups"
     Private Const SyncSettingKey As String = "DstFavCloud"
     Private Const LegacyKey As String = "DstFavorites"
 
     Private ReadOnly Items As New List(Of FavoriteEntry)
+    Private ReadOnly Groups As New List(Of FavoriteGroupInfo)
+    Private ReadOnly GroupTombstones As New Dictionary(Of String, Long)(StringComparer.Ordinal)
+    Private ReadOnly GroupAssignments As New Dictionary(Of String, FavoriteGroupAssignment)(StringComparer.Ordinal)
     Private Loaded As Boolean
     Private LoadFailed As Boolean
     Private LastLoadError As String = ""
@@ -44,6 +48,13 @@ Friend Module ModFavorite
     Private ReadOnly Property TombstonePath As String
         Get
             Return Paths.AppDataThenName & "DstFavorites.tombstones.json"
+        End Get
+    End Property
+
+    ''' <summary>本地收藏分组、删除标记与归属：沿用收藏夹同一目录，单独存盘避免改动旧数组协议。</summary>
+    Public ReadOnly Property GroupSavePath As String
+        Get
+            Return Paths.AppDataThenName & "DstFavorites.groups.json"
         End Get
     End Property
 
@@ -103,6 +114,92 @@ Friend Module ModFavorite
         FileUtils.WriteAtomic(LocalSavePath, Json)
     End Sub
 
+    Private Function SnapshotGroupsLocked() As DstFavoriteGroupState
+        Dim State As New DstFavoriteGroupState
+        For Each Group As FavoriteGroupInfo In Groups
+            State.Groups.Add(New FavoriteGroupInfo With {
+                .Id = Group.Id,
+                .Name = Group.Name,
+                .ResourceType = Group.ResourceType,
+                .UpdatedTicks = Group.UpdatedTicks
+            })
+        Next
+        For Each Pair In GroupTombstones
+            State.Deleted(Pair.Key) = Pair.Value
+        Next
+        For Each Pair In GroupAssignments
+            If Pair.Value Is Nothing Then Continue For
+            State.Assignments(Pair.Key) = New FavoriteGroupAssignment With {
+                .GroupId = If(Pair.Value.GroupId, ""),
+                .UpdatedTicks = Pair.Value.UpdatedTicks
+            }
+        Next
+        Return State
+    End Function
+
+    Private Sub ReplaceGroupStateLocked(State As DstFavoriteGroupState)
+        Groups.Clear()
+        GroupTombstones.Clear()
+        GroupAssignments.Clear()
+        If State Is Nothing Then Return
+        For Each Group As FavoriteGroupInfo In State.Groups
+            If Group Is Nothing Then Continue For
+            Groups.Add(New FavoriteGroupInfo With {
+                .Id = Group.Id,
+                .Name = Group.Name,
+                .ResourceType = Group.ResourceType,
+                .UpdatedTicks = Group.UpdatedTicks
+            })
+        Next
+        For Each Pair In State.Deleted
+            GroupTombstones(Pair.Key) = Pair.Value
+        Next
+        For Each Pair In State.Assignments
+            If Pair.Value Is Nothing Then Continue For
+            GroupAssignments(Pair.Key) = New FavoriteGroupAssignment With {
+                .GroupId = If(Pair.Value.GroupId, ""),
+                .UpdatedTicks = Pair.Value.UpdatedTicks
+            }
+        Next
+    End Sub
+
+    Private Function LoadGroupStateLocked() As Boolean
+        Groups.Clear()
+        GroupTombstones.Clear()
+        GroupAssignments.Clear()
+        If Not FileUtils.Exists(GroupSavePath) Then Return True
+        Try
+            Dim Parsed As DstFavoriteGroupParseResult =
+                DstFavoriteData.ParseGroups(FileUtils.ReadAsString(GroupSavePath), False)
+            If Not Parsed.Success Then
+                LastLoadError = $"{GroupSavePath}：{Parsed.ErrorMessage}"
+                Logger.Warn("读取本地收藏分组失败：" & LastLoadError)
+                Return False
+            End If
+            ReplaceGroupStateLocked(Parsed.State)
+            Return True
+        Catch ex As Exception
+            LastLoadError = ex.Message
+            Logger.Warn(ex, "读取本地收藏分组失败")
+            Return False
+        End Try
+    End Function
+
+    Private Function SaveGroupsLocalLocked() As Boolean
+        Try
+            WriteGroupStateToFile(SnapshotGroupsLocked())
+            Return True
+        Catch ex As Exception
+            Logger.Warn(ex, "保存本地收藏分组失败")
+            Return False
+        End Try
+    End Function
+
+    Private Sub WriteGroupStateToFile(State As DstFavoriteGroupState)
+        DirectoryUtils.Create(PathUtils.RemoveLastPart(GroupSavePath))
+        FileUtils.WriteAtomic(GroupSavePath, DstFavoriteData.SerializeGroups(State))
+    End Sub
+
     Private Function EnsureLoaded() As Boolean
         SyncLock Lock
             If Loaded Then Return True
@@ -123,6 +220,10 @@ Friend Module ModFavorite
                     End If
                     Items.Clear()
                     Items.AddRange(Parsed.Items)
+                    If Not LoadGroupStateLocked() Then
+                        LoadFailed = True
+                        Return False
+                    End If
                     Loaded = True
                     Return True
                 End If
@@ -138,6 +239,10 @@ Friend Module ModFavorite
                     End If
                     Items.Clear()
                     Items.AddRange(Parsed.Items)
+                    If Not LoadGroupStateLocked() Then
+                        LoadFailed = True
+                        Return False
+                    End If
                     Loaded = True
                     If SaveLocal() Then
                         Settings.Set(LegacyKey, "")
@@ -149,6 +254,10 @@ Friend Module ModFavorite
                 End If
 
                 Items.Clear()
+                If Not LoadGroupStateLocked() Then
+                    LoadFailed = True
+                    Return False
+                End If
                 Loaded = True
                 Return True
             Catch ex As Exception
@@ -276,12 +385,18 @@ Friend Module ModFavorite
         If Not CanUseCloud(Context) Then Return "收藏夹云同步未开启、处于常规模式或当前服务尚未绑定 QQ"
         SyncLock CloudWriteLock
             Dim Json As String
+            Dim GroupsJson As String
             SyncLock Lock
                 Dim LimitErr As String = DstFavoriteData.ValidateForCloud(Items)
                 If LimitErr <> "" Then Return LimitErr
+                Dim GroupLimitErr As String = DstFavoriteData.ValidateGroupsForCloud(SnapshotGroupsLocked())
+                If GroupLimitErr <> "" Then Return GroupLimitErr
                 Json = DstFavoriteData.SerializeForCloud(Items)
+                GroupsJson = DstFavoriteData.SerializeGroups(SnapshotGroupsLocked())
             End SyncLock
-            Return DstBot.CloudWriteInContext(Context, CloudKey, Json)
+            Dim Err As String = DstBot.CloudWriteInContext(Context, CloudKey, Json)
+            If Err IsNot Nothing Then Return Err
+            Return DstBot.CloudWriteInContext(Context, CloudGroupsKey, GroupsJson)
         End SyncLock
     End Function
 
@@ -292,30 +407,49 @@ Friend Module ModFavorite
     Private Function CommitMutation(ItemsBefore As List(Of FavoriteEntry),
                                     TombstonesBefore As Dictionary(Of String, Long),
                                     TombstonesChanged As Boolean,
-                                    Optional PushCloud As Boolean = True) As Boolean
-        If TombstonesChanged Then
-            SyncLock Lock
-                If Not SaveTombstonesLocked() Then
-                    Items.Clear()
-                    Items.AddRange(ItemsBefore)
-                    Tombstones.Clear()
-                    For Each Pair In TombstonesBefore
-                        Tombstones(Pair.Key) = Pair.Value
-                    Next
-                    Return False
-                End If
-            End SyncLock
+                                    Optional PushCloud As Boolean = True,
+                                    Optional GroupsBefore As DstFavoriteGroupState = Nothing,
+                                    Optional GroupsChanged As Boolean = False,
+                                    Optional FavoritesChanged As Boolean = True) As Boolean
+        Dim Failed As Boolean = False
+        If TombstonesChanged AndAlso Not SaveTombstonesLocked() Then Failed = True
+        If Not Failed AndAlso FavoritesChanged Then
+            Try
+                WriteLocalJson(DstFavoriteData.Serialize(Items))
+            Catch ex As Exception
+                Logger.Warn(ex, "保存本地收藏失败")
+                Failed = True
+            End Try
         End If
-        If Not SaveLocal() Then
-            SyncLock Lock
-                Items.Clear()
-                Items.AddRange(ItemsBefore)
-                Tombstones.Clear()
-                For Each Pair In TombstonesBefore
-                    Tombstones(Pair.Key) = Pair.Value
-                Next
-                If TombstonesChanged Then SaveTombstonesLocked()
-            End SyncLock
+        If Not Failed AndAlso GroupsChanged AndAlso Not SaveGroupsLocalLocked() Then Failed = True
+        If Failed Then
+            Items.Clear()
+            Items.AddRange(ItemsBefore)
+            Tombstones.Clear()
+            For Each Pair In TombstonesBefore
+                Tombstones(Pair.Key) = Pair.Value
+            Next
+            If GroupsChanged Then ReplaceGroupStateLocked(GroupsBefore)
+            ' 已落盘但被后续步骤拖累的文件同步恢复成修改前内容；失败也只记录，不再覆盖原文件。
+            If TombstonesChanged Then SaveTombstonesLocked()
+            If FavoritesChanged Then
+                Try
+                    WriteLocalJson(DstFavoriteData.Serialize(Items))
+                Catch ex As Exception
+                    Logger.Warn(ex, "回滚本地收藏失败")
+                End Try
+            End If
+            If GroupsChanged Then SaveGroupsLocalLocked()
+            Return False
+        End If
+        If PushCloud AndAlso CanUseCloud() Then RequestCloudPush()
+        Return True
+    End Function
+
+    Private Function CommitGroupMutation(GroupsBefore As DstFavoriteGroupState,
+                                         Optional PushCloud As Boolean = True) As Boolean
+        If Not SaveGroupsLocalLocked() Then
+            ReplaceGroupStateLocked(GroupsBefore)
             Return False
         End If
         If PushCloud AndAlso CanUseCloud() Then RequestCloudPush()
@@ -364,11 +498,15 @@ Friend Module ModFavorite
             Dim ItemsBefore As New List(Of FavoriteEntry)(Items)
             Dim TombstonesBefore As New Dictionary(Of String, Long)(Tombstones)
             Dim TombstonesChanged As Boolean = False
+            Dim GroupsBefore As DstFavoriteGroupState = Nothing
+            Dim GroupsChanged As Boolean = False
             Dim Exist = Items.FirstOrDefault(Function(E) E.Key = K)
             If Exist IsNot Nothing Then
+                GroupsBefore = SnapshotGroupsLocked()
                 Items.Remove(Exist)
                 Tombstones(K) = Date.Now.Ticks
                 TombstonesChanged = True
+                GroupsChanged = GroupAssignments.Remove(K)
                 WasFavorite = True
                 NowFav = False
             Else
@@ -384,7 +522,9 @@ Friend Module ModFavorite
                 })
                 NowFav = True
             End If
-            Dim Saved As Boolean = CommitMutation(ItemsBefore, TombstonesBefore, TombstonesChanged)
+            Dim Saved As Boolean = CommitMutation(ItemsBefore, TombstonesBefore, TombstonesChanged,
+                                                  PushCloud:=True, GroupsBefore:=GroupsBefore,
+                                                  GroupsChanged:=GroupsChanged)
             If Not Saved Then Return WasFavorite
         End SyncLock
         Return NowFav
@@ -416,11 +556,15 @@ Friend Module ModFavorite
             Dim ItemsBefore As New List(Of FavoriteEntry)(Items)
             Dim TombstonesBefore As New Dictionary(Of String, Long)(Tombstones)
             Dim TombstonesChanged As Boolean = False
+            Dim GroupsBefore As DstFavoriteGroupState = Nothing
+            Dim GroupsChanged As Boolean = False
             Dim Exist = Items.FirstOrDefault(Function(E) E.Key = K)
             If Exist IsNot Nothing Then
+                GroupsBefore = SnapshotGroupsLocked()
                 Items.Remove(Exist)
                 Tombstones(K) = Date.Now.Ticks
                 TombstonesChanged = True
+                GroupsChanged = GroupAssignments.Remove(K)
                 WasFavorite = True
                 NowFav = False
             Else
@@ -437,7 +581,9 @@ Friend Module ModFavorite
                 })
                 NowFav = True
             End If
-            If Not CommitMutation(ItemsBefore, TombstonesBefore, TombstonesChanged) Then Return WasFavorite
+            If Not CommitMutation(ItemsBefore, TombstonesBefore, TombstonesChanged,
+                                  PushCloud:=True, GroupsBefore:=GroupsBefore,
+                                  GroupsChanged:=GroupsChanged) Then Return WasFavorite
         End SyncLock
         Return NowFav
     End Function
@@ -532,9 +678,17 @@ Friend Module ModFavorite
         SyncLock Lock
             Dim ItemsBefore As New List(Of FavoriteEntry)(Items)
             Dim TombstonesBefore As New Dictionary(Of String, Long)(Tombstones)
+            Dim GroupsBefore As DstFavoriteGroupState = Nothing
+            Dim GroupsChanged As Boolean = False
+            If Not String.IsNullOrEmpty(Entry.Key) AndAlso GroupAssignments.ContainsKey(Entry.Key) Then
+                GroupsBefore = SnapshotGroupsLocked()
+                GroupsChanged = GroupAssignments.Remove(Entry.Key)
+            End If
             Items.RemoveAll(Function(E) E.Key = Entry.Key)
             If Not String.IsNullOrEmpty(Entry.Key) Then Tombstones(Entry.Key) = Date.Now.Ticks
-            Return CommitMutation(ItemsBefore, TombstonesBefore, Not String.IsNullOrEmpty(Entry.Key))
+            Return CommitMutation(ItemsBefore, TombstonesBefore, Not String.IsNullOrEmpty(Entry.Key),
+                                  PushCloud:=True, GroupsBefore:=GroupsBefore,
+                                  GroupsChanged:=GroupsChanged)
         End SyncLock
     End Function
 
@@ -565,6 +719,258 @@ Friend Module ModFavorite
         End SyncLock
     End Function
 
+    ''' <summary>全部收藏分组的数量（供设置页判断是否需要清空）。</summary>
+    Public Function TotalGroupCount() As Integer
+        If Not EnsureLoaded() Then Return 0
+        SyncLock Lock
+            Return Groups.Count
+        End SyncLock
+    End Function
+
+    ''' <summary>某一资源分类下的分组快照。</summary>
+    Public Function GetGroups(Type As ResourceTypes) As List(Of FavoriteGroupInfo)
+        Dim Result As New List(Of FavoriteGroupInfo)
+        If Not EnsureLoaded() Then Return Result
+        SyncLock Lock
+            For Each Group As FavoriteGroupInfo In Groups
+                If Group.ResourceType <> CInt(Type) Then Continue For
+                Result.Add(New FavoriteGroupInfo With {
+                    .Id = Group.Id,
+                    .Name = Group.Name,
+                    .ResourceType = Group.ResourceType,
+                    .UpdatedTicks = Group.UpdatedTicks
+                })
+            Next
+        End SyncLock
+        Return Result
+    End Function
+
+    Public Function GetGroup(GroupId As String) As FavoriteGroupInfo
+        If String.IsNullOrWhiteSpace(GroupId) OrElse Not EnsureLoaded() Then Return Nothing
+        SyncLock Lock
+            Dim Group As FavoriteGroupInfo = Groups.FirstOrDefault(Function(G) G.Id = GroupId)
+            If Group Is Nothing Then Return Nothing
+            Return New FavoriteGroupInfo With {
+                .Id = Group.Id,
+                .Name = Group.Name,
+                .ResourceType = Group.ResourceType,
+                .UpdatedTicks = Group.UpdatedTicks
+            }
+        End SyncLock
+    End Function
+
+    Public Function GetGroupIdOf(EntryKey As String) As String
+        If String.IsNullOrWhiteSpace(EntryKey) OrElse Not EnsureLoaded() Then Return ""
+        SyncLock Lock
+            Dim Assignment As FavoriteGroupAssignment = Nothing
+            If GroupAssignments.TryGetValue(EntryKey, Assignment) AndAlso Assignment IsNot Nothing Then
+                If GroupIdIsActiveLocked(Assignment.GroupId) Then Return Assignment.GroupId
+            End If
+            Return ""
+        End SyncLock
+    End Function
+
+    ''' <summary>取得某一收藏分类下所有有效归属的快照，供列表一次性分组绘制。</summary>
+    Public Function GetGroupAssignmentsForType(Type As ResourceTypes) As Dictionary(Of String, String)
+        Dim Result As New Dictionary(Of String, String)(StringComparer.Ordinal)
+        If Not EnsureLoaded() Then Return Result
+        SyncLock Lock
+            Dim ActiveIds As New HashSet(Of String)(
+                Groups.Where(Function(G) G.ResourceType = CInt(Type)).Select(Function(G) G.Id),
+                StringComparer.Ordinal)
+            For Each Pair In GroupAssignments
+                If Pair.Value IsNot Nothing AndAlso ActiveIds.Contains(Pair.Value.GroupId) Then
+                    Result(Pair.Key) = Pair.Value.GroupId
+                End If
+            Next
+        End SyncLock
+        Return Result
+    End Function
+
+    Public Function CountInGroup(GroupId As String, Type As ResourceTypes) As Integer
+        If String.IsNullOrWhiteSpace(GroupId) OrElse Not EnsureLoaded() Then Return 0
+        SyncLock Lock
+            Dim Group As FavoriteGroupInfo = Groups.FirstOrDefault(Function(G) G.Id = GroupId)
+            If Group Is Nothing OrElse Group.ResourceType <> CInt(Type) Then Return 0
+            Dim Assigned As New HashSet(Of String)(
+                GroupAssignments.Where(Function(Pair) Pair.Value IsNot Nothing AndAlso Pair.Value.GroupId = GroupId).
+                                 Select(Function(Pair) Pair.Key), StringComparer.Ordinal)
+            Return Items.Where(Function(E) E.ResourceType = CInt(Type) AndAlso Assigned.Contains(E.Key)).Count()
+        End SyncLock
+    End Function
+
+    Public Function GetEntryKeysInGroup(GroupId As String, Type As ResourceTypes) As HashSet(Of String)
+        Dim Result As New HashSet(Of String)(StringComparer.Ordinal)
+        If String.IsNullOrWhiteSpace(GroupId) OrElse Not EnsureLoaded() Then Return Result
+        SyncLock Lock
+            Dim Group As FavoriteGroupInfo = Groups.FirstOrDefault(Function(G) G.Id = GroupId)
+            If Group Is Nothing OrElse Group.ResourceType <> CInt(Type) Then Return Result
+            Dim Assigned As New HashSet(Of String)(
+                GroupAssignments.Where(Function(Pair) Pair.Value IsNot Nothing AndAlso Pair.Value.GroupId = GroupId).
+                                 Select(Function(Pair) Pair.Key), StringComparer.Ordinal)
+            For Each Entry As FavoriteEntry In Items
+                If Entry.ResourceType = CInt(Type) AndAlso Assigned.Contains(Entry.Key) Then Result.Add(Entry.Key)
+            Next
+        End SyncLock
+        Return Result
+    End Function
+
+    Public Function GetEntriesInGroup(GroupId As String, Type As ResourceTypes) As List(Of FavoriteEntry)
+        If Not EnsureLoaded() Then Return New List(Of FavoriteEntry)
+        SyncLock Lock
+            Dim Group As FavoriteGroupInfo = Groups.FirstOrDefault(Function(G) G.Id = GroupId)
+            If Group Is Nothing OrElse Group.ResourceType <> CInt(Type) Then Return New List(Of FavoriteEntry)
+            Dim Assigned As New HashSet(Of String)(
+                GroupAssignments.Where(Function(Pair) Pair.Value IsNot Nothing AndAlso Pair.Value.GroupId = GroupId).
+                                 Select(Function(Pair) Pair.Key), StringComparer.Ordinal)
+            Return Items.Where(Function(E) E.ResourceType = CInt(Type) AndAlso Assigned.Contains(E.Key)).
+                         OrderByDescending(Function(E) E.TimeTicks).ToList()
+        End SyncLock
+    End Function
+
+    Public Function ValidateGroupName(Input As String, Type As ResourceTypes,
+                                      Optional IgnoreGroupId As String = "") As String
+        If Not EnsureLoaded() Then Return "本地收藏读取失败：" & LastLoadError
+        SyncLock Lock
+            Return ValidateGroupNameLocked(Input, CInt(Type), IgnoreGroupId)
+        End SyncLock
+    End Function
+
+    Private Function ValidateGroupNameLocked(Input As String, ResourceType As Integer,
+                                             Optional IgnoreGroupId As String = "") As String
+        If Not DstFavoriteData.IsFavoriteGroupType(ResourceType) Then Return "这个收藏分类不支持分组！"
+        Dim Name As String = If(Input, "").Trim()
+        If Name.Length = 0 Then Return "分组名称不能为空！"
+        If Name.Length > DstFavoriteData.MaxGroupNameLength Then
+            Return $"分组名称不能超过 {DstFavoriteData.MaxGroupNameLength} 个字符！"
+        End If
+        If Name.Any(Function(C) Char.IsControl(C)) Then Return "分组名称不能包含控制字符！"
+        If String.Equals(Name, "全部", StringComparison.OrdinalIgnoreCase) OrElse
+           String.Equals(Name, "未分组", StringComparison.OrdinalIgnoreCase) Then
+            Return """全部""和""未分组""是保留名称，请换一个分组名称！"
+        End If
+        If Groups.Any(Function(G) G.ResourceType = ResourceType AndAlso
+                                  Not String.Equals(G.Id, IgnoreGroupId, StringComparison.Ordinal) AndAlso
+                                  String.Equals(G.Name, Name, StringComparison.OrdinalIgnoreCase)) Then
+            Return "当前分类已存在同名分组！"
+        End If
+        Return ""
+    End Function
+
+    Public Function AddGroup(GroupName As String, Type As ResourceTypes) As FavoriteGroupInfo
+        If Not EnsureLoaded() Then Throw New InvalidOperationException("本地收藏读取失败：" & LastLoadError)
+        SyncLock Lock
+            If Groups.Count >= DstFavoriteData.CloudMaxGroups Then
+                Throw New InvalidOperationException($"收藏分组数量已达上限（{DstFavoriteData.CloudMaxGroups} 个）")
+            End If
+            Dim ErrorMessage As String = ValidateGroupNameLocked(GroupName, CInt(Type))
+            If ErrorMessage <> "" Then Throw New ArgumentException(ErrorMessage, NameOf(GroupName))
+            Dim Before As DstFavoriteGroupState = SnapshotGroupsLocked()
+            Dim NewGroup As New FavoriteGroupInfo With {
+                .Id = "favg-" & Guid.NewGuid().ToString("N"),
+                .Name = GroupName.Trim(),
+                .ResourceType = CInt(Type),
+                .UpdatedTicks = Date.Now.Ticks
+            }
+            Groups.Add(NewGroup)
+            If Not CommitGroupMutation(Before) Then
+                Throw New IOException("保存收藏分组失败，原有数据已保留")
+            End If
+            Return New FavoriteGroupInfo With {
+                .Id = NewGroup.Id,
+                .Name = NewGroup.Name,
+                .ResourceType = NewGroup.ResourceType,
+                .UpdatedTicks = NewGroup.UpdatedTicks
+            }
+        End SyncLock
+    End Function
+
+    Public Function RenameGroup(GroupId As String, NewName As String) As Boolean
+        If Not EnsureLoaded() Then Throw New InvalidOperationException("本地收藏读取失败：" & LastLoadError)
+        SyncLock Lock
+            Dim Group As FavoriteGroupInfo = Groups.FirstOrDefault(Function(G) G.Id = GroupId)
+            If Group Is Nothing Then Throw New ArgumentException("目标分组不存在。", NameOf(GroupId))
+            Dim OriginalName As String = If(NewName, "").Trim()
+            If String.Equals(Group.Name, OriginalName, StringComparison.Ordinal) Then Return False
+            Dim ErrorMessage As String = ValidateGroupNameLocked(OriginalName, Group.ResourceType, GroupId)
+            If ErrorMessage <> "" Then Throw New ArgumentException(ErrorMessage, NameOf(NewName))
+            Dim Before As DstFavoriteGroupState = SnapshotGroupsLocked()
+            Group.Name = OriginalName
+            Group.UpdatedTicks = Date.Now.Ticks
+            If Not CommitGroupMutation(Before) Then
+                Throw New IOException("重命名收藏分组失败，原有数据已保留")
+            End If
+            Return True
+        End SyncLock
+    End Function
+
+    Public Function DeleteGroup(GroupId As String) As Boolean
+        If Not EnsureLoaded() Then Throw New InvalidOperationException("本地收藏读取失败：" & LastLoadError)
+        SyncLock Lock
+            Dim Group As FavoriteGroupInfo = Groups.FirstOrDefault(Function(G) G.Id = GroupId)
+            If Group Is Nothing Then Return False
+            Dim Before As DstFavoriteGroupState = SnapshotGroupsLocked()
+            Dim NowTicks As Long = Date.Now.Ticks
+            Dim OldDeleted As Long = -1
+            If Not GroupTombstones.TryGetValue(GroupId, OldDeleted) OrElse NowTicks > OldDeleted Then
+                GroupTombstones(GroupId) = NowTicks
+            End If
+            Groups.Remove(Group)
+            For Each Assignment As FavoriteGroupAssignment In GroupAssignments.Values
+                If Assignment IsNot Nothing AndAlso String.Equals(Assignment.GroupId, GroupId, StringComparison.Ordinal) Then
+                    Assignment.GroupId = ""
+                    Assignment.UpdatedTicks = NowTicks
+                End If
+            Next
+            If Not CommitGroupMutation(Before) Then
+                Throw New IOException("删除收藏分组失败，原有数据已保留")
+            End If
+            Return True
+        End SyncLock
+    End Function
+
+    Public Function MoveEntriesToGroup(Keys As IEnumerable(Of String), GroupId As String) As Integer
+        If Keys Is Nothing OrElse Not EnsureLoaded() Then Return 0
+        Dim KeySet As New HashSet(Of String)(
+            Keys.Where(Function(K) Not String.IsNullOrWhiteSpace(K)), StringComparer.Ordinal)
+        If KeySet.Count = 0 Then Return 0
+        Dim TargetGroupId As String = If(GroupId, "")
+        SyncLock Lock
+            Dim Target As FavoriteGroupInfo = Nothing
+            If TargetGroupId <> "" Then
+                Target = Groups.FirstOrDefault(Function(G) G.Id = TargetGroupId)
+                If Target Is Nothing Then Throw New ArgumentException("目标分组不存在。", NameOf(GroupId))
+            End If
+            Dim Eligible As List(Of FavoriteEntry) = Items.Where(
+                Function(E) KeySet.Contains(E.Key) AndAlso
+                            (Target Is Nothing OrElse E.ResourceType = Target.ResourceType)).ToList()
+            If Eligible.Count = 0 Then Return 0
+            Dim Before As DstFavoriteGroupState = SnapshotGroupsLocked()
+            Dim NowTicks As Long = Date.Now.Ticks
+            Dim Changed As Integer = 0
+            For Each Entry As FavoriteEntry In Eligible
+                Dim Assignment As FavoriteGroupAssignment = Nothing
+                If GroupAssignments.TryGetValue(Entry.Key, Assignment) AndAlso Assignment IsNot Nothing AndAlso
+                   String.Equals(Assignment.GroupId, TargetGroupId, StringComparison.Ordinal) Then Continue For
+                GroupAssignments(Entry.Key) = New FavoriteGroupAssignment With {
+                    .GroupId = TargetGroupId,
+                    .UpdatedTicks = NowTicks
+                }
+                Changed += 1
+            Next
+            If Changed = 0 Then Return 0
+            If Not CommitGroupMutation(Before) Then
+                Throw New IOException("移动收藏分组失败，原有数据已保留")
+            End If
+            Return Changed
+        End SyncLock
+    End Function
+
+    Private Function GroupIdIsActiveLocked(GroupId As String) As Boolean
+        If String.IsNullOrWhiteSpace(GroupId) Then Return False
+        Return Groups.Any(Function(G) G.Id = GroupId)
+    End Function
+
     ''' <summary>
     ''' 清空本地收藏夹；若开启了收藏夹云同步且已绑定 QQ，Save 会同步推送空数组到云端。
     ''' </summary>
@@ -573,12 +979,20 @@ Friend Module ModFavorite
         SyncLock Lock
             Dim ItemsBefore As New List(Of FavoriteEntry)(Items)
             Dim TombstonesBefore As New Dictionary(Of String, Long)(Tombstones)
+            Dim GroupsBefore As DstFavoriteGroupState = SnapshotGroupsLocked()
+            Dim GroupsChanged As Boolean = Groups.Count > 0 OrElse GroupAssignments.Count > 0
             Dim NowTicks As Long = Date.Now.Ticks
             For Each Entry In ItemsBefore
                 If Not String.IsNullOrEmpty(Entry.Key) Then Tombstones(Entry.Key) = NowTicks
             Next
+            For Each Group As FavoriteGroupInfo In Groups
+                GroupTombstones(Group.Id) = NowTicks
+            Next
             Items.Clear()
-            Return CommitMutation(ItemsBefore, TombstonesBefore, ItemsBefore.Count > 0, PushCloud)
+            Groups.Clear()
+            GroupAssignments.Clear()
+            Return CommitMutation(ItemsBefore, TombstonesBefore, ItemsBefore.Count > 0, PushCloud,
+                                  GroupsBefore, GroupsChanged)
         End SyncLock
     End Function
 
@@ -639,20 +1053,55 @@ Friend Module ModFavorite
                 Return "云端收藏数据无效，未修改本地或回写云端：" & Parsed.ErrorMessage
         End Select
 
+        Dim RemoteGroupsJson As String
+        Try
+            RemoteGroupsJson = DstBot.CloudReadInContext(Context, CloudGroupsKey)
+        Catch ex As Exception
+            If Not DstBot.IsCallContextCurrent(Context) Then Return "服务或账号已切换，已丢弃过期云端响应"
+            Return FriendlyError(ex.Message)
+        End Try
+        If Not DstBot.IsCallContextCurrent(Context) Then Return "服务或账号已切换，已丢弃过期云端响应"
+        Dim ParsedGroups As DstFavoriteGroupParseResult = DstFavoriteData.ParseGroups(RemoteGroupsJson, True)
+        Dim RemoteGroups As DstFavoriteGroupState
+        Select Case ParsedGroups.Status
+            Case DstFavoriteParseStatus.Success, DstFavoriteParseStatus.Missing
+                RemoteGroups = ParsedGroups.State
+            Case Else
+                Return "云端收藏分组数据无效，未修改本地或回写云端：" & ParsedGroups.ErrorMessage
+        End Select
+
         SyncLock Lock
             If Not DstBot.IsCallContextCurrent(Context) OrElse Not DstIdentityCore.AccountBoundToService(Context) Then
                 Return "服务或账号已切换，未修改本地收藏"
             End If
             '在真正合并的这一刻读取当前 Items，拉取网络数据期间发生的本地增删不会丢。
             Dim Merged As List(Of FavoriteEntry) = DstFavoriteData.Merge(Items, RemoteItems, Tombstones)
+            Dim MergedGroups As DstFavoriteGroupState =
+                DstFavoriteData.MergeGroups(SnapshotGroupsLocked(), RemoteGroups)
+            Dim ValidKeys As New HashSet(Of String)(Merged.Select(Function(E) E.Key), StringComparer.Ordinal)
+            For Each Key As String In MergedGroups.Assignments.Keys.ToList()
+                If Not ValidKeys.Contains(Key) Then MergedGroups.Assignments.Remove(Key)
+            Next
             Try
                 WriteLocalJson(DstFavoriteData.Serialize(Merged))
             Catch ex As Exception
                 Logger.Warn(ex, "保存云端合并后的本地收藏失败")
                 Return "保存本地收藏失败，未修改内存或云端：" & ex.Message
             End Try
+            Try
+                WriteGroupStateToFile(MergedGroups)
+            Catch ex As Exception
+                Logger.Warn(ex, "保存云端合并后的本地收藏分组失败")
+                Try
+                    WriteLocalJson(DstFavoriteData.Serialize(Items))
+                Catch rollbackEx As Exception
+                    Logger.Warn(rollbackEx, "回滚云端合并后的本地收藏失败")
+                End Try
+                Return "保存本地收藏分组失败，未修改内存或云端：" & ex.Message
+            End Try
             Items.Clear()
             Items.AddRange(Merged)
+            ReplaceGroupStateLocked(MergedGroups)
         End SyncLock
 
         '合并结果回写云端，保持两边一致

@@ -84,6 +84,7 @@ Public Class PageGroupStar
     Private Sub PageGroupStar_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         '多选条用 PCL 自带的图标，和模组管理保持一致
         BtnSelectInstall.Logo = Logo.IconButtonSave
+        BtnSelectMove.Logo = Logo.IconButtonOpen
         BtnSelectShare.Logo = Logo.IconButtonCard
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
@@ -96,6 +97,14 @@ Public Class PageGroupStar
             View = New FavoriteListView(PanList)
             AddHandler View.SelectionChanged, Sub() RefreshSelectBar()
             AddHandler View.EntryActivated, Sub(Entry) OpenDetail(Entry)
+            AddHandler View.GroupsChanged, Sub() RefreshList()
+            AddHandler View.EntriesMoved, Sub() View?.ClearSelection()
+            AddHandler View.GroupInstallRequested,
+                Sub(Group As FavoriteGroupInfo)
+                    InstallToInstance(
+                        ModFavorite.GetEntriesInGroup(Group.Id, CType(Group.ResourceType, ResourceTypes)),
+                        CType(Group.ResourceType, ResourceTypes))
+                End Sub
             AddHandler View.EntryRemoved,
                 Sub(Entry)
                     If ModFavorite.TryRemove(Entry) Then
@@ -139,7 +148,7 @@ Public Class PageGroupStar
         If View Is Nothing Then Return
         View.Reload(CType(CurrentType, ResourceTypes))
         RefreshFilterCounts()
-        RefreshSelectBar()
+        ApplyFilter()
     End Sub
 
     Private Sub RefreshFilterCounts()
@@ -153,7 +162,8 @@ Public Class PageGroupStar
     End Sub
 
     Private Sub ApplyFilter()
-        View?.ApplyFilter(SearchBox?.Text, Nothing)
+        If View Is Nothing Then Return
+        View.ApplyFilter(SearchBox?.Text, Nothing)
         RefreshSelectBar()
     End Sub
 
@@ -181,6 +191,7 @@ Public Class PageGroupStar
         BtnSelectInstall.Visibility = If(ShowInstall, Visibility.Visible, Visibility.Collapsed)
         BtnOpenInstance.IsEnabled = CanInstallNow
         BtnSelectInstall.IsEnabled = CanInstallNow
+        BtnSelectMove.IsEnabled = Selected
         '给底部操作条预留高度，避免盖住列表
         CardList.Margin = New Thickness(0, 0, 0, If(Selected, 95, 15))
 
@@ -213,6 +224,15 @@ Public Class PageGroupStar
 
     Private Sub BtnSelectCancel_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectCancel.Click
         View?.ClearSelection()
+    End Sub
+
+    Private Sub BtnCreateGroup_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnCreateGroup.Click
+        View?.PromptCreateGroup()
+    End Sub
+
+    Private Sub BtnSelectMove_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectMove.Click
+        If View Is Nothing OrElse Not View.SelectedKeys.Any() Then Return
+        View.ShowMoveMenu(BtnSelectMove, View.SelectedKeys.ToList())
     End Sub
 
     Private Sub BtnSelectAll_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSelectAll.Click
@@ -320,23 +340,22 @@ Public Class PageGroupStar
 #Region "安装到版本"
 
     Private Sub BtnOpenInstance_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnOpenInstance.Click
-        InstallToInstance(GetSelectedEntries())
+        InstallToInstance(GetSelectedEntries(), CType(CurrentType, ResourceTypes))
     End Sub
 
     Private Sub BtnSelectInstall_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectInstall.Click
-        InstallToInstance(GetSelectedEntries())
+        InstallToInstance(GetSelectedEntries(), CType(CurrentType, ResourceTypes))
     End Sub
 
     ''' <summary>
     ''' 把若干收藏安装到当前选中的版本。会先分析版本、加载器与前置，给出清单再执行。
     ''' </summary>
-    Private Sub InstallToInstance(Entries As List(Of FavoriteEntry))
+    Private Sub InstallToInstance(Entries As List(Of FavoriteEntry), InstallType As ResourceTypes)
         If Entries Is Nothing OrElse Not Entries.Any() Then
             Hint("请先选择要安装的收藏", HintType.Red)
             Return
         End If
         Dim Instance As McInstance = McInstanceSelected
-        Dim InstallType As ResourceTypes = CType(CurrentType, ResourceTypes)
         If Not ModFavoriteResourceInstall.IsSupportedType(InstallType) Then Return
         If Not ModFavoriteResourceInstall.CanInstall(InstallType, Instance) Then
             Hint(If(Instance Is Nothing,

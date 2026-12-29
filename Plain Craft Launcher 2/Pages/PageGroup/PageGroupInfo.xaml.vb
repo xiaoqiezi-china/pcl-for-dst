@@ -19,7 +19,7 @@ Public Class PageGroupInfo
 
     Private Sub PageGroupInfo_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         '交给虚拟化面板：只有滚到可见范围的行才会真正渲染
-        DstChatRow.Builder = AddressOf BuildMessageRow
+        BtnSelectCancelChat.Logo = Logo.IconButtonCross
         PanChat.ItemsSource = Visible
         '先把本地缓存铺出来，再联网增量同步
         LoadCache()
@@ -60,12 +60,14 @@ Public Class PageGroupInfo
 
     Private Sub PageGroupInfo_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
         If SyncTimer IsNot Nothing Then SyncTimer.Stop()
+        ExitSelectMode(False)
     End Sub
 
     ''' <summary>离线模式：整页只留一个上线按钮，其它内容全部隐藏。</summary>
     Public Sub ApplyOfflineUi()
         If PanOffline Is Nothing Then Return
         Dim Offline As Boolean = DstBot.IsOffline
+        If Offline Then ExitSelectMode(False)
         PanOffline.Visibility = If(Offline, Visibility.Visible, Visibility.Collapsed)
         CardChat.Visibility = If(Offline, Visibility.Collapsed, Visibility.Visible)
     End Sub
@@ -95,16 +97,16 @@ Public Class PageGroupInfo
     ''' <summary>换群后清掉当前对话内容，重新按新群拉取。</summary>
     Public Sub ReloadForGroupChange()
         Try
+            ExitSelectMode(False)
             '把上一个群留下的所有状态清空：消息、可见窗口、去重集合、渲染计数、请求令牌
             IsFetching = False
             AllMessages.Clear()
             Visible.Clear()
             SeenKeys.Clear()
             ViewStart = 0
-            RenderedCount = 0
+            RestoringOlderPage = False
             LastError = ""
-            '界面上的消息控件也要清，否则会残留旧群的卡片
-            If PanChat IsNot Nothing Then PanChat.Items.Clear()
+            '绑定 ItemsSource 后只清空 Visible，不能再直接操作 PanChat.Items。
             UpdateHeader()
             LoadCache()
             Refresh(Silent:=False)
@@ -120,9 +122,6 @@ Public Class PageGroupInfo
     Private Const MaxMessages As Integer = 300
     '是否有一个请求在路上，避免定时器和手动刷新叠在一起
     Private IsFetching As Boolean
-
-    '已经渲染进 PanChat 的条数，用于增量追加
-    Private RenderedCount As Integer
 
     ''' <summary>拉一次消息。Silent 为 True 时用于自动轮询，不打断界面。</summary>
     Private Sub Refresh(Silent As Boolean)
@@ -170,7 +169,12 @@ Public Class PageGroupInfo
         End If
         If Added > 0 Then
             TrimHistory()
-            AppendMessages()
+            '多选时保持当前快照，后台仍照常收消息和写缓存。
+            If IsSelecting Then
+                UpdateHeader()
+            Else
+                AppendMessages()
+            End If
             '有新消息才落盘；写文件放后台线程，别卡 UI。
             '用请求时的群号，防止把 A 群的消息写进 B 群的缓存文件
             Dim Snapshot As New List(Of DstBot.DstMessage)(AllMessages)
@@ -199,24 +203,29 @@ Public Class PageGroupInfo
     ''' <summary>把 AllMessages 末尾同步进可见窗口，界面只渲染最近的 VisibleMax 条。</summary>
     Private Sub AppendMessages(Optional Force As Boolean = False)
         Dim Follow As Boolean = Force OrElse IsNearBottom()
-        '把窗口挪到最新的一段
-        Dim NewStart As Integer = Math.Max(0, AllMessages.Count - VisibleMax)
-        Dim OldCount As Integer = Visible.Count
-        '起点变了（新增或丢弃）就整窗重灌，量很小
-        If NewStart <> ViewStart OrElse Visible.Count <> AllMessages.Count - NewStart Then
-            ViewStart = NewStart
+        '以消息本身对齐，避免历史满 300 条后总数不变却继续显示旧窗口。
+        Dim First = If(Visible.Count = 0, -1, AllMessages.IndexOf(Visible(0)))
+        If Force OrElse First < 0 Then
             Visible.Clear()
-            For i = ViewStart To AllMessages.Count - 1
-                Visible.Add(AllMessages(i))
-            Next
-        ElseIf AllMessages.Count > OldCount Then
-            For i = OldCount To AllMessages.Count - 1
-                Visible.Add(AllMessages(i))
-            Next
+            ViewStart = If(Follow, Math.Max(0, AllMessages.Count - VisibleMax), 0)
+        Else
+            ViewStart = First
+            If Follow Then
+                While Visible.Count > 0 AndAlso AllMessages.Count - ViewStart > VisibleMax
+                    Visible.RemoveAt(0)
+                    ViewStart += 1
+                End While
+                ViewStart = Math.Max(ViewStart, AllMessages.Count - VisibleMax)
+            End If
         End If
+        For i = ViewStart + Visible.Count To AllMessages.Count - 1
+            Visible.Add(AllMessages(i))
+        Next
         UpdateHeader()
         If Follow Then
-            Dispatcher.BeginInvoke(Sub() PanChatScroll.ScrollToEnd(), DispatcherPriority.Loaded)
+            Dispatcher.BeginInvoke(Sub()
+                                       If Not IsSelecting Then PanChatScroll.ScrollToEnd()
+                                   End Sub, DispatcherPriority.Loaded)
         End If
     End Sub
 
@@ -226,20 +235,24 @@ Public Class PageGroupInfo
             Hint("没有更早的消息了", HintType.Blue)
             Return
         End If
+        Dim History As IList(Of DstBot.DstMessage) = If(IsSelecting, SelectionSnapshot, DirectCast(AllMessages, IList(Of DstBot.DstMessage)))
         Dim NewStart As Integer = Math.Max(0, ViewStart - VisibleMax)
         Dim Prepended As Integer = ViewStart - NewStart
         ViewStart = NewStart
+        RestoringOlderPage = True
         For i = 1 To Prepended
-            Visible.Insert(0, AllMessages(NewStart + Prepended - i))
+            Visible.Insert(0, History(NewStart + Prepended - i))
         Next
     End Sub
 
+    Private RestoringOlderPage As Boolean
     ''' <summary>滚到最顶部时自动往前补一页，历史仍旧可翻。</summary>
     Private Sub PanChatScroll_ScrollChanged(sender As Object, e As ScrollChangedEventArgs)
-        If e.VerticalOffset <= 2 AndAlso e.ExtentHeightChange = 0 AndAlso ViewStart > 0 Then LoadOlderPage()
-        '往回补页后要维持在原来的位置，否则会突然跳到最上面
-        If e.ExtentHeightChange > 0 AndAlso e.VerticalOffset <= 2 Then
-            PanChatScroll.ScrollToVerticalOffset(e.ExtentHeightChange)
+        If RestoringOlderPage AndAlso e.ExtentHeightChange <> 0 Then
+            RestoringOlderPage = False
+            If e.ExtentHeightChange > 0 AndAlso e.VerticalOffset <= 2 Then PanChatScroll.ScrollToVerticalOffset(e.VerticalOffset + e.ExtentHeightChange)
+        ElseIf e.VerticalChange < 0 AndAlso e.VerticalOffset <= 2 AndAlso ViewStart > 0 Then
+            LoadOlderPage()
         End If
     End Sub
     Private Function IsNearBottom() As Boolean
@@ -249,8 +262,9 @@ Public Class PageGroupInfo
     Private Sub UpdateHeader()
         Dim G As DstGroup = DstBot.SelectedGroup
         Dim Name As String = If(G Is Nothing, "群", G.GroupName)
-        LabChatTitle.Text = $"{Name} · 已加载 {AllMessages.Count} 条"
-        LabChatQuota.Text = $"配额 {DstBot.ChatQuotaLeft}/16"
+        LabChatTitle.Text = Name
+        LabChatQuota.Text = $"已加载 {AllMessages.Count} 条   ·   配额 {DstBot.ChatQuotaLeft}/16"
+        BtnChatSelect.IsEnabled = AllMessages.Count > 0
     End Sub
 
 
@@ -344,8 +358,8 @@ Public Class PageGroupInfo
             AvatarCache(Qq) = Bmp
         End SyncLock
     End Sub
-    Private Function BuildMessageRow(Item As DstBot.DstMessage, IsMine As Boolean) As FrameworkElement
-        Dim Row As New Grid With {.Margin = New Thickness(0, 0, 0, 10)}
+    Friend Function BuildMessageRow(Item As DstBot.DstMessage, IsMine As Boolean) As FrameworkElement
+        Dim Row As New Grid
         Row.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
         Row.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(1, GridUnitType.Star)})
         Row.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
@@ -373,12 +387,7 @@ Public Class PageGroupInfo
             .Foreground = New SolidColorBrush(If(IsMine, BubbleMineText, BubbleMetaText)),
             .HorizontalAlignment = If(IsMine, HorizontalAlignment.Right, HorizontalAlignment.Left)
         })
-        '正文颜色跟随气泡
-        Dim Body As FrameworkElement = BuildContent(Item.Content)
-        If TypeOf Body Is TextBlock Then
-            CType(Body, TextBlock).Foreground = New SolidColorBrush(If(IsMine, BubbleMineText, BubbleOtherText))
-        End If
-        Inner.Children.Add(Body)
+        Inner.Children.Add(BuildContent(Item.Content, IsMine))
         Bubble.Child = Inner
 
         If IsMine Then
@@ -392,42 +401,17 @@ Public Class PageGroupInfo
             Grid.SetColumn(Bubble, 1)
             Row.Children.Add(Bubble)
         End If
-        '外面再包一层：多选时要能在整行上做高亮与点击命中，气泡本身不便改动
-        Dim Wrap As New Border With {
-            .Tag = Item.Key,
-            .CornerRadius = New CornerRadius(8),
-            .Padding = New Thickness(4, 2, 4, 2),
-            .Background = Brushes.Transparent
-        }
-        Wrap.Child = Row
-        ApplyRowSelection(Wrap, Item.Key)
-
-        '平时右键给一个「多选」入口；选图片时图片自己的菜单会盖过它
-        If Not IsSelecting Then Wrap.ContextMenu = BuildRowMenu(Item)
-
-        AddHandler Wrap.PreviewMouseLeftButtonUp,
-            Sub(s, ev)
-                If Not IsSelecting Then Return
-                '多选模式下整行都是点击目标，图片、链接等子元素不应再抢走这次点击
-                ev.Handled = True
-                ToggleSelect(Item)
-            End Sub
-        AddHandler Wrap.PreviewMouseRightButtonUp,
-            Sub(s, ev)
-                If Not IsSelecting Then Return
-                ev.Handled = True
-                OpenMenuAt(Wrap, BuildRangeMenu(Item))
-            End Sub
-        Return Wrap
+        Return Row
     End Function
 
     ''' <summary>把一条消息的 CQ 内容渲染成 文本 / 图片 / 视频 / 文件。</summary>
-    Private Function BuildContent(Content As String) As FrameworkElement
+    Private Function BuildContent(Content As String, IsMine As Boolean) As FrameworkElement
         '整条是卡片 JSON（有的后端不加 CQ 包裹，甚至前面还带一段残片）
         Dim Card As FrameworkElement = TryBuildCard(Content)
         If Card IsNot Nothing Then Return Card
         Dim Segments = DstBot.ParseCq(Content)
         Dim Panel As New WrapPanel With {.MaxWidth = 400}
+        Dim TextBrush As New SolidColorBrush(If(IsMine, BubbleMineText, BubbleOtherText))
         If Segments.Count = 0 Then
             Panel.Children.Add(New TextBlock With {.Text = "", .FontSize = 13})
             Return Panel
@@ -437,17 +421,17 @@ Public Class PageGroupInfo
                 Case "text"
                     If Seg.Text.Trim() <> "" Then
                         Panel.Children.Add(New TextBlock With {
-                            .Text = Seg.Text, .FontSize = 13, .LineHeight = 20,
+                            .Text = Seg.Text, .FontSize = 13, .LineHeight = 20, .Foreground = TextBrush,
                             .TextWrapping = TextWrapping.Wrap, .Margin = New Thickness(0, 0, 2, 2)
                         })
                     End If
                 Case "at"
                     Panel.Children.Add(New TextBlock With {
                         .Text = Seg.Text, .FontSize = 13, .Margin = New Thickness(0, 0, 3, 2),
-                        .Foreground = New SolidColorBrush(Color3)
+                        .Foreground = If(IsMine, TextBrush, New SolidColorBrush(Color3))
                     })
                 Case "face"
-                    Panel.Children.Add(New TextBlock With {.Text = "[表情]", .FontSize = 13, .Opacity = 0.75, .Margin = New Thickness(0, 0, 3, 2)})
+                    Panel.Children.Add(New TextBlock With {.Text = "[表情]", .FontSize = 13, .Foreground = TextBrush, .Opacity = 0.75, .Margin = New Thickness(0, 0, 3, 2)})
                 Case "image"
                     Panel.Children.Add(BuildImageBlock(Seg.Url))
                 Case "json"
@@ -467,7 +451,7 @@ Public Class PageGroupInfo
                 Case "record"
                     Panel.Children.Add(BuildPlaceholder("🎤 语音", BackColorSub))
                 Case Else
-                    Panel.Children.Add(New TextBlock With {.Text = Seg.Text, .FontSize = 13, .Opacity = 0.7, .Margin = New Thickness(0, 0, 3, 2)})
+                    Panel.Children.Add(New TextBlock With {.Text = Seg.Text, .FontSize = 13, .Foreground = TextBrush, .Opacity = 0.7, .Margin = New Thickness(0, 0, 3, 2)})
             End Select
         Next
         Return Panel
@@ -901,219 +885,118 @@ Public Class PageGroupInfo
 
 #Region "消息多选"
 
-    '是否处于多选状态
-    Private IsSelecting As Boolean = False
-    '已选消息的 Key
-    Private ReadOnly SelectedKeys As New HashSet(Of String)
-    '范围选择的起点：按「选择到此位置的所有消息」时从这里算到点击的那条
-    Private AnchorKey As String = ""
+    Private ReadOnly ChatRows As New HashSet(Of DstChatRow)
+    Private SelectionSnapshot As List(Of DstBot.DstMessage)
+    Friend ReadOnly Selection As New ChatSelection
+    Friend ReadOnly Property IsSelecting As Boolean
+        Get
+            Return SelectionSnapshot IsNot Nothing
+        End Get
+    End Property
 
-    ''' <summary>平时挂在消息行上的右键菜单：只给一个进入多选的入口。</summary>
-    Private Function BuildRowMenu(Item As DstBot.DstMessage) As ContextMenu
-        Dim Menu As New ContextMenu()
-        Dim ItemMulti As New MenuItem With {.Header = "多选"}
-        AddHandler ItemMulti.Click, Sub() EnterSelectMode(Item)
-        Menu.Items.Add(ItemMulti)
-        Return Menu
-    End Function
-
-    ''' <summary>多选状态下的右键菜单：范围选择与退出。</summary>
-    Private Function BuildRangeMenu(Item As DstBot.DstMessage) As ContextMenu
-        Dim Menu As New ContextMenu()
-        Dim ItemRange As New MenuItem With {.Header = "选择到此位置的所有消息"}
-        AddHandler ItemRange.Click, Sub() SelectRangeTo(Item)
-        Menu.Items.Add(ItemRange)
-        Dim ItemExit As New MenuItem With {.Header = "取消多选"}
-        AddHandler ItemExit.Click, Sub() ExitSelectMode()
-        Menu.Items.Add(ItemExit)
-        Return Menu
-    End Function
-
-    ''' <summary>在指定行旁边弹出菜单（右键已被我们自己接管，不能靠默认的 ContextMenu）。</summary>
-    Private Sub OpenMenuAt(Target As FrameworkElement, Menu As ContextMenu)
-        Menu.PlacementTarget = Target
-        Menu.Placement = Primitives.PlacementMode.MousePoint
-        Menu.IsOpen = True
+    Private Sub ChatRow_Loaded(sender As Object, e As RoutedEventArgs)
+        Dim Row = DirectCast(sender, DstChatRow)
+        If ChatRows.Add(Row) Then Row.Attach(Me)
     End Sub
 
-    ''' <summary>
-    ''' 进入多选。带上被右键的那条消息作为起点，
-    ''' 之后「选择到此位置的所有消息」才有参照。
-    ''' </summary>
+    Private Sub ChatRow_Unloaded(sender As Object, e As RoutedEventArgs)
+        Dim Row = DirectCast(sender, DstChatRow)
+        ChatRows.Remove(Row)
+        Row.Attach(Nothing)
+    End Sub
+
+    Friend Function BuildRowMenu(Item As DstBot.DstMessage) As ContextMenu
+        Dim Menu As New ContextMenu()
+        If Not IsSelecting Then
+            Dim Multi As New MenuItem With {.Header = "多选"}
+            AddHandler Multi.Click, Sub() EnterSelectMode(Item)
+            Menu.Items.Add(Multi)
+        Else
+            Dim Range As New MenuItem With {.Header = "选中至此", .InputGestureText = "Shift + 单击"}
+            AddHandler Menu.Opened, Sub()
+                                        Dim Count = Selection.RangeLength(Item.Key)
+                                        Range.Header = If(Count > 0, $"选中至此（{Count} 条）", "设为起点")
+                                    End Sub
+            AddHandler Range.Click, Sub() PickMessage(Item, True)
+            Menu.Items.Add(Range)
+            Dim Cancel As New MenuItem With {.Header = "退出多选", .InputGestureText = "Esc"}
+            AddHandler Cancel.Click, Sub() ExitSelectMode()
+            Menu.Items.Add(Cancel)
+        End If
+        Return Menu
+    End Function
+
+    Private Sub BtnChatSelect_Click() Handles BtnChatSelect.Click
+        EnterSelectMode(Nothing)
+    End Sub
+
     Private Sub EnterSelectMode(Item As DstBot.DstMessage)
-        If IsSelecting Then Return
-        IsSelecting = True
-        SelectedKeys.Clear()
-        AnchorKey = If(Item Is Nothing, "", Item.Key)
-        If Item IsNot Nothing Then SelectedKeys.Add(Item.Key)
-
-        '头部整行换成多选工具条
-        LabChatTitle.Visibility = Visibility.Collapsed
-        LabChatQuota.Visibility = Visibility.Collapsed
-        BtnChatSummarize.Visibility = Visibility.Collapsed
-        BtnChatRefresh.Visibility = Visibility.Collapsed
-        PanSelectBar.Visibility = Visibility.Visible
-
-        RefreshSelectCount()
-        RefreshAllRowMenus()
-        RefreshRowSelections()
+        If IsSelecting OrElse AllMessages.Count = 0 Then Return
+        If Item IsNot Nothing AndAlso Not AllMessages.Contains(Item) Then Return
+        SelectionSnapshot = AllMessages.ToList()
+        Selection.Reset(SelectionSnapshot.Select(Function(M) M.Key))
+        If Item IsNot Nothing Then Selection.Pick(Item.Key, False)
+        Focus()
+        ShowSelectionBar(True)
+        RefreshSelections()
     End Sub
 
-    ''' <summary>退出多选，清掉所有选中状态。</summary>
-    Private Sub ExitSelectMode()
+    Private Sub ExitSelectMode(Optional Animate As Boolean = True)
         If Not IsSelecting Then Return
-        IsSelecting = False
-        SelectedKeys.Clear()
-        AnchorKey = ""
-
-        PanSelectBar.Visibility = Visibility.Collapsed
-        BtnSelectToEnd.Visibility = Visibility.Collapsed
-        LabChatTitle.Visibility = Visibility.Visible
-        LabChatQuota.Visibility = Visibility.Visible
-        BtnChatSummarize.Visibility = Visibility.Visible
-        BtnChatRefresh.Visibility = Visibility.Visible
-
-        RefreshSelectCount()
-        RefreshAllRowMenus()
-        RefreshRowSelections()
+        Dim Changed = Not SelectionSnapshot.SequenceEqual(AllMessages)
+        SelectionSnapshot = Nothing
+        Selection.Reset(Enumerable.Empty(Of String)())
+        ShowSelectionBar(Animate)
+        RefreshSelections(Animate)
+        If Changed Then AppendMessages()
     End Sub
 
-    ''' <summary>在多选与普通状态下，行上的右键菜单内容不同，切换时要重建。</summary>
-    Private Sub RefreshAllRowMenus()
-        For Each Row In EnumerateRows()
-            Dim Msg As DstBot.DstMessage = Nothing
-            For Each Item In Visible
-                If Item.Key = TryCast(Row.Tag, String) Then Msg = Item : Exit For
-            Next
-            If Msg Is Nothing Then Continue For
-            Row.ContextMenu = If(IsSelecting, Nothing, BuildRowMenu(Msg))
+    Private Sub ShowSelectionBar(Animate As Boolean)
+        For Each Bar As FrameworkElement In {DirectCast(PanChatHeader, FrameworkElement), PanSelectBar}
+            Dim Active = (Bar Is PanSelectBar) = IsSelecting
+            Bar.IsHitTestVisible = Active
+            Bar.IsEnabled = Active
+            Bar.Visibility = Visibility.Visible
+            DstChatRow.Tween(Bar, OpacityProperty, If(Active, 1.0, 0.0), Animate)
+            DstChatRow.Tween(Bar.RenderTransform, TranslateTransform.YProperty,
+                             If(Active, 0.0, If(IsSelecting, -6.0, 6.0)), Animate)
         Next
     End Sub
 
-    ''' <summary>点一下消息就切换它的选中状态；首次点击时把它记住为范围起点。</summary>
-    Private Sub ToggleSelect(Item As DstBot.DstMessage)
-        If SelectedKeys.Contains(Item.Key) Then
-            SelectedKeys.Remove(Item.Key)
-        Else
-            SelectedKeys.Add(Item.Key)
-            '标准聊天软件的做法：点选的那条成为新的范围起点
-            AnchorKey = Item.Key
-        End If
-        RefreshSelectCount()
-        RefreshRowSelections()
+    Private Sub PageGroupInfo_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles Me.PreviewKeyDown
+        If Not IsSelecting OrElse e.Key <> Key.Escape Then Return
+        e.Handled = True
+        ExitSelectMode()
     End Sub
 
-    ''' <summary>
-    ''' 从范围起点选到点击的这条，首尾都算在内。
-    ''' 起点缺失时退化为只选这一条。
-    ''' </summary>
-    Private Sub SelectRangeTo(Item As DstBot.DstMessage)
-        For i = 0 To AllMessages.Count - 1
-            If AllMessages(i).Key = Item.Key Then
-                SelectRangeToIndex(i)
-                Return
+    Friend Sub PickMessage(Item As DstBot.DstMessage, Extend As Boolean)
+        If Not IsSelecting OrElse Not SelectionSnapshot.Contains(Item) Then Return
+        Selection.Pick(Item.Key, Extend)
+        RefreshSelections()
+    End Sub
+
+    Private Sub BtnSelectClear_Click() Handles BtnSelectClear.Click
+        If Not IsSelecting Then Return
+        Selection.Clear()
+        RefreshSelections()
+    End Sub
+
+    Private Sub RefreshSelections(Optional Animate As Boolean = True)
+        If IsSelecting Then
+            Dim Count = Selection.Keys.Count
+            LabSelectCount.Text = $"已选 {Count} 条消息"
+            BtnSelectClear.IsEnabled = Count > 0
+            BtnSelectSendAi.IsEnabled = Count > 0
+            If Count = 0 Then
+                LabSelectHelp.Text = "单击消息设置起点，再选中至此"
+            Else
+                Dim Start = SelectionSnapshot(Selection.AnchorIndex)
+                LabSelectHelp.Text = $"起点：{Start.UserName} {Start.TimeText}  ·  Shift + 单击连续选择"
             End If
-        Next
-    End Sub
-
-    ''' <summary>
-    ''' 从范围起点一路选到指定下标，首尾都算。
-    ''' 起点缺失时只选这一条；起点在目标之后就反向选。
-    ''' </summary>
-    Private Sub SelectRangeToIndex(Target As Integer)
-        If Target < 0 OrElse Target >= AllMessages.Count Then Return
-        Dim Anchor As Integer = -1
-        If AnchorKey <> "" Then
-            For i = 0 To AllMessages.Count - 1
-                If AllMessages(i).Key = AnchorKey Then
-                    Anchor = i
-                    Exit For
-                End If
-            Next
         End If
-        If Anchor < 0 Then Anchor = Target
-        Dim FromIndex As Integer = Math.Min(Anchor, Target)
-        Dim ToIndex As Integer = Math.Max(Anchor, Target)
-        For i = FromIndex To ToIndex
-            SelectedKeys.Add(AllMessages(i).Key)
+        For Each Row In ChatRows
+            Row.RefreshSelection(Animate)
         Next
-        '起点保持不变：连续点几次是「从同一起点不断往外扩」，不会越点越乱
-        RefreshSelectCount()
-        RefreshRowSelections()
-    End Sub
-
-    ''' <summary>
-    ''' 当前画面最上面那条消息在 AllMessages 里的下标；一条都没渲染时返回 -1。
-    ''' <para>
-    ''' 虚拟化下只有可见的行才有容器，所以从窗口开头扫，
-    ''' 第一个底部还在视口下沿之上的就是屏幕上沿那条。
-    ''' </para>
-    ''' </summary>
-    Private Function FindTopVisibleMessageIndex() As Integer
-        If PanChat Is Nothing OrElse PanChatScroll Is Nothing Then Return -1
-        Dim Top As Double = PanChatScroll.VerticalOffset
-        For i = 0 To Visible.Count - 1
-            Dim Container As FrameworkElement = TryCast(PanChat.ItemContainerGenerator.ContainerFromIndex(i), FrameworkElement)
-            If Container Is Nothing Then Continue For
-            Dim Y As Double
-            Try
-                Y = Container.TransformToAncestor(PanChat).Transform(New Point(0, 0)).Y
-            Catch ex As Exception
-                Continue For
-            End Try
-            If Y + Container.ActualHeight > Top + 2 Then Return ViewStart + i
-        Next
-        Return -1
-    End Function
-
-    Private Sub RefreshSelectCount()
-        If LabSelectCount Is Nothing Then Return
-        LabSelectCount.Text = $"已选择 {SelectedKeys.Count} 条消息"
-        BtnSelectSendAi.IsEnabled = SelectedKeys.Count > 0
-        '浮层的「截至至此」要有起点才有意义，没选任何消息时不显示
-        If BtnSelectToEnd IsNot Nothing Then
-            BtnSelectToEnd.Visibility = If(IsSelecting AndAlso SelectedKeys.Count > 0, Visibility.Visible, Visibility.Collapsed)
-        End If
-    End Sub
-
-    ''' <summary>当前渲染出来的所有消息行（虚拟化之后只有可见的那些）。</summary>
-    Private Iterator Function EnumerateRows() As IEnumerable(Of Border)
-        For Each Child As Object In EnumerateVisuals(PanChat)
-            Dim Row As Border = TryCast(Child, Border)
-            If Row IsNot Nothing AndAlso TypeOf Row.Tag Is String Then Yield Row
-        Next
-    End Function
-
-    Private Iterator Function EnumerateVisuals(Root As DependencyObject) As IEnumerable(Of DependencyObject)
-        If Root Is Nothing Then Return
-        Dim Count As Integer = VisualTreeHelper.GetChildrenCount(Root)
-        For i = 0 To Count - 1
-            Dim Child As DependencyObject = VisualTreeHelper.GetChild(Root, i)
-            Yield Child
-            For Each Sub_ As DependencyObject In EnumerateVisuals(Child)
-                Yield Sub_
-            Next
-        Next
-    End Function
-
-    ''' <summary>把选中状态画到行上；滚出视野后再滚回来的行会在构建时按同一份状态重绘。</summary>
-    Private Sub RefreshRowSelections()
-        For Each Row In EnumerateRows()
-            ApplyRowSelection(Row, TryCast(Row.Tag, String))
-        Next
-    End Sub
-
-    ''' <summary>单行的选中外观。</summary>
-    Private Sub ApplyRowSelection(Row As Border, Key As String)
-        If Row Is Nothing Then Return
-        If IsSelecting AndAlso SelectedKeys.Contains(Key) Then
-            Row.Background = New SolidColorBrush(New MyColor(60, Color8.R, Color8.G, Color8.B))
-            Row.BorderBrush = New SolidColorBrush(Color3)
-            Row.BorderThickness = New Thickness(1)
-        Else
-            Row.Background = Brushes.Transparent
-            Row.BorderThickness = New Thickness(0)
-        End If
     End Sub
 
     ''' <summary>
@@ -1169,19 +1052,7 @@ Public Class PageGroupInfo
         Return Target
     End Function
 
-    ''' <summary>
-    ''' 「截至至此」：从范围起点选到当前画面上沿那条消息，和微信的「选择到这里」一个意思。
-    ''' </summary>
-    Private Sub BtnSelectToEnd_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSelectToEnd.Click
-        Dim Target As Integer = FindTopVisibleMessageIndex()
-        If Target < 0 Then
-            Hint("当前画面里没有可用的消息", HintType.Blue)
-            Return
-        End If
-        SelectRangeToIndex(Target)
-    End Sub
-
-    Private Sub BtnSelectCancelChat_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSelectCancelChat.Click
+    Private Sub BtnSelectCancelChat_Click() Handles BtnSelectCancelChat.Click
         ExitSelectMode()
     End Sub
 
@@ -1192,6 +1063,8 @@ Public Class PageGroupInfo
     ''' </para>
     ''' </summary>
     Private Sub BtnSelectSendAi_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSelectSendAi.Click
+        If Not IsSelecting Then Return
+        Dim SelectedKeys = Selection.Keys
         If SelectedKeys.Count = 0 Then
             Hint("请先选择要发送的消息", HintType.Red)
             Return
@@ -1212,7 +1085,8 @@ Public Class PageGroupInfo
     ''' <summary>按时间顺序把指定消息写成「[时间] 昵称: 内容」。</summary>
     Private Function BuildDialogueText(Keys As HashSet(Of String)) As String
         Dim Sb As New Text.StringBuilder()
-        For Each Item In AllMessages
+        Dim History As IEnumerable(Of DstBot.DstMessage) = If(IsSelecting, SelectionSnapshot, DirectCast(AllMessages, IEnumerable(Of DstBot.DstMessage)))
+        For Each Item In History
             If Not Keys.Contains(Item.Key) Then Continue For
             Sb.Append("[").Append(If(Item.TimeText, "")).Append("] ")
             Sb.Append(If(Item.UserName, "")).Append(": ")
@@ -1251,4 +1125,70 @@ Public Class PageGroupInfo
 
 #End Region
 
+End Class
+
+''' <summary>一次多选使用固定的消息顺序。明确点选的集合与当前可伸缩的范围分开保存。</summary>
+Friend Class ChatSelection
+    Private ReadOnly Ordered As New List(Of String)
+    Private ReadOnly Positions As New Dictionary(Of String, Integer)
+    Private ReadOnly Manual As New List(Of String)
+    Friend ReadOnly Keys As New HashSet(Of String)
+
+    Friend Sub Reset(Source As IEnumerable(Of String))
+        Clear()
+        Ordered.Clear()
+        Positions.Clear()
+        For Each Id In Source
+            Positions.Add(Id, Ordered.Count)
+            Ordered.Add(Id)
+        Next
+    End Sub
+
+    Friend Sub Clear()
+        Keys.Clear()
+        Manual.Clear()
+    End Sub
+
+    Friend ReadOnly Property AnchorKey As String
+        Get
+            Return Manual.LastOrDefault()
+        End Get
+    End Property
+
+    Friend ReadOnly Property AnchorIndex As Integer
+        Get
+            Return If(Manual.Count = 0, -1, Positions(AnchorKey))
+        End Get
+    End Property
+
+    Friend Function RangeLength(Id As String) As Integer
+        Dim Target As Integer
+        If Manual.Count = 0 OrElse Not Positions.TryGetValue(Id, Target) Then Return 0
+        Return Math.Abs(Target - AnchorIndex) + 1
+    End Function
+
+    Friend Sub Pick(Id As String, Extend As Boolean)
+        Dim Target As Integer
+        If Not Positions.TryGetValue(Id, Target) Then Return
+        If Extend AndAlso Manual.Count > 0 Then
+            Dim Start = AnchorIndex
+            Keys.Clear()
+            Keys.UnionWith(Manual)
+            For i = Math.Min(Start, Target) To Math.Max(Start, Target)
+                Keys.Add(Ordered(i))
+            Next
+            Return
+        End If
+
+        '普通单击结束上次范围调整。保留此前点选顺序，取消起点后回退到仍选中的上一条。
+        If Keys.Count > Manual.Count Then
+            Manual.InsertRange(0, Ordered.Where(Function(K) Keys.Contains(K) AndAlso Not Manual.Contains(K)).ToList())
+        End If
+        If Keys.Remove(Id) Then
+            Manual.Remove(Id)
+        Else
+            Keys.Add(Id)
+            Manual.Add(Id)
+        End If
+    End Sub
 End Class

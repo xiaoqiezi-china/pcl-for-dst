@@ -36,6 +36,39 @@ Public Class DstFavoriteParseResult
     End Property
 End Class
 
+''' <summary>一个用户创建的收藏夹分组。</summary>
+Public Class FavoriteGroupInfo
+    Public Property Id As String = ""
+    Public Property Name As String = ""
+    Public Property ResourceType As Integer
+    Public Property UpdatedTicks As Long
+End Class
+
+''' <summary>一条收藏所属的分组。GroupId 为空表示未分组，UpdatedTicks 用于多端合并。</summary>
+Public Class FavoriteGroupAssignment
+    Public Property GroupId As String = ""
+    Public Property UpdatedTicks As Long
+End Class
+
+''' <summary>收藏夹分组、删除标记与条目归属的完整状态。</summary>
+Public Class DstFavoriteGroupState
+    Public Property Groups As New List(Of FavoriteGroupInfo)
+    Public Property Deleted As New Dictionary(Of String, Long)(StringComparer.Ordinal)
+    Public Property Assignments As New Dictionary(Of String, FavoriteGroupAssignment)(StringComparer.Ordinal)
+End Class
+
+Public Class DstFavoriteGroupParseResult
+    Public Property Status As DstFavoriteParseStatus = DstFavoriteParseStatus.Invalid
+    Public Property ErrorMessage As String = ""
+    Public Property State As New DstFavoriteGroupState
+
+    Public ReadOnly Property Success As Boolean
+        Get
+            Return Status = DstFavoriteParseStatus.Success
+        End Get
+    End Property
+End Class
+
 ''' <summary>
 ''' 收藏夹纯数据逻辑。网络协议仍是原来的数组，不改动云端结构；
 ''' 本地删除标记单独保存在 tombstone 文件中，旧客户端会忽略它，本客户端合并时过滤旧条目。
@@ -49,6 +82,13 @@ Public Module DstFavoriteData
     ''' <summary>本地文件只防异常大文件，不套用云端限制（本地可合法超过 1,048,576 字符）。</summary>
     Public Const LocalMaxFileBytes As Long = 64L * 1024L * 1024L
     Public Const LocalMaxItems As Integer = 250000
+    Public Const MaxGroupNameLength As Integer = 24
+    Public Const CloudMaxGroups As Integer = 200
+    Public Const LocalMaxGroups As Integer = 1000
+    Public Const CloudMaxGroupAssignments As Integer = CloudMaxItems
+    Public Const LocalMaxGroupAssignments As Integer = LocalMaxItems
+    Public Const CloudMaxGroupValueBytes As Long = 1024L * 1024L
+    Public Const LocalMaxGroupFileBytes As Long = 64L * 1024L * 1024L
 
     Public Function Parse(Json As String, IsCloudSource As Boolean) As DstFavoriteParseResult
         Dim Result As New DstFavoriteParseResult
@@ -168,6 +208,385 @@ Public Module DstFavoriteData
         Return Arr.ToString(Formatting.None)
     End Function
 
+    ''' <summary>单个资源分类是否允许创建收藏夹分组。</summary>
+    Public Function IsFavoriteGroupType(Value As Integer) As Boolean
+        Select Case Value
+            Case 1, 2, 4, 8, 16, 64, 256
+                Return True
+            Case Else
+                Return False
+        End Select
+    End Function
+
+    Public Function IsValidFavoriteGroupId(Value As String) As Boolean
+        If String.IsNullOrWhiteSpace(Value) OrElse Value.Length > 80 Then Return False
+        Return Not Value.Any(Function(C) Char.IsControl(C) OrElse Char.IsWhiteSpace(C))
+    End Function
+
+    Public Function IsValidFavoriteGroupName(Value As String) As Boolean
+        If Value Is Nothing Then Return False
+        Dim Name As String = Value.Trim()
+        If Name.Length = 0 OrElse Name.Length > MaxGroupNameLength Then Return False
+        Return Not Name.Any(Function(C) Char.IsControl(C))
+    End Function
+
+    Public Function CloneGroupState(Source As DstFavoriteGroupState) As DstFavoriteGroupState
+        Dim Result As New DstFavoriteGroupState
+        If Source Is Nothing Then Return Result
+        For Each Group As FavoriteGroupInfo In Source.Groups
+            If Group Is Nothing Then Continue For
+            Result.Groups.Add(New FavoriteGroupInfo With {
+                .Id = If(Group.Id, ""),
+                .Name = If(Group.Name, ""),
+                .ResourceType = Group.ResourceType,
+                .UpdatedTicks = Group.UpdatedTicks
+            })
+        Next
+        For Each Pair In Source.Deleted
+            Result.Deleted(Pair.Key) = Pair.Value
+        Next
+        For Each Pair In Source.Assignments
+            If Pair.Value Is Nothing Then Continue For
+            Result.Assignments(Pair.Key) = New FavoriteGroupAssignment With {
+                .GroupId = If(Pair.Value.GroupId, ""),
+                .UpdatedTicks = Pair.Value.UpdatedTicks
+            }
+        Next
+        Return Result
+    End Function
+
+    Public Function ParseGroups(Json As String, IsCloudSource As Boolean) As DstFavoriteGroupParseResult
+        Dim Result As New DstFavoriteGroupParseResult
+        If String.IsNullOrWhiteSpace(Json) Then
+            Result.Status = If(IsCloudSource, DstFavoriteParseStatus.Missing, DstFavoriteParseStatus.Success)
+            If IsCloudSource Then Result.ErrorMessage = "云端还没有收藏分组数据"
+            Return Result
+        End If
+
+        Dim ByteCount As Long = Encoding.UTF8.GetByteCount(Json)
+        If IsCloudSource AndAlso ByteCount > CloudMaxGroupValueBytes Then
+            Result.Status = DstFavoriteParseStatus.TooLarge
+            Result.ErrorMessage = $"云端收藏分组数据超过 1 MB（UTF-8 {ByteCount} 字节）"
+            Return Result
+        End If
+        If Not IsCloudSource AndAlso ByteCount > LocalMaxGroupFileBytes Then
+            Result.Status = DstFavoriteParseStatus.TooLarge
+            Result.ErrorMessage = $"本地收藏分组文件超过 64 MB（UTF-8 {ByteCount} 字节）"
+            Return Result
+        End If
+
+        Dim Root As JObject
+        Try
+            Using Reader As New StringReader(Json)
+                Using Jr As New JsonTextReader(Reader) With {
+                    .MaxDepth = 32,
+                    .DateParseHandling = DateParseHandling.None
+                }
+                    Root = JObject.Load(Jr)
+                End Using
+            End Using
+        Catch ex As Exception
+            Result.Status = DstFavoriteParseStatus.Invalid
+            Result.ErrorMessage = "收藏分组数据不是有效 JSON 对象：" & ex.Message
+            Return Result
+        End Try
+
+        Dim VersionToken As JToken = Root("v")
+        If VersionToken IsNot Nothing AndAlso VersionToken.Type <> JTokenType.Null Then
+            Dim VersionValue As Integer = 0
+            If Not TryReadInt(VersionToken, VersionValue) OrElse VersionValue <> 1 Then
+                Result.Status = DstFavoriteParseStatus.Invalid
+                Result.ErrorMessage = "收藏分组数据版本不受支持"
+                Return Result
+            End If
+        End If
+
+        Dim MaxGroups As Integer = If(IsCloudSource, CloudMaxGroups, LocalMaxGroups)
+        Dim GroupsToken As JToken = Root("groups")
+        If GroupsToken IsNot Nothing AndAlso GroupsToken.Type <> JTokenType.Null Then
+            Dim GroupsArr As JArray = TryCast(GroupsToken, JArray)
+            If GroupsArr Is Nothing Then
+                Result.Status = DstFavoriteParseStatus.Invalid
+                Result.ErrorMessage = "收藏分组字段 groups 不是数组"
+                Return Result
+            End If
+            If GroupsArr.Count > MaxGroups Then
+                Result.Status = DstFavoriteParseStatus.TooMany
+                Result.ErrorMessage = $"收藏分组过多（{GroupsArr.Count} 个，上限 {MaxGroups} 个）"
+                Return Result
+            End If
+            Dim SeenIds As New HashSet(Of String)(StringComparer.Ordinal)
+            For Each Token As JToken In GroupsArr
+                Dim One As JObject = TryCast(Token, JObject)
+                If One Is Nothing Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = "收藏分组数组中包含非对象条目"
+                    Return Result
+                End If
+                Dim Id As String = ""
+                Dim RawName As String = ""
+                Dim ResourceType As Integer = 0
+                Dim UpdatedTicks As Long = 0
+                If Not TryReadString(One("id"), Id) OrElse Not IsValidFavoriteGroupId(Id) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = "收藏分组缺少合法字符串 id"
+                    Return Result
+                End If
+                If Not SeenIds.Add(Id) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏分组 id 重复：{Id}"
+                    Return Result
+                End If
+                If Not TryReadString(One("n"), RawName) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏分组 {Id} 的名称字段非法"
+                    Return Result
+                End If
+                Dim Name As String = RawName.Trim()
+                If Not IsValidFavoriteGroupName(Name) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏分组 {Id} 的名称长度或字符非法"
+                    Return Result
+                End If
+                If Not TryReadInt(One("t"), ResourceType) OrElse Not IsFavoriteGroupType(ResourceType) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏分组 {Id} 的资源类型非法"
+                    Return Result
+                End If
+                If Not TryReadLong(One("u"), UpdatedTicks) OrElse UpdatedTicks < 0 Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏分组 {Id} 的更新时间非法"
+                    Return Result
+                End If
+                Result.State.Groups.Add(New FavoriteGroupInfo With {
+                    .Id = Id,
+                    .Name = Name,
+                    .ResourceType = ResourceType,
+                    .UpdatedTicks = UpdatedTicks
+                })
+            Next
+        End If
+
+        Dim DeletedToken As JToken = Root("deleted")
+        If DeletedToken IsNot Nothing AndAlso DeletedToken.Type <> JTokenType.Null Then
+            Dim DeletedObj As JObject = TryCast(DeletedToken, JObject)
+            If DeletedObj Is Nothing Then
+                Result.Status = DstFavoriteParseStatus.Invalid
+                Result.ErrorMessage = "收藏分组删除标记不是对象"
+                Return Result
+            End If
+            If DeletedObj.Count > CloudMaxGroups * 20 Then
+                Result.Status = DstFavoriteParseStatus.TooMany
+                Result.ErrorMessage = "收藏分组删除标记过多"
+                Return Result
+            End If
+            For Each Pair As JProperty In DeletedObj.Properties()
+                If Not IsValidFavoriteGroupId(Pair.Name) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = "收藏分组删除标记包含非法 id"
+                    Return Result
+                End If
+                Dim DeletedTicks As Long = 0
+                If Not TryReadLong(Pair.Value, DeletedTicks) OrElse DeletedTicks < 0 Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏分组 {Pair.Name} 的删除时间非法"
+                    Return Result
+                End If
+                Result.State.Deleted(Pair.Name) = DeletedTicks
+            Next
+        End If
+
+        Dim MaxAssignments As Integer = If(IsCloudSource, CloudMaxGroupAssignments, LocalMaxGroupAssignments)
+        Dim AssignmentsToken As JToken = Root("assignments")
+        If AssignmentsToken IsNot Nothing AndAlso AssignmentsToken.Type <> JTokenType.Null Then
+            Dim AssignmentsObj As JObject = TryCast(AssignmentsToken, JObject)
+            If AssignmentsObj Is Nothing Then
+                Result.Status = DstFavoriteParseStatus.Invalid
+                Result.ErrorMessage = "收藏分组归属字段不是对象"
+                Return Result
+            End If
+            If AssignmentsObj.Count > MaxAssignments Then
+                Result.Status = DstFavoriteParseStatus.TooMany
+                Result.ErrorMessage = $"收藏分组归属记录过多（{AssignmentsObj.Count} 条，上限 {MaxAssignments} 条）"
+                Return Result
+            End If
+            For Each Pair As JProperty In AssignmentsObj.Properties()
+                If Not IsValidAssignmentKey(Pair.Name) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = "收藏分组归属包含非法条目 id"
+                    Return Result
+                End If
+                Dim One As JObject = TryCast(Pair.Value, JObject)
+                If One Is Nothing Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏条目 {Pair.Name} 的分组归属不是对象"
+                    Return Result
+                End If
+                Dim GroupId As String = ""
+                Dim UpdatedTicks As Long = 0
+                If Not TryReadString(One("g"), GroupId) OrElse
+                   (GroupId <> "" AndAlso Not IsValidFavoriteGroupId(GroupId)) Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏条目 {Pair.Name} 的分组 id 非法"
+                    Return Result
+                End If
+                If Not TryReadLong(One("u"), UpdatedTicks) OrElse UpdatedTicks < 0 Then
+                    Result.Status = DstFavoriteParseStatus.Invalid
+                    Result.ErrorMessage = $"收藏条目 {Pair.Name} 的分组更新时间非法"
+                    Return Result
+                End If
+                Result.State.Assignments(Pair.Name) = New FavoriteGroupAssignment With {
+                    .GroupId = GroupId,
+                    .UpdatedTicks = UpdatedTicks
+                }
+            Next
+        End If
+
+        Result.Status = DstFavoriteParseStatus.Success
+        Return Result
+    End Function
+
+    Public Function SerializeGroups(State As DstFavoriteGroupState) As String
+        Dim Root As New JObject From {{"v", 1}}
+        Dim GroupsArr As New JArray
+        If State IsNot Nothing Then
+            For Each Group As FavoriteGroupInfo In State.Groups
+                If Group Is Nothing Then Continue For
+                GroupsArr.Add(New JObject From {
+                    {"id", If(Group.Id, "")},
+                    {"n", If(Group.Name, "")},
+                    {"t", Group.ResourceType},
+                    {"u", Group.UpdatedTicks}
+                })
+            Next
+        End If
+        Root("groups") = GroupsArr
+
+        Dim DeletedObj As New JObject
+        If State IsNot Nothing Then
+            For Each Pair In State.Deleted.OrderBy(Function(P) P.Key, StringComparer.Ordinal)
+                DeletedObj(Pair.Key) = Pair.Value
+            Next
+        End If
+        Root("deleted") = DeletedObj
+
+        Dim AssignmentsObj As New JObject
+        If State IsNot Nothing Then
+            For Each Pair In State.Assignments.OrderBy(Function(P) P.Key, StringComparer.Ordinal)
+                If Pair.Value Is Nothing Then Continue For
+                AssignmentsObj(Pair.Key) = New JObject From {
+                    {"g", If(Pair.Value.GroupId, "")},
+                    {"u", Pair.Value.UpdatedTicks}
+                }
+            Next
+        End If
+        Root("assignments") = AssignmentsObj
+        Return Root.ToString(Formatting.None)
+    End Function
+
+    ''' <summary>
+    ''' 合并两台设备的收藏分组状态：分组和条目归属都按更新时间取较新的一份，
+    ''' 删除标记阻止旧数据复活；两端并发创建同名分组时合并成一个并把归属并过去。
+    ''' </summary>
+    Public Function MergeGroups(LocalState As DstFavoriteGroupState,
+                                RemoteState As DstFavoriteGroupState) As DstFavoriteGroupState
+        Dim Result As DstFavoriteGroupState = CloneGroupState(LocalState)
+        If RemoteState IsNot Nothing Then
+            For Each Pair In RemoteState.Deleted
+                Dim Existing As Long = -1
+                If Not Result.Deleted.TryGetValue(Pair.Key, Existing) OrElse Pair.Value > Existing Then
+                    Result.Deleted(Pair.Key) = Pair.Value
+                End If
+            Next
+        End If
+
+        Dim OrderedIds As New List(Of String)
+        Dim SeenOrder As New HashSet(Of String)(StringComparer.Ordinal)
+        Dim Candidates As New Dictionary(Of String, FavoriteGroupInfo)(StringComparer.Ordinal)
+        AddGroupCandidates(Result.Groups, OrderedIds, SeenOrder, Candidates)
+        If RemoteState IsNot Nothing Then AddGroupCandidates(RemoteState.Groups, OrderedIds, SeenOrder, Candidates)
+
+        Dim Active As New Dictionary(Of String, FavoriteGroupInfo)(StringComparer.Ordinal)
+        For Each Id As String In OrderedIds
+            Dim Group As FavoriteGroupInfo = Candidates(Id)
+            Dim DeletedAt As Long = -1
+            If Result.Deleted.TryGetValue(Id, DeletedAt) AndAlso DeletedAt >= Group.UpdatedTicks Then Continue For
+            Active(Id) = Group
+        Next
+
+        '并发创建同名且同类型的分组时确定性地保留较新的一个，并合并成员归属。
+        Dim Redirect As New Dictionary(Of String, String)(StringComparer.Ordinal)
+        For Each Scope In Active.Values.
+            GroupBy(Function(G) G.ResourceType.ToString(Globalization.CultureInfo.InvariantCulture) & "|" &
+                                If(G.Name, "").ToUpperInvariant()).ToList()
+            If Scope.Count() <= 1 Then Continue For
+            Dim Ordered = Scope.OrderByDescending(Function(G) G.UpdatedTicks).
+                ThenBy(Function(G) G.Id, StringComparer.Ordinal).ToList()
+            Dim Winner As FavoriteGroupInfo = Ordered(0)
+            For i = 1 To Ordered.Count - 1
+                Dim Loser As FavoriteGroupInfo = Ordered(i)
+                Redirect(Loser.Id) = Winner.Id
+                Dim OldDeleted As Long = -1
+                If Not Result.Deleted.TryGetValue(Loser.Id, OldDeleted) OrElse Loser.UpdatedTicks > OldDeleted Then
+                    Result.Deleted(Loser.Id) = Loser.UpdatedTicks
+                End If
+                Active.Remove(Loser.Id)
+            Next
+        Next
+
+        Result.Groups.Clear()
+        For Each Id As String In OrderedIds
+            Dim Group As FavoriteGroupInfo = Nothing
+            If Active.TryGetValue(Id, Group) Then Result.Groups.Add(Group)
+        Next
+
+        Dim AssignmentKeys As New HashSet(Of String)(StringComparer.Ordinal)
+        For Each Key As String In Result.Assignments.Keys
+            AssignmentKeys.Add(Key)
+        Next
+        If RemoteState IsNot Nothing Then
+            For Each Key As String In RemoteState.Assignments.Keys
+                AssignmentKeys.Add(Key)
+            Next
+        End If
+
+        Dim MergedAssignments As New Dictionary(Of String, FavoriteGroupAssignment)(StringComparer.Ordinal)
+        For Each Key As String In AssignmentKeys
+            Dim LocalAssignment As FavoriteGroupAssignment = Nothing
+            Dim RemoteAssignment As FavoriteGroupAssignment = Nothing
+            Result.Assignments.TryGetValue(Key, LocalAssignment)
+            If RemoteState IsNot Nothing Then RemoteState.Assignments.TryGetValue(Key, RemoteAssignment)
+            Dim Chosen As FavoriteGroupAssignment = ChooseAssignment(LocalAssignment, RemoteAssignment)
+            If Chosen Is Nothing Then Continue For
+            Dim GroupId As String = If(Chosen.GroupId, "")
+            Dim NewGroupId As String = ""
+            If GroupId <> "" AndAlso Redirect.TryGetValue(GroupId, NewGroupId) Then GroupId = NewGroupId
+            If GroupId <> "" AndAlso Not Active.ContainsKey(GroupId) Then GroupId = ""
+            MergedAssignments(Key) = New FavoriteGroupAssignment With {
+                .GroupId = GroupId,
+                .UpdatedTicks = Chosen.UpdatedTicks
+            }
+        Next
+        Result.Assignments = MergedAssignments
+        Return Result
+    End Function
+
+    Public Function ValidateGroupsForCloud(State As DstFavoriteGroupState) As String
+        Dim GroupCount As Integer = If(State?.Groups Is Nothing, 0, State.Groups.Count)
+        If GroupCount > CloudMaxGroups Then
+            Return $"收藏分组过多（{GroupCount} 个，云端上限 {CloudMaxGroups} 个）"
+        End If
+        Dim AssignmentCount As Integer = If(State?.Assignments Is Nothing, 0, State.Assignments.Count)
+        If AssignmentCount > CloudMaxGroupAssignments Then
+            Return $"收藏分组归属记录过多（{AssignmentCount} 条，云端上限 {CloudMaxGroupAssignments} 条）"
+        End If
+        Dim Bytes As Long = Encoding.UTF8.GetByteCount(SerializeGroups(State))
+        If Bytes > CloudMaxGroupValueBytes Then
+            Return $"收藏分组数据过大（UTF-8 {Bytes} 字节，云端上限 1 MB）"
+        End If
+        Return ""
+    End Function
+
     ''' <summary>
     ''' 合并本地与远端：同一 Key 取 TimeTicks 较新的那份；远端条目若不长于本地墓碑记录，
     ''' 则视为已删除，不会复活。返回新列表，不修改输入集合。
@@ -262,6 +681,57 @@ Public Module DstFavoriteData
     Private Function ReadString(Token As JToken) As String
         If Token Is Nothing OrElse Token.Type = JTokenType.Null Then Return ""
         Return Token.ToString()
+    End Function
+
+    Private Function TryReadString(Token As JToken, ByRef Value As String) As Boolean
+        Value = ""
+        If Token Is Nothing OrElse Token.Type = JTokenType.Null Then Return True
+        If Token.Type <> JTokenType.String Then Return False
+        Value = Token.Value(Of String)()
+        Return True
+    End Function
+
+    Private Function IsValidAssignmentKey(Value As String) As Boolean
+        If String.IsNullOrWhiteSpace(Value) OrElse Value.Length > 2048 Then Return False
+        Return Not Value.Any(Function(C) Char.IsControl(C))
+    End Function
+
+    Private Sub AddGroupCandidates(Source As IEnumerable(Of FavoriteGroupInfo),
+                                   Order As List(Of String),
+                                   SeenOrder As HashSet(Of String),
+                                   Candidates As Dictionary(Of String, FavoriteGroupInfo))
+        If Source Is Nothing Then Return
+        For Each Group As FavoriteGroupInfo In Source
+            If Group Is Nothing OrElse Not IsValidFavoriteGroupId(Group.Id) Then Continue For
+            If SeenOrder.Add(Group.Id) Then Order.Add(Group.Id)
+            Dim Existing As FavoriteGroupInfo = Nothing
+            If Not Candidates.TryGetValue(Group.Id, Existing) OrElse
+               IsPreferredGroup(Existing, Group) Then
+                Candidates(Group.Id) = New FavoriteGroupInfo With {
+                    .Id = Group.Id,
+                    .Name = If(Group.Name, "").Trim(),
+                    .ResourceType = Group.ResourceType,
+                    .UpdatedTicks = Group.UpdatedTicks
+                }
+            End If
+        Next
+    End Sub
+
+    Private Function IsPreferredGroup(Current As FavoriteGroupInfo, Candidate As FavoriteGroupInfo) As Boolean
+        If Candidate.UpdatedTicks <> Current.UpdatedTicks Then Return Candidate.UpdatedTicks > Current.UpdatedTicks
+        Dim NameCompare As Integer = String.CompareOrdinal(If(Candidate.Name, ""), If(Current.Name, ""))
+        If NameCompare <> 0 Then Return NameCompare > 0
+        If Candidate.ResourceType <> Current.ResourceType Then Return Candidate.ResourceType > Current.ResourceType
+        Return False
+    End Function
+
+    Private Function ChooseAssignment(Local As FavoriteGroupAssignment,
+                                      Remote As FavoriteGroupAssignment) As FavoriteGroupAssignment
+        If Local Is Nothing Then Return Remote
+        If Remote Is Nothing Then Return Local
+        If Remote.UpdatedTicks <> Local.UpdatedTicks Then Return If(Remote.UpdatedTicks > Local.UpdatedTicks, Remote, Local)
+        Dim Compare As Integer = String.CompareOrdinal(If(Remote.GroupId, ""), If(Local.GroupId, ""))
+        Return If(Compare > 0, Remote, Local)
     End Function
 
 End Module

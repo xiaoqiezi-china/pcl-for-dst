@@ -12,6 +12,7 @@ Public Class PageInstanceFavorites
 
     Private Sub PageInstanceFavorites_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         BtnSelectInstall.Logo = Logo.IconButtonSave
+        BtnSelectMove.Logo = Logo.IconButtonOpen
         BtnSelectShare.Logo = Logo.IconButtonCard
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
@@ -24,6 +25,14 @@ Public Class PageInstanceFavorites
             View = New FavoriteListView(PanList)
             AddHandler View.SelectionChanged, Sub() RefreshSelectBar()
             AddHandler View.EntryActivated, Sub(Entry) OpenDetail(Entry)
+            AddHandler View.GroupsChanged, Sub() RefreshList()
+            AddHandler View.EntriesMoved, Sub() View?.ClearSelection()
+            AddHandler View.GroupInstallRequested,
+                Sub(Group As FavoriteGroupInfo)
+                    InstallEntries(
+                        ModFavorite.GetEntriesInGroup(Group.Id, CType(Group.ResourceType, ResourceTypes)),
+                        CType(Group.ResourceType, ResourceTypes))
+                End Sub
             AddHandler View.EntryRemoved,
                 Sub(Entry)
                     If ModFavorite.TryRemove(Entry) Then
@@ -53,14 +62,19 @@ Public Class PageInstanceFavorites
     End Sub
 
     Private Sub SearchBox_TextChanged(sender As Object, e As EventArgs) Handles SearchBox.TextChanged
-        View?.ApplyFilter(SearchBox?.Text, Nothing)
-        RefreshSelectBar()
+        ApplyFilter()
     End Sub
 
     Public Sub RefreshList()
         If PanList Is Nothing OrElse View Is Nothing Then Return
         View.Reload(CType(CurrentType, ResourceTypes))
         RefreshFilterCounts()
+        ApplyFilter()
+    End Sub
+
+    Private Sub ApplyFilter()
+        If View Is Nothing Then Return
+        View.ApplyFilter(SearchBox?.Text, Nothing)
         RefreshSelectBar()
     End Sub
 
@@ -98,6 +112,7 @@ Public Class PageInstanceFavorites
         BtnSelectInstall.Visibility = If(ShowInstall, Visibility.Visible, Visibility.Collapsed)
         BtnInstall.IsEnabled = CanInstallNow
         BtnSelectInstall.IsEnabled = CanInstallNow
+        BtnSelectMove.IsEnabled = Selected
         '给底部操作条预留高度，避免盖住列表
         CardList.Margin = New Thickness(0, 0, 0, If(Selected, 95, 15))
 
@@ -130,6 +145,15 @@ Public Class PageInstanceFavorites
 
     Private Sub BtnSelectCancel_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectCancel.Click
         View?.ClearSelection()
+    End Sub
+
+    Private Sub BtnCreateGroup_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnCreateGroup.Click
+        View?.PromptCreateGroup()
+    End Sub
+
+    Private Sub BtnSelectMove_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectMove.Click
+        If View Is Nothing OrElse Not View.SelectedKeys.Any() Then Return
+        View.ShowMoveMenu(BtnSelectMove, View.SelectedKeys.ToList())
     End Sub
 
     Private Sub BtnSelectAll_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnSelectAll.Click
@@ -197,8 +221,12 @@ Public Class PageInstanceFavorites
     End Sub
 
     Private Sub InstallSelected()
-        Dim Instance As McInstance = PageInstanceLeft.Instance
         Dim InstallType As ResourceTypes = CType(CurrentType, ResourceTypes)
+        InstallEntries(GetSelectedEntries(), InstallType)
+    End Sub
+
+    Private Sub InstallEntries(Entries As List(Of FavoriteEntry), InstallType As ResourceTypes)
+        Dim Instance As McInstance = PageInstanceLeft.Instance
         If Not ModFavoriteResourceInstall.IsSupportedType(InstallType) Then Return
         If Not ModFavoriteResourceInstall.CanInstall(InstallType, Instance) Then
             Hint(If(Instance Is Nothing,
@@ -206,7 +234,6 @@ Public Class PageInstanceFavorites
                 $"当前版本不能安装{ModFavoriteResourceInstall.GetTypeName(InstallType)}"), HintType.Red)
             Return
         End If
-        Dim Entries = GetSelectedEntries()
         If Not Entries.Any() Then
             Hint("请先选择要安装的收藏", HintType.Red)
             Return

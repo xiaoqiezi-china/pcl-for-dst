@@ -507,20 +507,22 @@ Public Class PageSetupDst
 
     Private Sub BtnFavoriteClear_Click(sender As Object, e As EventArgs) Handles BtnFavoriteClear.Click
         Dim Count As Integer = ModFavorite.TotalCount()
+        Dim GroupCount As Integer = ModFavorite.TotalGroupCount()
         If ModFavorite.LoadErrorMessage <> "" Then
             Hint("读取本地收藏失败：" & ModFavorite.LoadErrorMessage, HintType.Red)
             Return
         End If
         Dim ClearCloud As Boolean = ModFavorite.SyncToCloud AndAlso Not DstBot.IsOffline AndAlso
                                     DstBot.HasService AndAlso DstBot.IsQqBound
-        If Count = 0 AndAlso Not ClearCloud Then
+        If Count = 0 AndAlso GroupCount = 0 AndAlso Not ClearCloud Then
             Hint("没有可清空的收藏夹数据", HintType.Blue)
             Return
         End If
         Dim CloudHint As String = If(ClearCloud,
                                      vbCrLf & "收藏夹云同步已开启：云端收藏夹也会被清空。",
                                      vbCrLf & "当前只清空本地收藏夹。")
-        If MyMsgBox($"确定清空全部 {Count} 条收藏夹数据吗？清空后无法恢复。{CloudHint}",
+        Dim GroupHint As String = If(GroupCount > 0, $"（含 {GroupCount} 个收藏分组）", "")
+        If MyMsgBox($"确定清空全部 {Count} 条收藏夹数据{GroupHint}吗？清空后无法恢复。{CloudHint}",
                     "清空收藏夹", "清空", "取消", IsWarn:=True) <> 1 Then Return
         If Not ModFavorite.TryClearAll(PushCloud:=ClearCloud) Then
             Hint("清空收藏夹失败，本地原有数据已保留", HintType.Red)

@@ -29,6 +29,9 @@ Module FavoriteDataTests
         TestMergeNewerAndTombstone()
         TestTombstoneRoundTrip()
         TestScreenshotPathsStayLocal()
+        TestFavoriteGroupRoundTrip()
+        TestFavoriteGroupMerge()
+        TestFavoriteGroupInvalid()
 
         Console.WriteLine()
         Console.WriteLine($"通过 {Passed}，失败 {Failed}")
@@ -45,6 +48,15 @@ Module FavoriteDataTests
             .Logo = "https://example.invalid/logo.png",
             .ProjectJson = "{""id"":""" & Key & """}",
             .TimeTicks = Ticks
+        }
+    End Function
+
+    Private Function MakeGroup(Id As String, Name As String, Type As Integer, Ticks As Long) As FavoriteGroupInfo
+        Return New FavoriteGroupInfo With {
+            .Id = Id,
+            .Name = Name,
+            .ResourceType = Type,
+            .UpdatedTicks = Ticks
         }
     End Function
 
@@ -180,6 +192,84 @@ Module FavoriteDataTests
         Dim Parsed = DstFavoriteData.Parse(RemoteJson, True)
         Check(Parsed.Success AndAlso Parsed.Items.Count = 1 AndAlso Parsed.Items(0).Key = "mod|test",
               "读取旧云端数据时也不会把截图路径带回")
+    End Sub
+
+    Private Sub TestFavoriteGroupRoundTrip()
+        Dim State As New DstFavoriteGroupState
+        State.Groups.Add(MakeGroup("g-fav", "常用", 1, 100))
+        State.Groups.Add(MakeGroup("g-shader", "光影", 8, 200))
+        State.Deleted("g-old") = 50
+        State.Assignments("mod|a") = New FavoriteGroupAssignment With {.GroupId = "g-fav", .UpdatedTicks = 150}
+        State.Assignments("mod|b") = New FavoriteGroupAssignment With {.GroupId = "", .UpdatedTicks = 160}
+
+        Dim Json As String = DstFavoriteData.SerializeGroups(State)
+        Dim Parsed = DstFavoriteData.ParseGroups(Json, False)
+        Check(Parsed.Success AndAlso Parsed.State.Groups.Count = 2, "收藏分组可序列化往返")
+        Dim Fav = Parsed.State.Groups.FirstOrDefault(Function(G) G.Id = "g-fav")
+        Check(Fav IsNot Nothing AndAlso Fav.Name = "常用" AndAlso Fav.ResourceType = 1 AndAlso
+              Fav.UpdatedTicks = 100, "收藏分组字段保持一致")
+        Check(Parsed.State.Deleted("g-old") = 50, "分组删除标记往返保留")
+        Check(Parsed.State.Assignments("mod|a").GroupId = "g-fav" AndAlso
+              Parsed.State.Assignments("mod|a").UpdatedTicks = 150, "收藏归属可持久化")
+        Check(Parsed.State.Assignments("mod|b").GroupId = "", "显式未分组状态可持久化")
+        Check(DstFavoriteData.ParseGroups("", True).Status = DstFavoriteParseStatus.Missing,
+              "云端空白分组状态区分不存在")
+    End Sub
+
+    Private Sub TestFavoriteGroupMerge()
+        Dim Local As New DstFavoriteGroupState
+        Local.Groups.Add(MakeGroup("g-same", "旧名字", 1, 100))
+        Local.Groups.Add(MakeGroup("g-local", "本地组", 4, 100))
+        Local.Groups.Add(MakeGroup("g-dup-local", "同名", 1, 100))
+        Local.Groups.Add(MakeGroup("g-deleted", "已删", 1, 100))
+        Local.Deleted("g-deleted") = 150
+        Local.Assignments("mod|keep") = New FavoriteGroupAssignment With {.GroupId = "g-same", .UpdatedTicks = 100}
+        Local.Assignments("mod|clear") = New FavoriteGroupAssignment With {.GroupId = "g-same", .UpdatedTicks = 300}
+        Local.Assignments("mod|move-remote") = New FavoriteGroupAssignment With {.GroupId = "g-same", .UpdatedTicks = 150}
+        Local.Assignments("mod|dup") = New FavoriteGroupAssignment With {.GroupId = "g-dup-local", .UpdatedTicks = 150}
+        Local.Assignments("mod|gone") = New FavoriteGroupAssignment With {.GroupId = "g-deleted", .UpdatedTicks = 300}
+
+        Dim Remote As New DstFavoriteGroupState
+        Remote.Groups.Add(MakeGroup("g-same", "新名字", 1, 200))
+        Remote.Groups.Add(MakeGroup("g-remote", "远端组", 8, 220))
+        Remote.Groups.Add(MakeGroup("g-dup-remote", "同名", 1, 200))
+        Remote.Groups.Add(MakeGroup("g-deleted", "远端旧数据", 1, 100))
+        Remote.Assignments("mod|keep") = New FavoriteGroupAssignment With {.GroupId = "g-same", .UpdatedTicks = 200}
+        Remote.Assignments("mod|clear") = New FavoriteGroupAssignment With {.GroupId = "", .UpdatedTicks = 400}
+        Remote.Assignments("mod|move-remote") = New FavoriteGroupAssignment With {.GroupId = "g-remote", .UpdatedTicks = 200}
+        Remote.Assignments("cms|remote-only") = New FavoriteGroupAssignment With {.GroupId = "g-same", .UpdatedTicks = 210}
+
+        Dim Merged = DstFavoriteData.MergeGroups(Local, Remote)
+        Check(Merged.Groups.Any(Function(G) G.Id = "g-same" AndAlso G.Name = "新名字"),
+              "同一分组合并保留更新时间较新的名称")
+        Check(Merged.Groups.Any(Function(G) G.Id = "g-local"), "保留本地独有分组")
+        Check(Merged.Groups.Any(Function(G) G.Id = "g-remote"), "加入远端独有分组")
+        Check(Not Merged.Groups.Any(Function(G) G.Id = "g-deleted"), "分组删除标记阻止旧分组复活")
+        Check(Merged.Deleted.ContainsKey("g-deleted"), "合并保留分组删除标记")
+        Check(Merged.Assignments("mod|keep").UpdatedTicks = 200, "同一归属保留更新时间较新的记录")
+        Check(Merged.Assignments("mod|clear").GroupId = "", "较新的未分组状态不会被旧归属覆盖")
+        Check(Merged.Assignments("mod|move-remote").GroupId = "g-remote", "较新的远端归属覆盖本地归属")
+        Check(Merged.Assignments("mod|gone").GroupId = "", "指向已删除分组的归属自动清空")
+        Check(Merged.Groups.Where(Function(G) G.ResourceType = 1 AndAlso G.Name = "同名").Count() = 1,
+              "并发创建的同名分组合并为一个")
+        Check(Merged.Assignments("mod|dup").GroupId = "g-dup-remote",
+              "同名分组合并后原成员归属转到保留的分组")
+        Check(Local.Groups.Count = 4 AndAlso Remote.Groups.Count = 4, "分组合并不修改输入状态")
+    End Sub
+
+    Private Sub TestFavoriteGroupInvalid()
+        Check(DstFavoriteData.ParseGroups("[]", False).Status = DstFavoriteParseStatus.Invalid,
+              "分组文件根节点必须是对象")
+        Dim BadType =
+            "{""v"":1,""groups"":[{""id"":""g-1"",""n"":""非法"",""t"":3,""u"":1}],""deleted"":{},""assignments"":{}}"
+        Check(DstFavoriteData.ParseGroups(BadType, False).Status = DstFavoriteParseStatus.Invalid,
+              "分组资源类型必须是单一收藏分类")
+        Dim DuplicateId =
+            "{""v"":1,""groups"":[{""id"":""g-1"",""n"":""甲"",""t"":1,""u"":1},{""id"":""g-1"",""n"":""乙"",""t"":1,""u"":2}],""deleted"":{},""assignments"":{}}"
+        Check(DstFavoriteData.ParseGroups(DuplicateId, False).Status = DstFavoriteParseStatus.Invalid,
+              "重复分组 id 使整份分组文件判为损坏")
+        Check(Not DstFavoriteData.IsFavoriteGroupType(0) AndAlso DstFavoriteData.IsFavoriteGroupType(256),
+              "分组类型白名单覆盖蓝图等收藏分类")
     End Sub
 
 End Module

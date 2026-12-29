@@ -16,6 +16,10 @@ Public Class FavoriteListView
     End Property
     Private _Shown As New List(Of FavoriteEntry)
     Private AllEntries As New List(Of FavoriteEntry)
+    Private CurrentType As ResourceTypes = ResourceTypes.Mod
+    Private ReadOnly RowsByKey As New Dictionary(Of String, MyFavoriteItem)(StringComparer.Ordinal)
+    ''' <summary>用户折叠过的分组 id，只在当前运行期间记住，重进页面仍保持。</summary>
+    Private ReadOnly CollapsedGroups As New HashSet(Of String)(StringComparer.Ordinal)
 
     ''' <summary>选中项变化时触发。</summary>
     Public Event SelectionChanged As EventHandler
@@ -23,6 +27,12 @@ Public Class FavoriteListView
     Public Event EntryActivated As Action(Of FavoriteEntry)
     ''' <summary>点条目的取消收藏按钮时触发。</summary>
     Public Event EntryRemoved As Action(Of FavoriteEntry)
+    ''' <summary>分组被创建、重命名、删除或成员变化后触发，需要整表刷新。</summary>
+    Public Event GroupsChanged As EventHandler
+    ''' <summary>批量移动完成后触发，用于清空多选状态。</summary>
+    Public Event EntriesMoved As EventHandler
+    ''' <summary>点击分组的一键安装按钮时触发。</summary>
+    Public Event GroupInstallRequested As Action(Of FavoriteGroupInfo)
 
     Public Sub New(Panel As StackPanel)
         Me.Panel = Panel
@@ -30,6 +40,7 @@ Public Class FavoriteListView
 
     ''' <summary>重新从收藏夹读取某一分类的条目并重画。</summary>
     Public Sub Reload(Type As ResourceTypes)
+        CurrentType = Type
         AllEntries = ModFavorite.GetByType(Type)
         '丢掉已经不存在的选中项
         Dim ValidKeys = New HashSet(Of String)(AllEntries.Select(Function(e) e.Key))
@@ -41,7 +52,9 @@ Public Class FavoriteListView
     Public Sub ApplyFilter(Keyword As String, ExtraPredicate As Func(Of FavoriteEntry, Boolean))
         If Panel Is Nothing Then Return
         Panel.Children.Clear()
+        RowsByKey.Clear()
         Dim Key As String = If(Keyword, "").Trim
+        Dim IsFiltering As Boolean = Key <> "" OrElse ExtraPredicate IsNot Nothing
         _Shown = AllEntries.Where(
             Function(e)
                 If Key <> "" AndAlso
@@ -52,20 +65,54 @@ Public Class FavoriteListView
                 Return True
             End Function).ToList()
 
-        If Not _Shown.Any() Then
+        Dim Groups As List(Of FavoriteGroupInfo) = ModFavorite.GetGroups(CurrentType)
+        Dim ActiveGroupIds As New HashSet(Of String)(Groups.Select(Function(G) G.Id), StringComparer.Ordinal)
+        CollapsedGroups.RemoveWhere(Function(GroupId) Not ActiveGroupIds.Contains(GroupId))
+
+        Dim Assignments As Dictionary(Of String, String) = ModFavorite.GetGroupAssignmentsForType(CurrentType)
+        Dim EntriesByGroup As New Dictionary(Of String, List(Of FavoriteEntry))(StringComparer.Ordinal)
+        Dim TotalCountsByGroup As New Dictionary(Of String, Integer)(StringComparer.Ordinal)
+        For Each Group As FavoriteGroupInfo In Groups
+            EntriesByGroup(Group.Id) = New List(Of FavoriteEntry)
+            TotalCountsByGroup(Group.Id) = 0
+        Next
+        '分组总数按完整收藏集合计算，搜索只隐藏不匹配的行，不改变标题上的分组容量。
+        For Each Entry As FavoriteEntry In AllEntries
+            Dim GroupId As String = ""
+            If Assignments.TryGetValue(Entry.Key, GroupId) AndAlso TotalCountsByGroup.ContainsKey(GroupId) Then
+                TotalCountsByGroup(GroupId) += 1
+            End If
+        Next
+        Dim Ungrouped As New List(Of FavoriteEntry)
+        For Each Entry As FavoriteEntry In _Shown
+            Dim GroupId As String = ""
+            If Assignments.TryGetValue(Entry.Key, GroupId) AndAlso EntriesByGroup.ContainsKey(GroupId) Then
+                EntriesByGroup(GroupId).Add(Entry)
+            Else
+                Ungrouped.Add(Entry)
+            End If
+        Next
+
+        Dim VisibleGroupCount As Integer = 0
+        For Each Group As FavoriteGroupInfo In Groups
+            Dim GroupEntries As List(Of FavoriteEntry) = EntriesByGroup(Group.Id)
+            '搜索时隐藏没有任何命中的分组，避免整页都是空盒子。
+            If IsFiltering AndAlso GroupEntries.Count = 0 Then Continue For
+            Panel.Children.Add(BuildGroupSection(Group, GroupEntries, TotalCountsByGroup(Group.Id), IsFiltering))
+            VisibleGroupCount += 1
+        Next
+        For Each Entry As FavoriteEntry In Ungrouped
+            Panel.Children.Add(BuildRow(Entry))
+        Next
+
+        If VisibleGroupCount = 0 AndAlso Ungrouped.Count = 0 Then
             Dim Tip As String = If(AllEntries.Any(),
                 "没有符合条件的收藏。",
                 "这个分类还没有收藏。在下载页点资源卡片右上角的星星就能收藏。")
             Panel.Children.Add(New TextBlock With {
                 .Text = Tip, .FontSize = 12.5, .Margin = New Thickness(2, 10, 0, 0),
                 .TextWrapping = TextWrapping.Wrap, .Foreground = New SolidColorBrush(TextColorSub)})
-            RaiseEvent SelectionChanged(Me, EventArgs.Empty)
-            Return
         End If
-
-        For Each Entry In _Shown
-            Panel.Children.Add(BuildRow(Entry))
-        Next
         RaiseEvent SelectionChanged(Me, EventArgs.Empty)
     End Sub
 
@@ -89,12 +136,269 @@ Public Class FavoriteListView
 
     ''' <summary>把选中状态同步到已有行，不重建控件。</summary>
     Private Sub RefreshCheckedState()
-        For Each Row In Panel.Children.OfType(Of MyFavoriteItem)()
+        For Each Row As MyFavoriteItem In RowsByKey.Values
             Dim Entry As FavoriteEntry = TryCast(Row.Tag, FavoriteEntry)
             If Entry Is Nothing Then Continue For
             Row.Checked = SelectedKeys.Contains(Entry.Key)
         Next
         RaiseEvent SelectionChanged(Me, EventArgs.Empty)
+    End Sub
+
+    ''' <summary>创建一个嵌在收藏列表里的折叠分组框。</summary>
+    Private Function BuildGroupSection(Group As FavoriteGroupInfo,
+                                       Entries As List(Of FavoriteEntry),
+                                       TotalCount As Integer,
+                                       ForceExpand As Boolean) As MyCard
+        Dim Card As New MyCard With {
+            .Title = "",
+            .Margin = New Thickness(0, 0, 0, 10)
+        }
+        Dim Body As New StackPanel With {
+            .Margin = New Thickness(12, MyCard.SwapedHeight, 12, 6),
+            .VerticalAlignment = VerticalAlignment.Top
+        }
+        If Entries.Count = 0 Then
+            Dim EmptyText As New TextBlock With {
+                .Text = "这个分组还没有收藏",
+                .FontSize = 12,
+                .Margin = New Thickness(4, 10, 4, 12)
+            }
+            EmptyText.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray3")
+            Body.Children.Add(EmptyText)
+        Else
+            For Each Entry As FavoriteEntry In Entries
+                Body.Children.Add(BuildRow(Entry))
+            Next
+        End If
+        Card.Children.Add(Body)
+        Card.SwapControl = Body
+        BuildGroupHeader(Card, Group, TotalCount)
+        AddHandler Card.Swap,
+            Sub(sender, e)
+                If Card.IsSwapped Then
+                    CollapsedGroups.Add(Group.Id)
+                Else
+                    CollapsedGroups.Remove(Group.Id)
+                End If
+            End Sub
+        If Not ForceExpand AndAlso CollapsedGroups.Contains(Group.Id) Then Card.IsSwapped = True
+        Return Card
+    End Function
+
+    ''' <summary>分组标题栏：点击空白处折叠，右侧按钮仅在悬停时浮现。</summary>
+    Private Sub BuildGroupHeader(Card As MyCard, Group As FavoriteGroupInfo, Count As Integer)
+        Dim Header As New Grid With {
+            .Height = MyCard.SwapedHeight,
+            .Background = Brushes.Transparent,
+            .VerticalAlignment = VerticalAlignment.Top,
+            .Cursor = Cursors.Hand
+        }
+        Header.ColumnDefinitions.Add(New ColumnDefinition With {.Width = New GridLength(1, GridUnitType.Star)})
+        Header.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
+
+        Dim Title As New TextBlock With {
+            .Text = $"{Group.Name} ({Count})",
+            .FontSize = 13,
+            .FontWeight = FontWeights.Bold,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .Margin = New Thickness(15, 0, 8, 0),
+            .TextTrimming = TextTrimming.CharacterEllipsis,
+            .IsHitTestVisible = False
+        }
+        Title.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1")
+        Grid.SetColumn(Title, 0)
+        Header.Children.Add(Title)
+
+        Dim ButtonStrip As New StackPanel With {
+            .Orientation = Orientation.Horizontal,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .HorizontalAlignment = HorizontalAlignment.Right,
+            .Margin = New Thickness(0, 0, 36, 0),
+            .Opacity = 0,
+            .IsHitTestVisible = False
+        }
+        Dim BtnInstall As New MyIconButton With {
+            .Width = 25,
+            .Height = 25,
+            .LogoScale = 0.88,
+            .Logo = Logo.IconButtonSave,
+            .IsEnabled = Count > 0 AndAlso ModFavoriteResourceInstall.IsSupportedType(CurrentType),
+            .ToolTip = If(Count = 0, "分组内没有可安装的收藏", "一键安装分组内的收藏")
+        }
+        AddHandler BtnInstall.Click, Sub(sender, e) RaiseEvent GroupInstallRequested(Group)
+        Dim BtnRename As New MyIconButton With {
+            .Width = 25,
+            .Height = 25,
+            .LogoScale = 0.82,
+            .Logo = Logo.IconButtonEdit,
+            .ToolTip = "重命名分组"
+        }
+        AddHandler BtnRename.Click, Sub(sender, e) PromptRenameGroup(Group)
+        Dim BtnDelete As New MyIconButton With {
+            .Width = 25,
+            .Height = 25,
+            .LogoScale = 0.78,
+            .Logo = Logo.IconButtonDelete,
+            .ToolTip = "删除分组"
+        }
+        AddHandler BtnDelete.Click, Sub(sender, e) PromptDeleteGroup(Group)
+        ButtonStrip.Children.Add(BtnInstall)
+        ButtonStrip.Children.Add(BtnRename)
+        ButtonStrip.Children.Add(BtnDelete)
+        Grid.SetColumn(ButtonStrip, 1)
+        Header.Children.Add(ButtonStrip)
+
+        AddHandler Header.MouseEnter,
+            Sub(sender, e)
+                ButtonStrip.IsHitTestVisible = True
+                AniStart(AaOpacity(ButtonStrip, 1 - ButtonStrip.Opacity, 120),
+                         "FavGroupButtons " & Card.Uuid)
+            End Sub
+        AddHandler Header.MouseLeave,
+            Sub(sender, e)
+                ButtonStrip.IsHitTestVisible = False
+                AniStart(AaOpacity(ButtonStrip, -ButtonStrip.Opacity, 150),
+                         "FavGroupButtons " & Card.Uuid)
+            End Sub
+
+        Card.Children.Add(Header)
+        System.Windows.Controls.Panel.SetZIndex(Header, 20)
+    End Sub
+
+    ''' <summary>弹出输入框创建当前收藏分类的分组。</summary>
+    Public Sub PromptCreateGroup()
+        If Panel Is Nothing OrElse Not Panel.IsLoaded Then Return
+        Dim Validator As New ValidateFunc(
+            Function(Input As String) ModFavorite.ValidateGroupName(Input, CurrentType))
+        Dim NewName As String = MyMsgBoxInput(
+            "创建分组", "输入分组名称。分组仅用于当前收藏分类。", "",
+            New ObjectModel.Collection(Of Validate) From {Validator}, "最多 24 个字符")
+        If String.IsNullOrWhiteSpace(NewName) OrElse Not Panel.IsLoaded Then Return
+        Try
+            Dim Group As FavoriteGroupInfo = ModFavorite.AddGroup(NewName.Trim(), CurrentType)
+            Hint($"已创建分组「{Group.Name}」", HintType.Green, False)
+            RaiseEvent GroupsChanged(Me, EventArgs.Empty)
+        Catch ex As Exception
+            Logger.Warn(ex, "创建收藏分组失败")
+            Hint(ex.Message, HintType.Red)
+        End Try
+    End Sub
+
+    Private Sub PromptRenameGroup(Group As FavoriteGroupInfo)
+        If Panel Is Nothing OrElse Not Panel.IsLoaded Then Return
+        Dim Validator As New ValidateFunc(
+            Function(Input As String) ModFavorite.ValidateGroupName(Input, CurrentType, Group.Id))
+        Dim NewName As String = MyMsgBoxInput(
+            "重命名分组", "", Group.Name,
+            New ObjectModel.Collection(Of Validate) From {Validator}, "最多 24 个字符")
+        If String.IsNullOrWhiteSpace(NewName) OrElse Not Panel.IsLoaded Then Return
+        NewName = NewName.Trim()
+        If String.Equals(NewName, Group.Name, StringComparison.Ordinal) Then Return
+        Try
+            If ModFavorite.RenameGroup(Group.Id, NewName) Then
+                Hint("已重命名分组", HintType.Blue, False)
+                RaiseEvent GroupsChanged(Me, EventArgs.Empty)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "重命名收藏分组失败")
+            Hint(ex.Message, HintType.Red)
+        End Try
+    End Sub
+
+    Private Sub PromptDeleteGroup(Group As FavoriteGroupInfo)
+        If Panel Is Nothing OrElse Not Panel.IsLoaded Then Return
+        Dim Count As Integer = ModFavorite.CountInGroup(Group.Id, CurrentType)
+        Dim Text As String = $"确定删除分组「{Group.Name}」吗？"
+        If Count > 0 Then Text &= vbCrLf & $"分组内的 {Count} 项收藏不会被删除，只会变为未分组。"
+        If MyMsgBox(Text, "删除分组", "删除分组", "取消", IsWarn:=True) <> 1 Then Return
+        If Not Panel.IsLoaded Then Return
+        Try
+            If ModFavorite.DeleteGroup(Group.Id) Then
+                CollapsedGroups.Remove(Group.Id)
+                Hint($"已删除分组「{Group.Name}」", HintType.Blue, False)
+                RaiseEvent GroupsChanged(Me, EventArgs.Empty)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "删除收藏分组失败")
+            Hint(ex.Message, HintType.Red)
+        End Try
+    End Sub
+
+    ''' <summary>在多选条“移动到”按钮上显示与右键菜单一致的分组列表。</summary>
+    Public Sub ShowMoveMenu(Target As FrameworkElement, Keys As IEnumerable(Of String))
+        If Target Is Nothing OrElse Keys Is Nothing Then Return
+        Dim KeyList As List(Of String) = Keys.
+            Where(Function(K) Not String.IsNullOrWhiteSpace(K)).
+            Distinct(StringComparer.Ordinal).ToList()
+        If KeyList.Count = 0 Then Return
+        Dim Groups As List(Of FavoriteGroupInfo) = ModFavorite.GetGroups(CurrentType)
+        Dim CommonGroupId As String = Nothing
+        Dim First As Boolean = True
+        For Each Key As String In KeyList
+            Dim GroupId As String = ModFavorite.GetGroupIdOf(Key)
+            If First Then
+                CommonGroupId = GroupId
+                First = False
+            ElseIf Not String.Equals(CommonGroupId, GroupId, StringComparison.Ordinal) Then
+                CommonGroupId = Nothing
+                Exit For
+            End If
+        Next
+
+        Dim Menu As New ContextMenu
+        Menu.Items.Add(New MyMenuItem With {
+            .Header = "移动到分组", .IsHitTestVisible = False, .Focusable = False
+        })
+        If Groups.Count = 0 Then
+            Menu.Items.Add(New MyMenuItem With {
+                .Header = "还没有分组，请先点击「创建分组」", .IsEnabled = False
+            })
+        Else
+            For Each Group As FavoriteGroupInfo In Groups
+                Dim TargetGroup As FavoriteGroupInfo = Group
+                Dim Item As New MyMenuItem With {
+                    .Header = TargetGroup.Name,
+                    .IsCheckable = True,
+                    .IsChecked = String.Equals(CommonGroupId, TargetGroup.Id, StringComparison.Ordinal)
+                }
+                AddHandler Item.Click,
+                    Sub()
+                        MoveSelectedKeys(KeyList, TargetGroup.Id, TargetGroup.Name)
+                    End Sub
+                Menu.Items.Add(Item)
+            Next
+            Dim UngroupItem As New MyMenuItem With {
+                .Header = "未分组",
+                .IsCheckable = True,
+                .IsChecked = String.Equals(CommonGroupId, "", StringComparison.Ordinal)
+            }
+            AddHandler UngroupItem.Click, Sub() MoveSelectedKeys(KeyList, "", "未分组")
+            Menu.Items.Add(UngroupItem)
+        End If
+        Menu.PlacementTarget = Target
+        Menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top
+        Menu.IsOpen = True
+    End Sub
+
+    Private Sub MoveSelectedKeys(Keys As List(Of String), GroupId As String, GroupName As String)
+        Try
+            Dim Moved As Integer = ModFavorite.MoveEntriesToGroup(Keys, GroupId)
+            If Moved = 0 Then
+                Hint("所选收藏已经在这个分组里", HintType.Blue, False)
+                Return
+            End If
+            If GroupId = "" Then
+                Hint($"已将 {Moved} 项收藏移出分组", HintType.Green, False)
+            Else
+                Hint($"已将 {Moved} 项收藏移动到「{GroupName}」", HintType.Green, False)
+                CollapsedGroups.Remove(GroupId)
+            End If
+            RaiseEvent EntriesMoved(Me, EventArgs.Empty)
+            RaiseEvent GroupsChanged(Me, EventArgs.Empty)
+        Catch ex As Exception
+            Logger.Warn(ex, "移动收藏分组失败")
+            Hint(ex.Message, HintType.Red)
+        End Try
     End Sub
 
     ''' <summary>
@@ -148,6 +452,7 @@ Public Class FavoriteListView
             .LogoScale = 0.8, .Logo = Logo.IconButtonDelete, .ToolTip = "取消收藏"}
         AddHandler BtnRemove.Click, Sub() RaiseEvent EntryRemoved(Entry)
         Item.Buttons = {BtnInfoRes, BtnRemove}
+        RowsByKey(Entry.Key) = Item
         Return Item
     End Function
 
