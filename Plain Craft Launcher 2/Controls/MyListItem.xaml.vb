@@ -463,10 +463,15 @@ Public Class MyListItem
                     RenderOptions.SetBitmapScalingMode(PathLogo, BitmapScalingMode.Linear)
                 ElseIf _Logo.EndsWithF(".png", True) OrElse _Logo.EndsWithF(".jpg", True) OrElse _Logo.EndsWithF(".webp", True) Then
                     '位图
+                    '等比例完整显示，避免像 GTNH 这种 370×220 的宽图标被 ImageBrush 默认的 Fill 压扁/拉长
+                    Dim LogoBrush As ImageBrush = New MyBitmap(_Logo)
+                    LogoBrush.Stretch = Stretch.Uniform
+                    LogoBrush.AlignmentX = AlignmentX.Center
+                    LogoBrush.AlignmentY = AlignmentY.Center
                     PathLogo = New Canvas With {
                             .Tag = Me,
                             .IsHitTestVisible = LogoClickable,
-                            .Background = New MyBitmap(_Logo),
+                            .Background = LogoBrush,
                             .RenderTransformOrigin = New Point(0.5, 0.5),
                             .RenderTransform = New ScaleTransform With {.ScaleX = LogoScale, .ScaleY = LogoScale},
                             .SnapsToDevicePixels = True, .UseLayoutRounding = False,

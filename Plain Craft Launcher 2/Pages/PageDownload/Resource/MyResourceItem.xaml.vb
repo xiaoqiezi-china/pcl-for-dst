@@ -46,8 +46,8 @@ Public Class MyResourceItem
     End Sub
     '指向时扩展描述
     Private Sub RefreshDescriptionToolTip() Handles LabInfo.MouseEnter
-        Dim Project = DirectCast(Tag, ResourceProject)
-        If Project.ChineseDescription IsNot Nothing AndAlso Project.ChineseDescription <> Project.Description Then
+        Dim Project = TryCast(Tag, ResourceProject)
+        If Project IsNot Nothing AndAlso Project.ChineseDescription IsNot Nothing AndAlso Project.ChineseDescription <> Project.Description Then
             LabTranslation.Text = Project.ChineseDescription
             LabOriginal.Text = Project.Description
             ToolTipService.SetInitialShowDelay(LabInfo, 300)
@@ -80,6 +80,8 @@ Public Class MyResourceItem
 
     '触发点击事件
     Public Event Click(sender As Object, e As MouseButtonEventArgs)
+    ''' <summary>自定义条目点击处理；设置后不再按 ResourceProject 打开内置资源详情页。</summary>
+    Public Property CustomClick As Action(Of MyResourceItem) = Nothing
     Private Sub Button_MouseUp(sender As Object, e As MouseButtonEventArgs) Handles Me.PreviewMouseLeftButtonUp
         If PanStar IsNot Nothing AndAlso PanStar.IsMouseOver Then Return '点的是收藏星，不跳详情
         If IsMouseDown Then
@@ -89,6 +91,10 @@ Public Class MyResourceItem
         End If
     End Sub
     Private Sub MyResourceItem_Click(sender As MyResourceItem, e As EventArgs) Handles Me.Click
+        If CustomClick IsNot Nothing Then
+            CustomClick.Invoke(Me)
+            Return
+        End If
         '记录当前展开的卡片标题（#2712）
         Dim Titles As New List(Of String)
         If FrmMain.PageCurrent.Page = FormMain.PageType.ResourceDetail Then

@@ -2,32 +2,6 @@ Imports System.Net
 Imports System.Text
 
 ''' <summary>
-''' 一条 GitHub Release 信息。
-''' </summary>
-Friend Class ReleaseInfo
-    Public Property Version As String = ""
-    Public Property Notes As String = ""
-    Public Property AssetUrl As String = ""
-    Public Property AssetName As String = ""
-    ''' <summary>Release 里声明的 SHA-256（小写十六进制）；空串表示该 Release 没提供。</summary>
-    Public Property AssetSha256 As String = ""
-    Public Property Err As String = ""
-    ''' <summary>只拿到了版本号，附件列表取不到（多半是 API 限流）。</summary>
-    Public Property VersionOnly As Boolean = False
-    Public ReadOnly Property Ok As Boolean
-        Get
-            Return Err = "" AndAlso Version <> ""
-        End Get
-    End Property
-    ''' <summary>能否直接下载。</summary>
-    Public ReadOnly Property CanDownload As Boolean
-        Get
-            Return Ok AndAlso AssetUrl <> ""
-        End Get
-    End Property
-End Class
-
-''' <summary>
 ''' 从一个 GitHub 仓库的 Release 取版本与附件，并给出可用的下载源。
 ''' <para>
 ''' 启动器自身的更新与各种副程序（汉化工具等）都从这里取：它们的区别只是
@@ -170,63 +144,7 @@ Friend Class ReleaseFeed
         Dim Result As New ReleaseInfo
         Try
             Dim Json As String = HttpGetText(Url)
-            If String.IsNullOrWhiteSpace(Json) Then
-                Result.Err = "服务器返回为空"
-                Return Result
-            End If
-            Dim Target As JObject = Nothing
-            If SkipPrerelease Then
-                '稳定通道直接采用 GitHub /releases/latest，不再自行翻列表猜测正式版。
-                Target = TryCast(JToken.Parse(Json), JObject)
-                If Target Is Nothing OrElse Target("tag_name") Is Nothing Then
-                    Result.Err = "没有获取到最新的正式 Release"
-                    Return Result
-                End If
-            Else
-                Dim Arr = TryCast(JToken.Parse(Json), JArray)
-                If Arr Is Nothing Then
-                    Result.Err = "Release 列表格式异常"
-                    Return Result
-                End If
-                If Arr.Count = 0 Then
-                    Result.Err = "仓库里还没有发布过 Release"
-                    Return Result
-                End If
-                For Each Candidate As JToken In Arr
-                    Dim Item = TryCast(Candidate, JObject)
-                    If Item Is Nothing Then Continue For
-                    Dim Draft = Item("draft")
-                    If Draft IsNot Nothing AndAlso Draft.Type = JTokenType.Boolean AndAlso Draft.Value(Of Boolean)() Then Continue For
-                    Target = Item
-                    Exit For
-                Next
-                If Target Is Nothing Then
-                    Result.Err = "仓库里还没有可用的 Release"
-                    Return Result
-                End If
-            End If
-            'tag 形如 v1.0.0 或 1.0.0，去掉前导 v 就是版本号
-            Result.Version = If(Target("tag_name"), "").ToString().Trim().TrimStart("v"c, "V"c)
-            Result.Notes = If(Target("body"), "").ToString()
-            '取第一个符合后缀的附件
-            Dim Assets As JArray = TryCast(Target("assets"), JArray)
-            If Assets IsNot Nothing Then
-                For Each Item As JToken In Assets
-                    Dim Name As String = If(Item("name"), "").ToString()
-                    If (AssetSuffix = "" OrElse Name.EndsWith(AssetSuffix, StringComparison.OrdinalIgnoreCase)) AndAlso
-                       (AssetFilter Is Nothing OrElse AssetFilter(Name)) Then
-                        Result.AssetName = Name
-                        Result.AssetUrl = If(Item("browser_download_url"), "").ToString()
-                        'GitHub 给出 sha256:… 形式的摘要，用来校验下载到的文件
-                        Dim Digest As String = If(Item("digest"), "").ToString().Trim()
-                        If Digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) Then
-                            Result.AssetSha256 = Digest.Substring(7).Trim().ToLowerInvariant()
-                        End If
-                        Exit For
-                    End If
-                Next
-            End If
-            If Result.Version = "" Then Result.Err = "Release 里没有版本号"
+            Result = DstReleasePolicy.ParseReleaseJson(Json, AssetSuffix, AssetFilter, SkipPrerelease)
         Catch ex As System.Net.WebException
             'HttpGetText 走的是原生 HttpWebRequest，403/429 抛的是 WebException；
             '只有 ModNet 那套封装才会抛 HttpRequestCodeException，这里要按状态码自己判断

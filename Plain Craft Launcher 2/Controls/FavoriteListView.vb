@@ -113,14 +113,27 @@ Public Class FavoriteListView
             .Checked = SelectedKeys.Contains(Entry.Key)
         }
         '图标：优先用项目对象自己的 LogoUrl（与详情页同一条路径，含镜像兜底）
-        Dim Project As ResourceProject = ModFavorite.ToProject(Entry)
-        If Project IsNot Nothing Then
-            Project.ApplyLogoToMyImage(Item.PathLogo)
-            '老版本存下的收藏可能没有项目 JSON，那种情况只显示标题与描述，不硬凑一行空的下边栏
-            FillMeta(Item, Project)
+        If Entry.ResourceType = CInt(ResourceTypes.Blueprint) Then
+            '蓝图没有 ResourceProject，把收藏时保存的摘要快照还原出来填进下边栏
+            Dim Post As ModCmsBlueprint.BlueprintSummary = ModFavorite.ToBlueprint(Entry)
+            Item.ShowMeta = Post IsNot Nothing
+            If Post IsNot Nothing Then FillBlueprintMeta(Item, Post)
+            If Entry.Logo <> "" Then
+                Item.PathLogo.FallbackSource = PathImage & "Icons/Blueprint.png"
+                Item.LogoSource = Entry.Logo
+            Else
+                Item.LogoSource = PathImage & "Icons/Blueprint.png"
+            End If
         Else
-            Item.ShowMeta = False
-            If Entry.Logo <> "" Then Item.LogoSource = Entry.Logo
+            Dim Project As ResourceProject = ModFavorite.ToProject(Entry)
+            If Project IsNot Nothing Then
+                Project.ApplyLogoToMyImage(Item.PathLogo)
+                '老版本存下的收藏可能没有项目 JSON，那种情况只显示标题与描述，不硬凑一行空的下边栏
+                FillMeta(Item, Project)
+            Else
+                Item.ShowMeta = False
+                If Entry.Logo <> "" Then Item.LogoSource = Entry.Logo
+            End If
         End If
         '左键只负责勾选，与模组管理完全一致：这样点一下就能选，不会被详情页抢走
         AddHandler Item.Click, Sub() ToggleSelect(Entry)
@@ -156,6 +169,54 @@ Public Class FavoriteListView
             Item.ShowMeta = False
         End Try
     End Sub
+
+    ''' <summary>把蓝图摘要填进收藏夹行，版式与社区资源条目保持一致。</summary>
+    Private Sub FillBlueprintMeta(Item As MyFavoriteItem, Post As ModCmsBlueprint.BlueprintSummary)
+        Try
+            Item.VersionText = BuildBlueprintVersionText(Post)
+            Item.DownloadText = FormatBlueprintCount(Post.Downloads)
+            Dim Time As Date = If(Post.UpdatedAt <> Date.MinValue, Post.UpdatedAt, Post.CreatedAt)
+            Item.UpdateText = If(Time = Date.MinValue, "未知", Time.ToString("yyyy-MM-dd"))
+            Item.SourceText = "CMS蓝图站"
+            Item.Tags = BuildBlueprintTags(Post)
+        Catch ex As Exception
+            Logger.Warn(ex, $"填充收藏夹蓝图信息失败：{Item.Title}")
+            Item.ShowMeta = False
+        End Try
+    End Sub
+
+    Private Function BuildBlueprintVersionText(Post As ModCmsBlueprint.BlueprintSummary) As String
+        Dim Names As New List(Of String)
+        If Post.Versions IsNot Nothing Then
+            For Each Version As ModCmsBlueprint.BlueprintVersion In Post.Versions
+                If Version Is Nothing Then Continue For
+                Dim Part As String = Version.Minecraft
+                If Version.Loader <> "" Then Part &= " " & Version.Loader
+                If Part <> "" AndAlso Not Names.Contains(Part) Then Names.Add(Part)
+            Next
+        End If
+        If Names.Count = 0 Then Return "兼容版本未标注"
+        If Names.Count <= 2 Then Return String.Join(" / ", Names)
+        Return String.Join(" / ", Names.GetRange(0, 2)) & $" 等 {Names.Count} 项"
+    End Function
+
+    Private Function BuildBlueprintTags(Post As ModCmsBlueprint.BlueprintSummary) As List(Of String)
+        Dim Tags As New List(Of String)
+        If Post.FunctionName <> "" Then Tags.Add(Post.FunctionName)
+        If Post.Tags IsNot Nothing Then
+            For Each Tag As String In Post.Tags
+                If Tags.Count >= 2 Then Exit For
+                If Tag <> "" AndAlso Not Tags.Contains(Tag) Then Tags.Add(Tag)
+            Next
+        End If
+        Return Tags
+    End Function
+
+    Private Function FormatBlueprintCount(Value As Long) As String
+        If Value >= 100000000 Then Return (Value / 100000000.0).ToString("0.##") & " 亿"
+        If Value >= 10000 Then Return Math.Floor(Value / 10000.0).ToString("0") & " 万"
+        Return Value.ToString()
+    End Function
 
     ''' <summary>切换某条目的选中状态。</summary>
     Public Sub ToggleSelect(Entry As FavoriteEntry)

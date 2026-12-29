@@ -17,11 +17,13 @@ Public Class FormMain
         '版本号改变
         Dim LastVersion As Integer = Settings.Get(Of Integer)("SystemLastVersionReg")
         If LastVersion < VersionCode Then
-            '触发升级
+            '只记录更新版本变化；配置迁移由独立的迁移修订号控制。
             UpgradeSub(LastVersion)
         ElseIf LastVersion > VersionCode Then
-            '触发降级
             DowngradeSub(LastVersion)
+        End If
+        If DstMigrationPolicy.ShouldRun(Settings.Get(Of Integer)("SystemConfigMigrationVersion"), ConfigMigrationVersion) Then
+            RunConfigMigrations(LastVersion)
         End If
         '版本隔离设置迁移
         If Not Settings.HasSaved("LaunchArgumentIndieV2") Then
@@ -131,7 +133,7 @@ Public Class FormMain
         HwndSource.AddHook(New Interop.HwndSourceHook(AddressOf WndProc))
         AniStart({
             AaCode(Sub() AniControlEnabled -= 1, 50),
-            AaOpacity(Me, Settings.Get(Of Integer)("UiLauncherTransparent") / 1000 + 0.4, 250, 100),
+            AaOpacity(Me, 1, 250, 100),
             AaDouble(Sub(i) TransformPos.Y += i, -TransformPos.Y, 600, 100, New AniEaseOutBack(AniEasePower.Weak)),
             AaDouble(Sub(i) TransformRotate.Angle += i, -TransformRotate.Angle, 500, 100, New AniEaseOutBack(AniEasePower.Weak)),
             AaCode(
@@ -244,77 +246,187 @@ Public Class FormMain
     '升级与降级事件
     Private Sub UpgradeSub(LastVersionCode As Integer)
         Logger.Info($"版本号从 {LastVersionCode} 升高到 {VersionCode}")
-        Settings.Set("SystemLastVersionReg", VersionCode)
+        Settings.TrySet("SystemLastVersionReg", VersionCode)
         '检查有记录的最高版本号
-        Dim HighestVersionCode As Integer
         Const SettingKey = If(BuildType = BuildTypes.Snapshot, "SystemHighestAlphaVersionReg", "SystemHighestBetaVersionReg")
-        HighestVersionCode = Settings.Get(Of Integer)(SettingKey)
+        Dim HighestVersionCode As Integer = Settings.Get(Of Integer)(SettingKey)
         If HighestVersionCode < VersionCode Then
-            Settings.Set(SettingKey, VersionCode)
-            Logger.Info($"最高版本号从 {HighestVersionCode} 升高到 {VersionCode}")
+            If Settings.TrySet(SettingKey, VersionCode) Then
+                Logger.Info($"最高版本号从 {HighestVersionCode} 升高到 {VersionCode}")
+            Else
+                Logger.Warn("保存最高版本号失败")
+            End If
         End If
+    End Sub
+
+    ''' <summary>
+    ''' 配置迁移独立于展示版本和更新比较版本；每项完成状态单独保存，失败不前进总迁移版本。
+    ''' </summary>
+    Private Sub RunConfigMigrations(LastVersionCode As Integer)
+        Dim CompletedVersion As Integer = Settings.Get(Of Integer)("SystemConfigMigrationVersion")
+        If Not DstMigrationPolicy.ShouldRun(CompletedVersion, ConfigMigrationVersion) Then Return
+
+        Dim AllOk As Boolean = True
+        Dim HighestSettingKey As String = If(BuildType = BuildTypes.Snapshot, "SystemHighestAlphaVersionReg", "SystemHighestBetaVersionReg")
+        Dim HighestVersionCode As Integer = Settings.Get(Of Integer)(HighestSettingKey)
+
         '被移除的窗口设置选项
-        If Settings.Get(Of Integer)("LaunchArgumentWindowType") = 5 Then Settings.Set("LaunchArgumentWindowType", 1)
+        If Not Settings.Get(Of Boolean)("MigrationWindowType5Done") Then
+            Dim BlockOk As Boolean = True
+            If Settings.Get(Of Integer)("LaunchArgumentWindowType") = 5 Then
+                BlockOk = Settings.TrySet("LaunchArgumentWindowType", 1)
+            End If
+            If BlockOk AndAlso Settings.Get(Of Integer)("LaunchArgumentWindowType") <> 5 Then
+                BlockOk = Settings.TrySet("MigrationWindowType5Done", True)
+            Else
+                BlockOk = False
+            End If
+            If Not BlockOk Then AllOk = False
+        End If
+
         '修改主题设置项名称
-        If HighestVersionCode <= 207 Then
-            Dim UnlockedTheme As New List(Of String) From {"2"}
-            UnlockedTheme.AddRange(New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide").ToString.Split("|")))
-            UnlockedTheme.AddRange(New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|")))
-            Settings.Set("UiLauncherThemeHide2", UnlockedTheme.Distinct.ToList.Join("|"c))
+        If Not Settings.Get(Of Boolean)("MigrationThemeListV2Done") Then
+            Dim BlockOk As Boolean = True
+            If HighestVersionCode <= 207 Then
+                Dim UnlockedTheme As New List(Of String) From {"2"}
+                UnlockedTheme.AddRange(New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide").ToString.Split("|")))
+                UnlockedTheme.AddRange(New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|")))
+                BlockOk = Settings.TrySet("UiLauncherThemeHide2", UnlockedTheme.Distinct.ToList.Join("|"c))
+            End If
+            If BlockOk Then BlockOk = Settings.TrySet("MigrationThemeListV2Done", True)
+            If Not BlockOk Then AllOk = False
         End If
+
         '重置欧皇彩
-        If LastVersionCode <= 115 AndAlso Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|").Contains("13") Then
-            Dim UnlockedTheme As New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|"))
-            UnlockedTheme.Remove("13")
-            Settings.Set("UiLauncherThemeHide2", UnlockedTheme.Join("|"c))
-            MyMsgBox("由于新版 DPCL 修改了欧皇彩的解锁方式，你需要重新解锁欧皇彩。" & vbCrLf &
-                     "多谢各位的理解啦！", "重新解锁提醒")
+        If Not Settings.Get(Of Boolean)("MigrationTheme13ResetDone") Then
+            Dim BlockOk As Boolean = True
+            If LastVersionCode <= 115 AndAlso Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|").Contains("13") Then
+                Dim UnlockedTheme As New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|"))
+                UnlockedTheme.Remove("13")
+                BlockOk = Settings.TrySet("UiLauncherThemeHide2", UnlockedTheme.Join("|"c))
+                If BlockOk Then
+                    MyMsgBox("由于新版 DPCL 修改了欧皇彩的解锁方式，你需要重新解锁欧皇彩。" & vbCrLf &
+                             "多谢各位的理解啦！", "重新解锁提醒")
+                End If
+            End If
+            If BlockOk Then BlockOk = Settings.TrySet("MigrationTheme13ResetDone", True)
+            If Not BlockOk Then AllOk = False
         End If
+
         '重置滑稽彩
-        If LastVersionCode <= 152 AndAlso Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|").Contains("12") Then
-            Dim UnlockedTheme As New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|"))
-            UnlockedTheme.Remove("12")
-            Settings.Set("UiLauncherThemeHide2", UnlockedTheme.Join("|"c))
-            MyMsgBox("由于新版 DPCL 修改了滑稽彩的解锁方式，你需要重新解锁滑稽彩。" & vbCrLf &
-                     "多谢各位的理解啦！", "重新解锁提醒")
+        If Not Settings.Get(Of Boolean)("MigrationTheme12ResetDone") Then
+            Dim BlockOk As Boolean = True
+            If LastVersionCode <= 152 AndAlso Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|").Contains("12") Then
+                Dim UnlockedTheme As New List(Of String)(Settings.Get(Of String)("UiLauncherThemeHide2").ToString.Split("|"))
+                UnlockedTheme.Remove("12")
+                BlockOk = Settings.TrySet("UiLauncherThemeHide2", UnlockedTheme.Join("|"c))
+                If BlockOk Then
+                    MyMsgBox("由于新版 DPCL 修改了滑稽彩的解锁方式，你需要重新解锁滑稽彩。" & vbCrLf &
+                             "多谢各位的理解啦！", "重新解锁提醒")
+                End If
+            End If
+            If BlockOk Then BlockOk = Settings.TrySet("MigrationTheme12ResetDone", True)
+            If Not BlockOk Then AllOk = False
         End If
+
         '移动自定义皮肤
-        If LastVersionCode <= 161 AndAlso FileUtils.Exists(Paths.Base & "PCL\CustomSkin.png") AndAlso Not FileUtils.Exists(Paths.AppDataThenName & "CustomSkin.png") Then
-            FileUtils.Copy(Paths.Base & "PCL\CustomSkin.png", Paths.AppDataThenName & "CustomSkin.png")
-            Logger.Info("已移动离线自定义皮肤 (162)")
-        End If
-        If LastVersionCode <= 263 AndAlso FileUtils.Exists(PathTemp & "CustomSkin.png") AndAlso Not FileUtils.Exists(Paths.AppDataThenName & "CustomSkin.png") Then
-            FileUtils.Copy(PathTemp & "CustomSkin.png", Paths.AppDataThenName & "CustomSkin.png")
-            Logger.Info("已移动离线自定义皮肤 (264)")
-        End If
+        Try
+            If LastVersionCode <= 161 AndAlso FileUtils.Exists(Paths.Base & "PCL\CustomSkin.png") AndAlso Not FileUtils.Exists(Paths.AppDataThenName & "CustomSkin.png") Then
+                FileUtils.Copy(Paths.Base & "PCL\CustomSkin.png", Paths.AppDataThenName & "CustomSkin.png")
+                Logger.Info("已移动离线自定义皮肤 (162)")
+            End If
+            If LastVersionCode <= 263 AndAlso FileUtils.Exists(PathTemp & "CustomSkin.png") AndAlso Not FileUtils.Exists(Paths.AppDataThenName & "CustomSkin.png") Then
+                FileUtils.Copy(PathTemp & "CustomSkin.png", Paths.AppDataThenName & "CustomSkin.png")
+                Logger.Info("已移动离线自定义皮肤 (264)")
+            End If
+        Catch ex As Exception
+            AllOk = False
+            Logger.Warn(ex, "迁移自定义皮肤失败，下次启动重试")
+        End Try
+
         '解除帮助页面的隐藏
-        If LastVersionCode <= 205 Then
-            Settings.Set("UiHiddenOtherHelp", False)
-            Logger.Info("已解除帮助页面的隐藏")
+        If Not Settings.Get(Of Boolean)("MigrationHelpUnhidden") Then
+            Dim BlockOk As Boolean = True
+            If LastVersionCode <= 205 Then
+                If Settings.TrySet("UiHiddenOtherHelp", False) Then Logger.Info("已解除帮助页面的隐藏") Else BlockOk = False
+            End If
+            If BlockOk Then BlockOk = Settings.TrySet("MigrationHelpUnhidden", True)
+            If Not BlockOk Then AllOk = False
         End If
+
         '单向迁移微软登录结果（#4836）
         If Not Settings.Get(Of Boolean)("CacheMsV2Migrated") Then
-            Settings.Set("CacheMsV2Migrated", True)
-            Settings.Set("CacheMsV2OAuthRefresh", Settings.Get(Of String)("CacheMsOAuthRefresh"))
-            Settings.Set("CacheMsV2Access", Settings.Get(Of String)("CacheMsAccess"))
-            Settings.Set("CacheMsV2ProfileJson", Settings.Get(Of String)("CacheMsProfileJson"))
-            Settings.Set("CacheMsV2Uuid", Settings.Get(Of String)("CacheMsUuid"))
-            Settings.Set("CacheMsV2Name", Settings.Get(Of String)("CacheMsName"))
-            Logger.Info("已从老版本迁移微软登录结果")
+            Dim Pairs As String(,) = {
+                {"CacheMsOAuthRefresh", "CacheMsV2OAuthRefresh"},
+                {"CacheMsAccess", "CacheMsV2Access"},
+                {"CacheMsProfileJson", "CacheMsV2ProfileJson"},
+                {"CacheMsUuid", "CacheMsV2Uuid"},
+                {"CacheMsName", "CacheMsV2Name"}
+            }
+            Dim AllSaved As Boolean = True
+            Dim DidMigrate As Boolean = False
+            For i = 0 To Pairs.GetUpperBound(0)
+                Dim NewValue As String = If(Settings.Get(Of String)(Pairs(i, 1)), "")
+                If NewValue <> "" Then Continue For '已有新版有效值，绝不覆盖
+                Dim OldValue As String = If(Settings.Get(Of String)(Pairs(i, 0)), "")
+                If OldValue = "" Then Continue For
+                If Not Settings.TrySet(Pairs(i, 1), OldValue) Then
+                    AllSaved = False
+                    Exit For
+                End If
+                DidMigrate = True
+            Next
+            If AllSaved Then
+                If Settings.TrySet("CacheMsV2Migrated", True) Then
+                    If DidMigrate Then Logger.Info("已从老版本迁移微软登录结果")
+                Else
+                    AllOk = False
+                    Logger.Warn("写入微软登录迁移标记失败，下次启动继续重试")
+                End If
+            Else
+                AllOk = False
+                Logger.Warn("微软登录缓存迁移未全部成功，保留迁移标记以便下次重试")
+            End If
         End If
+
         'Mod 命名设置迁移
         If Settings.HasSaved("ToolDownloadTranslate") AndAlso Not Settings.HasSaved("ToolDownloadTranslateV2") Then
-            Settings.Set("ToolDownloadTranslateV2", Settings.Get(Of Integer)("ToolDownloadTranslate") + 1)
-            Logger.Info("已从老版本迁移 Mod 命名设置")
+            If Settings.TrySet("ToolDownloadTranslateV2", Settings.Get(Of Integer)("ToolDownloadTranslate") + 1) Then
+                Logger.Info("已从老版本迁移 Mod 命名设置")
+            Else
+                AllOk = False
+            End If
         End If
+
         '重置 JVM 参数设置
-        If LastVersionCode <= 381 AndAlso Settings.HasSaved("LaunchAdvanceJvm") AndAlso
-           Settings.Get(Of String)("LaunchAdvanceJvm").ToString.Replace("-XX:+UseG1GC ", "").Replace("-XX:-UseAdaptiveSizePolicy ", "").Trim = Settings.GetDefault("LaunchAdvanceJvm") Then
-            Settings.Reset("LaunchAdvanceJvm")
-            Logger.Info("已重置 JVM 参数设置")
+        If Not Settings.Get(Of Boolean)("MigrationJvmResetDone") Then
+            Dim BlockOk As Boolean = True
+            If LastVersionCode <= 381 AndAlso Settings.HasSaved("LaunchAdvanceJvm") AndAlso
+               Settings.Get(Of String)("LaunchAdvanceJvm").ToString.Replace("-XX:+UseG1GC ", "").Replace("-XX:-UseAdaptiveSizePolicy ", "").Trim = Settings.GetDefault("LaunchAdvanceJvm") Then
+                Try
+                    Settings.Reset("LaunchAdvanceJvm")
+                    If Settings.HasSaved("LaunchAdvanceJvm") Then BlockOk = False
+                    If BlockOk Then Logger.Info("已重置 JVM 参数设置")
+                Catch ex As Exception
+                    BlockOk = False
+                    Logger.Warn(ex, "重置 JVM 参数失败，下次启动重试")
+                End Try
+            End If
+            If BlockOk Then BlockOk = Settings.TrySet("MigrationJvmResetDone", True)
+            If Not BlockOk Then AllOk = False
         End If
-        '不再弹本地的更新日志：公告统一由服务器提供（见 DstAnnounce），
-        '本地写死的文案一升级就会和实际发布内容对不上
+
+        Dim NextVersion As Integer = DstMigrationPolicy.NextCompletedVersion(
+            CompletedVersion, ConfigMigrationVersion, AllOk)
+        If AllOk Then
+            If Settings.TrySet("SystemConfigMigrationVersion", NextVersion) Then
+                Logger.Info($"配置迁移已完成，修订号更新为 {NextVersion}")
+            Else
+                Logger.Warn("写入配置迁移版本失败，下次启动重试")
+            End If
+        Else
+            Logger.Warn($"部分配置迁移未完成，保持修订号 {CompletedVersion}，下次启动重试")
+        End If
     End Sub
     Private Sub DowngradeSub(LastVersionCode As Integer)
         Logger.Info($"版本号从 {LastVersionCode} 降低到 {VersionCode}")
@@ -470,14 +582,42 @@ Public Class FormMain
     End Sub
 
     '背景图片与标题栏
+    Public Shared Function GetBackgroundOpacity() As Double
+        Return Settings.Get(Of Integer)("UiLauncherTransparent").Clamp(0, 600) / 1000.0 + 0.4
+    End Function
+    Public Shared Function GetControlOpacity() As Double
+        Return Settings.Get(Of Integer)("UiLauncherControlOpacity").Clamp(0, 600) / 1000.0 + 0.4
+    End Function
+    Public Shared Sub UpdateLauncherOpacity(Value) '从设置更新
+        If FrmMain Is Nothing OrElse Not FrmMain.IsLoaded Then Return
+        FrmMain.UpdateLauncherOpacity()
+    End Sub
+    ''' <summary>
+    ''' 应用背景层与控件层的独立不透明度。背景层包含主背景、标题栏底图和背景图，
+    ''' 控件层包含标题栏内容、侧栏、页面、提示与遮罩。
+    ''' </summary>
+    Public Sub UpdateLauncherOpacity()
+        If Not IsLoaded OrElse Backdrop Is Nothing Then Return
+        Dim BackgroundOpacity As Double = GetBackgroundOpacity()
+        Dim ControlOpacity As Double = GetControlOpacity()
+        Backdrop.Opacity = BackgroundOpacity
+        TitleBackdrop.Opacity = BackgroundOpacity
+        ImgTitle.Opacity = BackgroundOpacity * If(ThemeNow = 13, 0.25, 0.5)
+        ImgBack.Opacity = BackgroundOpacity * Settings.Get(Of Integer)("UiBackgroundOpacity").Clamp(0, 1000) / 1000.0
+        TitleDivider.Opacity = ControlOpacity
+        PanTitle.Opacity = ControlOpacity
+        PanBody.Opacity = ControlOpacity
+        PanHint.Opacity = ControlOpacity
+        PanExtra.Opacity = ControlOpacity
+        PanMsg.Opacity = ControlOpacity
+    End Sub
     Public Shared Sub UpdateBackgroundAndTitleBar(Value) '从设置更新
         If FrmMain Is Nothing OrElse Not FrmMain.IsLoaded Then Return
         FrmMain.UpdateBackgroundAndTitleBar()
     End Sub
     Public Sub UpdateBackgroundAndTitleBar()
         Logger.Info("从设置更新背景图片与标题栏样式")
-        '背景图片透明度
-        ImgBack.Opacity = Settings.Get(Of Integer)("UiBackgroundOpacity") / 1000
+        UpdateLauncherOpacity()
         '背景图片模糊
         Dim BlurRadius As Double = Settings.Get(Of Integer)("UiBackgroundBlur") + 1
         If BlurRadius = 1 Then
@@ -1033,6 +1173,14 @@ Public Class FormMain
         ''' 游戏悬浮窗设置。这是一个副页面。
         ''' </summary>
         GameOverlaySetup = 15
+        ''' <summary>
+        ''' CMS 蓝图详情。这是一个副页面。
+        ''' </summary>
+        BlueprintDetail = 16
+        ''' <summary>
+        ''' 资源包独立管理页。这是一个副页面。
+        ''' </summary>
+        InstanceResourcePackDetail = 17
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1048,6 +1196,7 @@ Public Class FormMain
         DownloadShader = 6
         DownloadMap = 7
         DownloadStar = 8
+        DownloadBlueprint = 9
         SetupLaunch = 0
         SetupLink = 1
         SetupUI = 2
@@ -1086,6 +1235,9 @@ Public Class FormMain
                 Return "版本设置 - " & If(PageInstanceLeft.Instance Is Nothing, "未知版本", PageInstanceLeft.Instance.Name)
             Case PageType.ResourceDetail
                 Return CType(Stack.Additional(0), ResourceProject).TranslatedName
+            Case PageType.BlueprintDetail
+                Dim Post As ModCmsBlueprint.BlueprintSummary = TryCast(Stack.Additional, ModCmsBlueprint.BlueprintSummary)
+                Return If(Post Is Nothing OrElse String.IsNullOrWhiteSpace(Post.Title), "蓝图详情", Post.Title)
             Case PageType.HelpDetail
                 Return CType(Stack.Additional(0), HelpEntry).Title
             Case PageType.MusicSetup
@@ -1094,6 +1246,12 @@ Public Class FormMain
                 Return "游戏悬浮窗设置"
             Case PageType.InstanceSaveDetail
                 Return "存档详情 - " & If(PageInstanceSaveDetail.TargetSave = "", "未知存档", PathUtils.GetLastPart(PageInstanceSaveDetail.TargetSave))
+            Case PageType.InstanceResourcePackDetail
+                Dim PackName As String = PageInstanceResourcePackDetail.TargetPackName
+                If String.IsNullOrWhiteSpace(PackName) Then
+                    PackName = ModResourcePackContent.GetPackDisplayName(PageInstanceResourcePackDetail.TargetPackPath)
+                End If
+                Return "资源包管理 - " & If(String.IsNullOrWhiteSpace(PackName), "未知资源包", PackName)
             Case PageType.LinkSettings
                 Return "联机设置"
             Case PageType.My
@@ -1421,6 +1579,9 @@ Public Class FormMain
                 Case PageType.ResourceDetail '社区资源详情
                     If FrmDownloadResourceDetail Is Nothing Then FrmDownloadResourceDetail = New PageDownloadResourceDetail
                     PageChangeAnim(New MyPageLeft, FrmDownloadResourceDetail)
+                Case PageType.BlueprintDetail '蓝图详情
+                    If FrmDownloadBlueprintDetail Is Nothing Then FrmDownloadBlueprintDetail = New PageDownloadBlueprintDetail
+                    PageChangeAnim(New MyPageLeft, FrmDownloadBlueprintDetail)
                 Case PageType.HelpDetail '帮助详情
                     PageChangeAnim(New MyPageLeft, Stack.Additional(1))
                 Case PageType.MusicSetup '播放器设置
@@ -1434,6 +1595,11 @@ Public Class FormMain
                     If FrmInstanceSaveDetail Is Nothing Then FrmInstanceSaveDetail = New PageInstanceSaveDetail
                     FrmSaveDetailLeft.ResetSection()
                     PageChangeAnim(FrmSaveDetailLeft, FrmInstanceSaveDetail)
+                Case PageType.InstanceResourcePackDetail '资源包独立管理页
+                    If FrmResourcePackDetailLeft Is Nothing Then FrmResourcePackDetailLeft = New PageResourcePackDetailLeft
+                    If FrmInstanceResourcePackDetail Is Nothing Then FrmInstanceResourcePackDetail = New PageInstanceResourcePackDetail
+                    FrmResourcePackDetailLeft.ResetSection()
+                    PageChangeAnim(FrmResourcePackDetailLeft, FrmInstanceResourcePackDetail)
             End Select
 #End Region
 

@@ -31,6 +31,7 @@ Public Class WindowGameOverlay
     Public ReadOnly Property LayoutRoot As Grid
     ''' <summary>卡片内显示运行时长或“未运行”的标签，双击缩放方向由本标签的鼠标事件处理。</summary>
     Public ReadOnly Property DurationText As TextBlock
+    Public ReadOnly Property TimerText As TextBlock
     Public ReadOnly Property CpuUsageText As TextBlock
     Public ReadOnly Property GpuUsageText As TextBlock
     Public ReadOnly Property MemoryUsageText As TextBlock
@@ -68,6 +69,7 @@ Public Class WindowGameOverlay
     Private _BackgroundScaleX As Double = 1.0
     Private _BackgroundScaleY As Double = 1.0
     Private ShowDuration As Boolean = True
+    Private ShowTimer As Boolean = False
     Private ShowCpuUsage As Boolean = False
     Private ShowGpuUsage As Boolean = False
     Private ShowMemoryUsage As Boolean = False
@@ -75,6 +77,7 @@ Public Class WindowGameOverlay
     Private MetricsSampler As DstOverlayMetricsSampler = Nothing
     Private MetricsSamplerMask As Integer = -1
     Private DurationFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
+    Private TimerFormat As Integer = DstGameOverlay.GameOverlayDurationFormat.HoursMinutesSeconds
     Private HasRenderedState As Boolean = False
     Private LastTargetPid As Integer = -1
     Private LastRunning As Boolean = False
@@ -173,6 +176,24 @@ Public Class WindowGameOverlay
             .Margin = New Thickness(6, 2, 6, 2)
         }
         AddHandler DurationText.MouseLeftButtonDown, AddressOf DurationText_MouseLeftButtonDown
+        TimerText = New TextBlock With {
+            .Text = "计时 00:00:00",
+            .FontFamily = New FontFamily("Consolas"),
+            .FontSize = 18,
+            .FontWeight = FontWeights.SemiBold,
+            .HorizontalAlignment = HorizontalAlignment.Center,
+            .VerticalAlignment = VerticalAlignment.Center,
+            .TextAlignment = TextAlignment.Center,
+            .TextWrapping = TextWrapping.NoWrap,
+            .IsHitTestVisible = True,
+            .TextTrimming = TextTrimming.CharacterEllipsis,
+            .MaxWidth = CardContentWidth - 12,
+            .Margin = New Thickness(6, 2, 6, 2),
+            .Cursor = Cursors.Hand,
+            .ToolTip = "点击清空计时",
+            .Visibility = Visibility.Collapsed
+        }
+        AddHandler TimerText.MouseLeftButtonDown, AddressOf TimerText_MouseLeftButtonDown
         CpuUsageText = CreateMetricText("CPU --%")
         GpuUsageText = CreateMetricText("GPU --%")
         MemoryUsageText = CreateMetricText("内存 --%")
@@ -184,6 +205,7 @@ Public Class WindowGameOverlay
             .MaxWidth = CardContentWidth
         }
         ContentStack.Children.Add(DurationText)
+        ContentStack.Children.Add(TimerText)
         ContentStack.Children.Add(CpuUsageText)
         ContentStack.Children.Add(GpuUsageText)
         ContentStack.Children.Add(MemoryUsageText)
@@ -242,7 +264,7 @@ Public Class WindowGameOverlay
     End Function
 
     Private Function AllDisplayTexts() As TextBlock()
-        Return {DurationText, CpuUsageText, GpuUsageText, MemoryUsageText, NetworkRateText}
+        Return {DurationText, TimerText, CpuUsageText, GpuUsageText, MemoryUsageText, NetworkRateText}
     End Function
 
     Protected Overrides Sub OnSourceInitialized(e As EventArgs)
@@ -362,6 +384,8 @@ Public Class WindowGameOverlay
         _OverlayFontSize = OverlayFontSize
         DurationText.FontFamily = OverlayFont
         DurationText.FontSize = OverlayFontSize
+        TimerText.FontFamily = OverlayFont
+        TimerText.FontSize = OverlayFontSize
         For Each Label In {CpuUsageText, GpuUsageText, MemoryUsageText, NetworkRateText}
             Label.FontFamily = OverlayFont
             Label.FontSize = Math.Max(8, OverlayFontSize * 0.72)
@@ -437,11 +461,12 @@ Public Class WindowGameOverlay
         Dim FontScale As Double = Math.Max(0.75, _OverlayFontSize / 18.0)
         Dim BaseWidth As Double = CardHorizontalPadding * 2
         If ShowDuration Then BaseWidth += 230 * FontScale
+        If ShowTimer Then BaseWidth += 300 * FontScale
         If ShowCpuUsage Then BaseWidth += 120 * FontScale
         If ShowGpuUsage Then BaseWidth += 120 * FontScale
         If ShowMemoryUsage Then BaseWidth += 130 * FontScale
         If ShowNetworkRate Then BaseWidth += 350 * FontScale
-        If Not ShowDuration AndAlso Not AnyMetricEnabled Then BaseWidth = CardWidth
+        If Not ShowDuration AndAlso Not ShowTimer AndAlso Not AnyMetricEnabled Then BaseWidth = CardWidth
         '与高度、内边距使用同一个比例，背景才是真正的二维等比缩放。
         Return Math.Ceiling(Math.Max(80, BaseWidth * _BackgroundScaleX))
     End Function
@@ -524,8 +549,7 @@ Public Class WindowGameOverlay
     Friend Sub ApplyDurationDisplay(ShowDuration As Boolean, DurationFormat As Integer)
         Me.ShowDuration = ShowDuration
         Me.DurationFormat = DstGameOverlay.NormalizeDurationFormat(DurationFormat)
-        DurationTimer.Interval = TimeSpan.FromMilliseconds(
-            If(ShowDuration AndAlso DstGameOverlay.DurationFormatUsesMilliseconds(Me.DurationFormat), FastRefreshMilliseconds, NormalRefreshMilliseconds))
+        RefreshDurationTimerInterval()
         If ShowDuration Then
             DurationText.Visibility = Visibility.Visible
             UpdateDuration()
@@ -538,6 +562,28 @@ Public Class WindowGameOverlay
         UpdateMetricsSamplerState()
         RestartDurationTimer()
         UpdateCardSize()
+    End Sub
+
+    ''' <summary>应用纯计时器的显示开关与四种格式。计时本身独立持续运行，不随游戏启动状态重置。</summary>
+    Friend Sub ApplyTimerDisplay(ShowTimer As Boolean, TimerFormat As Integer)
+        Me.ShowTimer = ShowTimer
+        Me.TimerFormat = DstGameOverlay.NormalizeDurationFormat(TimerFormat)
+        RefreshDurationTimerInterval()
+        If ShowTimer Then
+            TimerText.Visibility = Visibility.Visible
+            UpdateTimer()
+        Else
+            TimerText.Visibility = Visibility.Collapsed
+        End If
+        RestartDurationTimer()
+        UpdateCardSize()
+    End Sub
+
+    Private Sub RefreshDurationTimerInterval()
+        Dim FastRefresh As Boolean =
+            (ShowDuration AndAlso DstGameOverlay.DurationFormatUsesMilliseconds(DurationFormat)) OrElse
+            (ShowTimer AndAlso DstGameOverlay.DurationFormatUsesMilliseconds(TimerFormat))
+        DurationTimer.Interval = TimeSpan.FromMilliseconds(If(FastRefresh, FastRefreshMilliseconds, NormalRefreshMilliseconds))
     End Sub
 
     ''' <summary>应用 CPU、GPU、物理内存和网络速度的独立显示开关。</summary>
@@ -570,7 +616,7 @@ Public Class WindowGameOverlay
 
     Private ReadOnly Property AnyDisplayEnabled As Boolean
         Get
-            Return ShowDuration OrElse AnyMetricEnabled
+            Return ShowDuration OrElse ShowTimer OrElse AnyMetricEnabled
         End Get
     End Property
 
@@ -614,6 +660,7 @@ Public Class WindowGameOverlay
     Private Sub Overlay_IsVisibleChanged(sender As Object, e As DependencyPropertyChangedEventArgs) Handles Me.IsVisibleChanged
         If IsVisible Then
             UpdateDuration()
+            UpdateTimer()
             UpdateMetricsTexts()
             UpdateMetricsSamplerState()
             RestartDurationTimer()
@@ -638,6 +685,7 @@ Public Class WindowGameOverlay
 
     Private Sub DurationTimer_Tick(sender As Object, e As EventArgs)
         UpdateDuration()
+        UpdateTimer()
         UpdateMetricsTexts()
     End Sub
 
@@ -695,6 +743,19 @@ Public Class WindowGameOverlay
         LastRunning = NewRunning
     End Sub
 
+    Private Sub UpdateTimer()
+        If Not ShowTimer Then Return
+        Dim Elapsed As TimeSpan = DstGameOverlay.OverlayTimerElapsed()
+        Dim NewText As String = "计时 " & DstGameOverlay.FormatGameOverlayDuration(Elapsed, TimerFormat)
+        If TimerText.Text = NewText Then Return
+        TimerText.Text = NewText
+        UpdateCardSize()
+    End Sub
+
+    Friend Sub RefreshTimerText()
+        UpdateTimer()
+    End Sub
+
     Private Sub OverlaySettingsMenuItem_Click(sender As Object, e As RoutedEventArgs)
         DstGameOverlay.OpenSetupPage()
     End Sub
@@ -729,6 +790,13 @@ Public Class WindowGameOverlay
     Private Sub DurationText_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
         If e.ChangedButton <> MouseButton.Left OrElse e.ClickCount <> 2 Then Return
         DstGameOverlay.CycleDurationFormat()
+        e.Handled = True
+    End Sub
+
+    ''' <summary>单击纯计时器标签立即清空并从头继续计时；不把这次点击交给卡片拖动逻辑。</summary>
+    Private Sub TimerText_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs)
+        If e.ChangedButton <> MouseButton.Left Then Return
+        If e.ClickCount = 1 Then DstGameOverlay.ResetOverlayTimer()
         e.Handled = True
     End Sub
 

@@ -50,8 +50,8 @@ Public Class PageGroupStar
             Hint("已关闭云同步，收藏只保存在本地", HintType.Blue, False)
             Return
         End If
-        If Not DstBot.IsQqBound Then
-            Hint("还没绑定 QQ，无法云同步", HintType.Red)
+        If DstBot.IsOffline OrElse Not DstBot.HasService OrElse Not DstBot.IsQqBound Then
+            Hint(If(DstBot.IsOffline, "常规模式下不能开启云同步", "当前服务尚未绑定 QQ，无法云同步"), HintType.Red)
             CheckCloudSync.Checked = False
             ModFavorite.SyncToCloud = False
             Return
@@ -63,7 +63,7 @@ Public Class PageGroupStar
     ''' 与云端合并一次。合并而不是覆盖：新设备本地是空的，合并后会把云端的收藏拉下来。
     ''' </summary>
     Private Sub MergeWithCloud(ShowResult As Boolean)
-        If Not DstBot.IsQqBound Then Return
+        If DstBot.IsOffline OrElse Not DstBot.HasService OrElse Not DstBot.IsQqBound Then Return
         CheckCloudSync.IsEnabled = False
         RunInThread(
         Sub()
@@ -87,6 +87,10 @@ Public Class PageGroupStar
         BtnSelectShare.Logo = Logo.IconButtonCard
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
+        '筛选标签没有图标，收紧文字左右留白，和模组管理页保持一致
+        For Each Btn As MyRadioButton In PanFilter.Children
+            Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
+        Next
 
         If View Is Nothing Then
             View = New FavoriteListView(PanList)
@@ -94,24 +98,29 @@ Public Class PageGroupStar
             AddHandler View.EntryActivated, Sub(Entry) OpenDetail(Entry)
             AddHandler View.EntryRemoved,
                 Sub(Entry)
-                    ModFavorite.Remove(Entry)
-                    RefreshList()
-                    Hint("已取消收藏", HintType.Blue, False)
+                    If ModFavorite.TryRemove(Entry) Then
+                        RefreshList()
+                        Hint("已取消收藏", HintType.Blue, False)
+                    Else
+                        Hint("取消收藏失败，本地原有数据已保留", HintType.Red)
+                    End If
                 End Sub
         End If
 
         '按 Tag 决定初始分类
-        Dim Tabs() As MyRadioButton = {BtnFilterMod, BtnFilterModPack, BtnFilterDataPack, BtnFilterResourcePack, BtnFilterShader, BtnFilterMap}
+        Dim Tabs() As MyRadioButton = {BtnFilterMod, BtnFilterModPack, BtnFilterDataPack, BtnFilterResourcePack, BtnFilterShader, BtnFilterMap, BtnFilterBlueprint}
         Dim Hit = Tabs.FirstOrDefault(Function(x) CInt(Val(x.Tag)) = CurrentType)
         If Hit IsNot Nothing Then Hit.SetChecked(True, False, False)
         CheckCloudSync.Checked = ModFavorite.SyncToCloud
         ApplyOfflineUi()
         RefreshList()
-        If ModFavorite.SyncToCloud AndAlso DstBot.IsQqBound Then MergeWithCloud(ShowResult:=False)
+        If ModFavorite.LoadErrorMessage <> "" Then Hint("读取本地收藏失败：" & ModFavorite.LoadErrorMessage, HintType.Red)
+        If ModFavorite.SyncToCloud AndAlso Not DstBot.IsOffline AndAlso DstBot.HasService AndAlso
+           DstBot.IsQqBound Then MergeWithCloud(ShowResult:=False)
     End Sub
 
     Private Sub Filter_Check(sender As Object, raiseByMouse As Boolean) Handles BtnFilterMod.Check, BtnFilterModPack.Check,
-            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check, BtnFilterMap.Check
+            BtnFilterDataPack.Check, BtnFilterResourcePack.Check, BtnFilterShader.Check, BtnFilterMap.Check, BtnFilterBlueprint.Check
         If Not raiseByMouse Then Return
         Dim NewType As Integer = CInt(Val(CType(sender, MyRadioButton).Tag))
         If NewType = CurrentType Then Return
@@ -129,7 +138,18 @@ Public Class PageGroupStar
         If PanList Is Nothing Then Return
         If View Is Nothing Then Return
         View.Reload(CType(CurrentType, ResourceTypes))
+        RefreshFilterCounts()
         RefreshSelectBar()
+    End Sub
+
+    Private Sub RefreshFilterCounts()
+        BtnFilterMod.Text = $"Mod ({ModFavorite.CountOf(ResourceTypes.Mod)})"
+        BtnFilterModPack.Text = $"整合包 ({ModFavorite.CountOf(ResourceTypes.ModPack)})"
+        BtnFilterDataPack.Text = $"数据包 ({ModFavorite.CountOf(ResourceTypes.DataPack)})"
+        BtnFilterResourcePack.Text = $"资源包 ({ModFavorite.CountOf(ResourceTypes.ResourcePack)})"
+        BtnFilterShader.Text = $"光影包 ({ModFavorite.CountOf(ResourceTypes.Shader)})"
+        BtnFilterMap.Text = $"地图 ({ModFavorite.CountOf(ResourceTypes.Map)})"
+        BtnFilterBlueprint.Text = $"蓝图 ({ModFavorite.CountOf(ResourceTypes.Blueprint)})"
     End Sub
 
     Private Sub ApplyFilter()
@@ -203,12 +223,17 @@ Public Class PageGroupStar
     Private Sub BtnSelectDelete_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectDelete.Click
         If View Is Nothing OrElse Not View.SelectedKeys.Any() Then Return
         Dim Keys = View.SelectedKeys.ToList()
+        Dim RemovedCount As Integer = 0
         For Each Entry In ModFavorite.GetByType(CType(CurrentType, ResourceTypes))
-            If Keys.Contains(Entry.Key) Then ModFavorite.Remove(Entry)
+            If Keys.Contains(Entry.Key) AndAlso ModFavorite.TryRemove(Entry) Then RemovedCount += 1
         Next
         View.ClearSelection()
         RefreshList()
-        Hint($"已取消收藏 {Keys.Count} 项", HintType.Blue, False)
+        If RemovedCount = Keys.Count Then
+            Hint($"已取消收藏 {RemovedCount} 项", HintType.Blue, False)
+        Else
+            Hint($"取消收藏部分失败（成功 {RemovedCount}，失败 {Keys.Count - RemovedCount}），失败项原数据已保留", HintType.Red)
+        End If
     End Sub
 
     Private Sub BtnSelectShare_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectShare.Click
@@ -237,6 +262,7 @@ Public Class PageGroupStar
         End If
         Dim Items As New List(Of ModFavoriteShare.ShareItem)
         For Each Entry In Entries
+            If Entry.ResourceType = CInt(ResourceTypes.Blueprint) Then Continue For
             Dim Project As ResourceProject = ModFavorite.ToProject(Entry)
             If Project Is Nothing Then Continue For
             Items.Add(New ModFavoriteShare.ShareItem With {
@@ -315,7 +341,7 @@ Public Class PageGroupStar
         If Not ModFavoriteResourceInstall.CanInstall(InstallType, Instance) Then
             Hint(If(Instance Is Nothing,
                 "请先在版本选择里选一个要安装到的版本",
-                "请先在版本选择里选一个可以安装 Mod 的版本"), HintType.Red)
+                $"请先在版本选择里选一个可以安装{ModFavoriteResourceInstall.GetTypeName(InstallType)}的版本"), HintType.Red)
             Return
         End If
         If InstallType <> ResourceTypes.Mod Then
@@ -341,6 +367,18 @@ Public Class PageGroupStar
 
     ''' <summary>还原项目对象后打开资源详情页（与下载页点卡片走同一条路）。</summary>
     Private Sub OpenDetail(Entry As FavoriteEntry)
+        If Entry.ResourceType = CInt(ResourceTypes.Blueprint) Then
+            Dim Post As ModCmsBlueprint.BlueprintSummary = ModFavorite.ToBlueprint(Entry)
+            If Post Is Nothing Then
+                Hint("这个蓝图收藏的信息已失效，请重新在蓝图页收藏", HintType.Red)
+                Return
+            End If
+            FrmMain.PageChange(New FormMain.PageStackData With {
+                .Page = FormMain.PageType.BlueprintDetail,
+                .Additional = Post
+            })
+            Return
+        End If
         Dim Project As ResourceProject = ModFavorite.ToProject(Entry)
         If Project Is Nothing Then
             Hint("这个收藏的项目信息已失效，请重新搜索后收藏", HintType.Red)

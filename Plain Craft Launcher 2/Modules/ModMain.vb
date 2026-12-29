@@ -444,6 +444,8 @@ EndHint:
     Public FrmDownloadDataPack As PageDownloadDataPack
     Public FrmDownloadShader As PageDownloadShader
     Public FrmDownloadMap As PageDownloadMap
+    Public FrmDownloadBlueprint As PageDownloadBlueprint
+    Public FrmDownloadBlueprintDetail As PageDownloadBlueprintDetail
     Public FrmDownloadResourcePack As PageDownloadResourcePack
 
     '设置页面声明
@@ -494,6 +496,8 @@ EndHint:
     Public FrmInstanceSaveMap As PageInstanceSaveMap
     Public FrmInstanceSavePack As PageInstanceSavePack
     Public FrmInstanceResourcePack As PageInstanceResourcePack
+    Public FrmInstanceResourcePackDetail As PageInstanceResourcePackDetail
+    Public FrmResourcePackDetailLeft As PageResourcePackDetailLeft
     Public FrmInstanceShaderPack As PageInstanceShaderPack
     Public FrmInstanceFavorites As PageInstanceFavorites
     Public FrmInstanceScreenshot As PageInstanceScreenshot

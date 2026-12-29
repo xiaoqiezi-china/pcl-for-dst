@@ -1,0 +1,170 @@
+<local:MyPageRight x:Class="PageInstanceResourcePackDetail"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PCL" xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d" PanScroll="PanTexture">
+    <Grid x:Name="PanRoot">
+        <Grid Margin="25,0,25,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="1*" />
+            </Grid.RowDefinitions>
+
+            <local:MyCard x:Name="CardHeader" Margin="0,15,0,15" Title="资源包信息">
+                <Grid Margin="25,40,25,20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="68" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Grid.Column="0" Width="64" Height="64" CornerRadius="10"
+                            Background="{DynamicResource ColorBrush7}" BorderThickness="1"
+                            BorderBrush="{DynamicResource ColorBrush6}">
+                        <local:MyImage x:Name="ImgPackIcon" Margin="5" Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                       FallbackSource="pack://application:,,,/images/Icons/NoIcon.png" />
+                    </Border>
+
+                    <StackPanel Grid.Row="0" Grid.Column="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="LabPackName" FontSize="17" FontWeight="Bold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="LabPackDesc" Margin="0,4,0,0" FontSize="12" Opacity="0.72"
+                                   TextWrapping="Wrap" />
+                        <TextBlock x:Name="LabPackMeta" Margin="0,5,0,0" FontSize="11" Opacity="0.58"
+                                   TextWrapping="Wrap" />
+                        <TextBlock x:Name="LabPackPath" Margin="0,4,0,0" FontSize="10.5" Opacity="0.45"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </StackPanel>
+
+                    <WrapPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,14,0,0">
+                        <local:MyButton x:Name="BtnBack" Text="返回列表" MinWidth="92" Height="32" />
+                        <local:MyButton x:Name="BtnOpenFolder" Text="打开所在文件夹" MinWidth="128" Height="32"
+                                        Margin="10,0,0,0" />
+                        <local:MyButton x:Name="BtnRefresh" Text="刷新" MinWidth="72" Height="32"
+                                        Margin="10,0,0,0" />
+                    </WrapPanel>
+                </Grid>
+            </local:MyCard>
+
+            <Grid Grid.Row="1">
+                <local:MyScrollViewer x:Name="PanTexture" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,0,15">
+                        <local:MyCard x:Name="CardTextureList" Margin="0,0,0,15" Title="材质">
+                            <StackPanel Margin="25,40,25,20">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <local:MySearchBox x:Name="SearchTexture" HintText="搜索材质路径或命名空间" />
+                                    <local:MyComboBox x:Name="ComboTextureNamespace" Grid.Column="1"
+                                                      Width="205" Height="32" Margin="10,0,0,0"
+                                                      ToolTip="按资源命名空间筛选" />
+                                </Grid>
+                                <TextBlock x:Name="LabTextureSummary" Margin="0,10,0,6"
+                                           FontSize="11.5" Opacity="0.58" TextWrapping="Wrap" />
+                                <StackPanel x:Name="PanTextureList" />
+                                <local:MyButton x:Name="BtnTextureMore" Text="显示更多" MinWidth="112"
+                                                Height="30" Margin="0,10,0,0" HorizontalAlignment="Center"
+                                                Visibility="Collapsed" />
+                            </StackPanel>
+                        </local:MyCard>
+                    </StackPanel>
+                </local:MyScrollViewer>
+
+                <local:MyScrollViewer x:Name="PanLanguage" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,0,15">
+                        <local:MyCard x:Name="CardLanguageList" Margin="0,0,0,15" Title="语言">
+                            <StackPanel Margin="25,40,25,20">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <local:MySearchBox x:Name="SearchLanguage"
+                                                       HintText="搜索语言代码、名称或命名空间" />
+                                    <local:MyComboBox x:Name="ComboLanguageNamespace" Grid.Column="1"
+                                                      Width="205" Height="32" Margin="10,0,0,0"
+                                                      ToolTip="按资源命名空间筛选" />
+                                </Grid>
+                                <TextBlock x:Name="LabLanguageSummary" Margin="0,10,0,6"
+                                           FontSize="11.5" Opacity="0.58" TextWrapping="Wrap" />
+                                <StackPanel x:Name="PanLanguageList" />
+                                <local:MyButton x:Name="BtnLanguageMore" Text="显示更多" MinWidth="112"
+                                                Height="30" Margin="0,10,0,0" HorizontalAlignment="Center"
+                                                Visibility="Collapsed" />
+                            </StackPanel>
+                        </local:MyCard>
+                    </StackPanel>
+                </local:MyScrollViewer>
+            </Grid>
+        </Grid>
+
+        <!-- 语言内容预览：挂在当前独立页面内，不会污染全局弹窗队列 -->
+        <Grid x:Name="PanLangViewer" Visibility="Collapsed" Background="#66000000"
+              MouseLeftButtonDown="PanLangViewer_MouseLeftButtonDown">
+            <Border x:Name="LangViewerBorder" Width="720" Height="540"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    CornerRadius="12" Background="{DynamicResource ColorBrushCard}"
+                    BorderThickness="1" BorderBrush="{DynamicResource ColorBrushBorder}">
+                <Border.Effect>
+                    <DropShadowEffect Color="{DynamicResource ColorObject1}" BlurRadius="24"
+                                      ShadowDepth="5" Opacity="0.35" RenderingBias="Performance" />
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="1*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="22,15,14,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="LabLangViewerTitle" FontSize="18" FontWeight="Bold"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="LabLangViewerSub" Margin="0,3,0,0" FontSize="11"
+                                       Opacity="0.55" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <local:MyIconButton x:Name="BtnLangViewerClose" Grid.Column="1"
+                                            Width="28" Height="28" VerticalAlignment="Center"
+                                            LogoScale="0.72" ToolTip="关闭" />
+                    </Grid>
+
+                    <local:MySearchBox x:Name="SearchLangEntries" Grid.Row="1"
+                                       Margin="22,4,22,8" HintText="搜索翻译键或译文" />
+
+                    <local:MyScrollViewer Grid.Row="2" Margin="22,0,22,0"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="PanLangEntries" Margin="0,0,5,0" />
+                    </local:MyScrollViewer>
+
+                    <Grid Grid.Row="3" Margin="22,10,22,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LabLangViewerInfo" VerticalAlignment="Center"
+                                   FontSize="11.5" Opacity="0.58" TextWrapping="Wrap" />
+                        <local:MyButton x:Name="BtnLangViewerExport" Grid.Column="1"
+                                        Text="导出语言文件" MinWidth="112" Height="32"
+                                        Margin="12,0,0,0" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</local:MyPageRight>

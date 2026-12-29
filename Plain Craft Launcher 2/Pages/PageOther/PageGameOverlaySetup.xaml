@@ -32,6 +32,31 @@
                     </local:MyComboBox>
                 </Grid>
             </local:MyCard>
+            <local:MyCard x:Name="CardOverlayTimer" Margin="0,0,0,15" Title="纯计时器">
+                <Grid Margin="25,40,25,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="LabOverlayShowTimer" Text="显示计时器" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                    <local:MySwitch x:Name="SwitchOverlayTimer" Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="LabOverlayTimerFormat" Grid.Row="1" Text="显示方式" Margin="0,14,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource ColorBrush1}" />
+                    <local:MyComboBox x:Name="ComboOverlayTimerFormat" Grid.Row="1" Grid.Column="1" Margin="12,14,0,0" Width="230" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <local:MyComboBoxItem Content="以 时:分:秒 显示" IsSelected="True" />
+                        <local:MyComboBoxItem Content="以 时:分:秒.毫秒 显示" />
+                        <local:MyComboBoxItem Content="以 秒 显示" />
+                        <local:MyComboBoxItem Content="以 毫秒 显示" />
+                    </local:MyComboBox>
+                    <TextBlock x:Name="LabOverlayTimerTip" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,12,0,0"
+                               FontSize="11.5" Opacity="0.55" TextWrapping="Wrap" MaxWidth="430" HorizontalAlignment="Left"
+                               Text="纯计时器独立于游戏运行时长；点击悬浮窗里的计时标签可清空时长并继续计时。" />
+                </Grid>
+            </local:MyCard>
             <local:MyCard x:Name="CardOverlayMetrics" Margin="0,0,0,15" Title="系统监控">
                 <StackPanel x:Name="PanOverlayMetrics" Margin="25,40,25,22">
                     <TextBlock Text="选择要在悬浮窗中额外显示的系统数据，可以任意组合。" FontSize="12" Opacity="0.6"

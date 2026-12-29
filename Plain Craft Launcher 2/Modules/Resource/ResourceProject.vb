@@ -586,6 +586,11 @@ Public Class ResourceProject
         Return New MyVirtualizingElement(Of MyResourceItem)(
         Function()
             Dim NewItem As New MyResourceItem With {.Tag = Me}
+            '标题行整体上移 2px，给下方标签底色留出间距，避免和标签上沿贴在一起
+            Dim TitlePanel As StackPanel = TryCast(NewItem.LabTitle.Parent, StackPanel)
+            If TitlePanel IsNot Nothing Then
+                TitlePanel.RenderTransform = New System.Windows.Media.TranslateTransform(0, -2)
+            End If
             ApplyLogoToMyImage(NewItem.PathLogo)
             '收藏星：按当前收藏状态点亮，点击直接切换
             NewItem.IsFavorite = ModFavorite.IsFavorite(Me)

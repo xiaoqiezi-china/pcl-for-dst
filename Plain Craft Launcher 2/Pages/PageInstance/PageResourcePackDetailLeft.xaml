@@ -1,0 +1,15 @@
+<local:MyPageLeft x:Class="PageResourcePackDetailLeft"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PCL" AnimatedControl="PanItem">
+    <StackPanel Margin="0,12,0,0" Name="PanItem">
+        <local:MyListItem x:Name="ItemTexture" IsScaleAnimationEnabled="False" Checked="True"
+                          Type="RadioBox" Tag="0" MinPaddingRight="35" Height="36"
+                          VerticalAlignment="Top" Title="材质" LogoScale="0.9"
+                          Logo="M512 64 L960 320 L960 704 L512 960 L64 704 L64 320 Z M512 176 L184 361 L512 546 L840 361 Z M160 432 L160 660 L480 838 L480 610 Z M544 838 L864 660 L864 432 L544 610 Z" />
+        <local:MyListItem x:Name="ItemLanguage" IsScaleAnimationEnabled="False"
+                          Type="RadioBox" Tag="1" MinPaddingRight="35" Height="36"
+                          VerticalAlignment="Top" Title="语言" LogoScale="0.86"
+                          Logo="M512 64 A448 448 0 1 0 512 960 A448 448 0 1 0 512 64 Z M512 142 C566 142 618 206 642 334 H382 C406 206 458 142 512 142 Z M358 142 C343 164 328 202 316 270 H180 C226 210 288 166 358 142 Z M666 142 C736 166 798 210 844 270 H708 C696 202 681 164 666 142 Z M148 344 H310 C304 392 302 434 302 480 C302 509 303 535 306 560 H144 C134 520 128 478 128 434 C128 402 135 372 148 344 Z M382 344 H642 C648 381 652 422 652 461 C652 509 646 550 637 586 H387 C378 550 372 509 372 461 C372 422 376 381 382 344 Z M714 344 H876 C889 372 896 402 896 434 C896 478 890 520 880 560 H738 C741 535 742 509 742 480 C742 434 740 392 734 344 Z M180 634 H316 C328 702 343 740 358 762 C288 738 226 694 180 634 Z M382 634 H642 C618 762 566 826 512 826 C458 826 406 762 382 634 Z M666 634 H844 C798 694 736 738 666 762 C681 740 696 702 708 634 Z" />
+    </StackPanel>
+</local:MyPageLeft>

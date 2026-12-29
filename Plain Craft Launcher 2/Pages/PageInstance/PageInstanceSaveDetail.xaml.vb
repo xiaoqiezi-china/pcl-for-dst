@@ -606,8 +606,29 @@ Public Class PageInstanceSaveDetail
         }
         AddHandler BtnOpen.Click, Sub() OpenExplorer(Folder)
         Buttons.Add(BtnOpen)
-        Return BuildRow(Nothing, PathUtils.GetLastPart(File), SubText, "", Buttons, True, GlyphFile)
+        Dim Row As Border = CType(BuildRow(Nothing, PathUtils.GetLastPart(File), SubText, "", Buttons, True, GlyphFile), Border)
+        ApplyRegionRowHover(Row)
+        Return Row
     End Function
+
+    ''' <summary>
+    ''' 区域文件行默认不铺底色，鼠标悬停或键盘焦点落在行内时显示原来的背景色。
+    ''' </summary>
+    Private Sub ApplyRegionRowHover(Row As Border)
+        Row.Background = Brushes.Transparent
+        AddHandler Row.MouseEnter, Sub() UpdateRegionRowBackground(Row)
+        AddHandler Row.MouseLeave, Sub() UpdateRegionRowBackground(Row)
+        AddHandler Row.IsKeyboardFocusWithinChanged, Sub() UpdateRegionRowBackground(Row)
+    End Sub
+
+    Private Sub UpdateRegionRowBackground(Row As Border)
+        If Row Is Nothing Then Return
+        If Row.IsMouseOver OrElse Row.IsKeyboardFocusWithin Then
+            Row.Background = New SolidColorBrush(BackColorSub)
+        Else
+            Row.Background = Brushes.Transparent
+        End If
+    End Sub
 
     ''' <summary>读取区域文件的头部，统计区块数量。</summary>
     Private Function CountChunks(McaPath As String) As Integer
@@ -1136,35 +1157,10 @@ Public Class PageInstanceSaveDetail
     ''' 写入 level.dat。先写临时文件并回读校验，通过后再备份并覆盖，出错时原文件还在。
     ''' </summary>
     Private Function SaveLevelDat(SaveDir As String, Root As NbtTag) As Boolean
-        Dim LevelDat As String = SaveDir & "level.dat"
-        Dim Temp As String = LevelDat & ".dsttmp"
-        Try
-            DstNbt.WriteFile(Temp, Root, True)
-            '回读校验
-            Dim Check As NbtTag = DstNbt.ReadFile(Temp)
-            Dim OrigName As NbtTag = DstNbt.GetByPath(Root, "Data.LevelName")
-            Dim NewName As NbtTag = DstNbt.GetByPath(Check, "Data.LevelName")
-            If OrigName Is Nothing OrElse NewName Is Nothing OrElse
-               CType(OrigName.TagValue, String) <> CType(NewName.TagValue, String) Then
-                If FileUtils.Exists(Temp) Then FileUtils.Delete(Temp)
-                Return False
-            End If
-            '备份后覆盖
-            Dim Bak As String = LevelDat & ".bak"
-            If FileUtils.Exists(Bak) Then FileUtils.Delete(Bak)
-            FileUtils.Copy(LevelDat, Bak)
-            FileUtils.Delete(LevelDat)
-            FileUtils.Move(Temp, LevelDat)
-            Return True
-        Catch ex As Exception
-            Logger.Warn(ex, "保存 level.dat 失败")
-            Try
-                If FileUtils.Exists(Temp) Then FileUtils.Delete(Temp)
-            Catch ex2 As Exception
-                Logger.Warn(ex2, $"清理临时文件失败：{Temp}")
-            End Try
-            Return False
-        End Try
+        Dim Err As String = ""
+        Dim Ok As Boolean = DstLevelDatFile.Save(SaveDir, Root, Err)
+        If Not Ok Then Logger.Warn($"保存 level.dat 失败：{Err}")
+        Return Ok
     End Function
 
     Private Sub DeleteItem(Path As String, Kind As String)

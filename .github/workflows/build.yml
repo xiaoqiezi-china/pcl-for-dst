@@ -4,6 +4,12 @@ on:
     # tag 推送不带文件变更，会被 paths 过滤掉，因此 tags 单独列出。
     paths:
       - 'Plain Craft Launcher 2/**'
+      - 'PCLCS/**'
+      - 'tests/**'
+      - 'MeloongCore'
+      - 'MeloongCore/**'
+      - 'Plain Craft Launcher 2.sln'
+      - '.gitmodules'
       - '.github/workflows/**'
     # 仓库里的 tag 一直是不带 v 的纯版本号（1.0.0 … 1.0.4），
     # 只写 'v*' 会让打 tag 时 CI 完全不触发，Release 只能手工发。
@@ -13,6 +19,12 @@ on:
   pull_request:
     paths:
       - 'Plain Craft Launcher 2/**'
+      - 'PCLCS/**'
+      - 'tests/**'
+      - 'MeloongCore'
+      - 'MeloongCore/**'
+      - 'Plain Craft Launcher 2.sln'
+      - '.gitmodules'
       - '.github/workflows/**'
   workflow_dispatch:
 
@@ -43,6 +55,36 @@ jobs:
       run: |
           describe=`git describe --tags --always`
           echo "describe=$describe" >> $GITHUB_ENV
+
+    - name: Validate Release Tag
+      if: startsWith(github.ref, 'refs/tags/')
+      id: release_tag
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tag = '${{ github.ref_name }}'
+        $core = ''
+        $kind = ''
+        if ($tag -match '^v?([0-9]+\.[0-9]+\.[0-9]+)$') {
+          $core = $Matches[1]
+          $kind = 'formal'
+        } elseif ($tag -match '^v?([0-9]+\.[0-9]+\.[0-9]+)-(preview|rc)\.?([0-9]+)$') {
+          $core = $Matches[1]
+          $kind = 'preview'
+        } else {
+          throw "未知发布标签：$tag。正式标签只允许 x.y.z / vx.y.z，预览标签只允许 x.y.z-(preview|rc)[.]N"
+        }
+        $baseFile = 'Plain Craft Launcher 2\Modules\Base\ModBase.vb'
+        $baseText = [System.IO.File]::ReadAllText((Resolve-Path $baseFile))
+        $match = [regex]::Match($baseText, 'Public\s+Const\s+VersionBaseName\s+As\s+String\s*=\s*"([^"]+)"')
+        if (-not $match.Success) { throw '无法读取 VersionBaseName，拒绝发布' }
+        $sourceVersion = $match.Groups[1].Value
+        if ($sourceVersion -ne $core) {
+          throw "发布标签版本 $tag 与源码 VersionBaseName $sourceVersion 不一致，拒绝发布"
+        }
+        "kind=$kind" >> $env:GITHUB_OUTPUT
+        "core=$core" >> $env:GITHUB_OUTPUT
+        Write-Host "发布标签校验通过：$tag（$kind，源码版本 $sourceVersion）"
 
     - name: Setup MSBuild.exe
       uses: microsoft/setup-msbuild@v3
@@ -122,7 +164,9 @@ jobs:
       shell: pwsh
       env:
         GH_TOKEN: ${{ github.token }}
+        RELEASE_KIND: ${{ steps.release_tag.outputs.kind }}
       run: |
+        $ErrorActionPreference = 'Stop'
         $tag = '${{ github.ref_name }}'
         # 只发一个附件，客户端按 .exe 后缀匹配。
         $exe = 'Plain Craft Launcher 2\obj\Release\Plain Craft Launcher 2.exe'
@@ -132,10 +176,23 @@ jobs:
         $asset = 'DST.Plain.Craft.Launcher.exe'
         $title = "DST Plain Craft Launcher $tag"
         Copy-Item $exe $asset -Force
-        gh release view $tag 2>$null
-        if ($LASTEXITCODE -ne 0) {
-          gh release create $tag $asset --title $title --generate-notes
+        $exists = $false
+        gh release view $tag *> $null
+        if ($LASTEXITCODE -eq 0) { $exists = $true }
+        if ($RELEASE_KIND -eq 'formal') {
+          if (-not $exists) {
+            gh release create $tag $asset --title $title --generate-notes --latest --prerelease=false
+          } else {
+            gh release upload $tag $asset --clobber
+            gh release edit $tag --title $title --latest --prerelease=false
+          }
+        } elseif ($RELEASE_KIND -eq 'preview') {
+          if (-not $exists) {
+            gh release create $tag $asset --title $title --generate-notes --latest=false --prerelease
+          } else {
+            gh release upload $tag $asset --clobber
+            gh release edit $tag --title $title --latest=false --prerelease
+          }
         } else {
-          gh release upload $tag $asset --clobber
-          gh release edit $tag --title $title
+          throw "未知发布类型，拒绝发布：$RELEASE_KIND"
         }

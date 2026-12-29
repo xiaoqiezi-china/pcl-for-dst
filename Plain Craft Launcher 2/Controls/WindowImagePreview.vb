@@ -16,7 +16,10 @@ Public Class WindowImagePreview
     Private DragOrigin As Point
     Private Moved As Boolean
 
-    Public Sub New(Url As String)
+    ''' <param name="UseNearestNeighbor">
+    ''' 像素画/贴图预览使用最近邻缩放，放大后保持硬边缘；截图等普通图片保持平滑缩放。
+    ''' </param>
+    Public Sub New(Url As String, Optional UseNearestNeighbor As Boolean = False)
         '窗口本身
         WindowStyle = WindowStyle.None
         AllowsTransparency = True
@@ -38,6 +41,11 @@ Public Class WindowImagePreview
         '图片
         Img.Stretch = Stretch.Uniform
         Img.RenderTransformOrigin = New Point(0.5, 0.5)
+        If UseNearestNeighbor Then
+            RenderOptions.SetBitmapScalingMode(Img, BitmapScalingMode.NearestNeighbor)
+            Img.SnapsToDevicePixels = True
+            Img.UseLayoutRounding = True
+        End If
         Dim TrGroup As New TransformGroup
         TrGroup.Children.Add(ScaleTr)
         TrGroup.Children.Add(TransTr)
@@ -66,7 +74,9 @@ Public Class WindowImagePreview
             Bmp.BeginInit()
             Bmp.UriSource = New Uri(Url, UriKind.Absolute)
             Bmp.CacheOption = BitmapCacheOption.OnLoad
-            Bmp.DecodePixelWidth = 1600
+            '贴图预览必须保留原始像素尺寸；即使是小图，设置 DecodePixelWidth 也会先被平滑放大，
+            '后面再切最近邻就已经糊了。普通图片仍限制解码宽度避免大图占用过多内存。
+            If Not UseNearestNeighbor Then Bmp.DecodePixelWidth = 1600
             Bmp.EndInit()
             Img.Source = Bmp
         Catch ex As Exception
@@ -75,7 +85,10 @@ Public Class WindowImagePreview
 
         '交互
         AddHandler Me.KeyDown, Sub(s As Object, e As KeyEventArgs)
-                                   If e.Key = Key.Escape Then Close()
+                                   If e.Key = Key.Escape Then
+                                       e.Handled = True
+                                       Close()
+                                   End If
                                End Sub
         AddHandler Img.MouseWheel, Sub(s As Object, e As MouseWheelEventArgs)
                                        Dim Old As Double = ScaleTr.ScaleX

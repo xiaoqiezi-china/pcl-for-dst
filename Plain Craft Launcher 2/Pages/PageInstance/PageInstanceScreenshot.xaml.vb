@@ -34,6 +34,10 @@ Public Class PageInstanceScreenshot
             HandlersReady = True
             BtnSelectDelete.Logo = Logo.IconButtonDelete
             BtnSelectCancel.Logo = Logo.IconButtonCross
+            '筛选标签没有图标，收紧文字左右留白，和模组管理页保持一致
+            For Each Btn As MyRadioButton In PanFilter.Children
+                Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
+            Next
             AddHandler BtnOpenShots.Click, Sub() OpenShotsFolder()
             AddHandler BtnRefreshShots.Click, Sub() RefreshShots()
             AddHandler BtnSelectAll.Click, Sub() ChangeAllSelected(True)
@@ -62,6 +66,10 @@ Public Class PageInstanceScreenshot
         CurrentRoot = Root
         SelectedPaths.Clear()
         PanShots.Children.Clear()
+        AllShots.Clear()
+        ShownShots.Clear()
+        AllShotTimes.Clear()
+        UpdateFilterCounts(0, 0, 0, 0)
         If Root = "" Then
             PanShots.Children.Add(EmptyHint("请先选择一个版本"))
             RefreshSelectBar()
@@ -87,21 +95,19 @@ Public Class PageInstanceScreenshot
             RefreshSelectBar()
             Return
         End If
+        '修改时间只读一次：排序和后面的时间范围统计都复用这份缓存，避免搜索时反复访问磁盘
+        Dim Times As New Dictionary(Of String, Date)(StringComparer.OrdinalIgnoreCase)
+        For Each Shot In Files
+            Try
+                Times(Shot) = FileUtils.GetInfo(Shot).LastWriteTime
+            Catch ex As Exception
+                Logger.Warn(ex, $"读取截图修改时间失败：{Shot}")
+                Times(Shot) = Date.MinValue
+            End Try
+        Next
         '按修改时间倒序，最新的排前面
-        Files.Sort(Function(A, B)
-                       Dim TA As Date = Date.MinValue, TB As Date = Date.MinValue
-                       Try
-                           TA = FileUtils.GetInfo(A).LastWriteTime
-                       Catch ex As Exception
-                           Logger.Warn(ex, $"读取截图修改时间失败：{A}")
-                       End Try
-                       Try
-                           TB = FileUtils.GetInfo(B).LastWriteTime
-                       Catch ex As Exception
-                           Logger.Warn(ex, $"读取截图修改时间失败：{B}")
-                       End Try
-                       Return TB.CompareTo(TA)
-                   End Function)
+        Files.Sort(Function(A, B) Times(B).CompareTo(Times(A)))
+        AllShotTimes = Times
         AllShots = Files
         ApplyFilter()
     End Sub
@@ -113,6 +119,7 @@ Public Class PageInstanceScreenshot
 
     '最近一次扫描到的截图，供搜索与筛选复用
     Private AllShots As New List(Of String)
+    Private AllShotTimes As New Dictionary(Of String, Date)(StringComparer.OrdinalIgnoreCase)
     Private CurrentRoot As String = ""
     '当前显示出来的截图，全选只作用于它们
     Private ShownShots As New List(Of String)
@@ -123,7 +130,11 @@ Public Class PageInstanceScreenshot
     Private Sub ApplyFilter()
         If PanShots Is Nothing Then Return
         PanShots.Children.Clear()
-        If AllShots.Count = 0 Then Return
+        If AllShots.Count = 0 Then
+            ShownShots.Clear()
+            UpdateFilterCounts(0, 0, 0, 0)
+            Return
+        End If
 
         Dim Keyword As String = If(SearchBox Is Nothing, "", SearchBox.Text.Trim())
         Dim Range As Integer = 0 '0=全部 1=今天 2=本周 3=本月
@@ -132,25 +143,35 @@ Public Class PageInstanceScreenshot
         If BtnFilterMonth IsNot Nothing AndAlso BtnFilterMonth.Checked Then Range = 3
 
         Dim Now As Date = Date.Now
+        Dim TodayStart As Date = Now.Date
+        Dim WeekStart As Date = TodayStart.AddDays(-6)
+        Dim MonthStart As Date = TodayStart.AddDays(-29)
         Dim Shown As New List(Of String)
+        Dim TotalCount As Integer = 0
+        Dim TodayCount As Integer = 0
+        Dim WeekCount As Integer = 0
+        Dim MonthCount As Integer = 0
         For Each Shot In AllShots
             Dim Name As String = PathUtils.GetLastPart(Shot)
             If Keyword <> "" AndAlso Name.IndexOf(Keyword, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
-            If Range <> 0 Then
-                Dim T As Date
-                Try
-                    T = FileUtils.GetInfo(Shot).LastWriteTime
-                Catch ex As Exception
-                    Continue For
-                End Try
-                Select Case Range
-                    Case 1 : If T.Date <> Now.Date Then Continue For
-                    Case 2 : If T < Now.Date.AddDays(-6) Then Continue For
-                    Case 3 : If T < Now.Date.AddDays(-29) Then Continue For
-                End Select
-            End If
+            TotalCount += 1
+            Dim T As Date
+            If Not AllShotTimes.TryGetValue(Shot, T) Then T = Date.MinValue
+            Dim HasTime As Boolean = T <> Date.MinValue
+            Dim IsToday As Boolean = HasTime AndAlso T.Date = TodayStart
+            Dim IsThisWeek As Boolean = HasTime AndAlso T >= WeekStart
+            Dim IsThisMonth As Boolean = HasTime AndAlso T >= MonthStart
+            If IsToday Then TodayCount += 1
+            If IsThisWeek Then WeekCount += 1
+            If IsThisMonth Then MonthCount += 1
+            Select Case Range
+                Case 1 : If Not IsToday Then Continue For
+                Case 2 : If Not IsThisWeek Then Continue For
+                Case 3 : If Not IsThisMonth Then Continue For
+            End Select
             Shown.Add(Shot)
         Next
+        UpdateFilterCounts(TotalCount, TodayCount, WeekCount, MonthCount)
 
         ShownShots = Shown
         If Shown.Count = 0 Then
@@ -162,6 +183,13 @@ Public Class PageInstanceScreenshot
             PanShots.Children.Add(BuildShotRow(Shot))
         Next
         RefreshSelectBar()
+    End Sub
+
+    Private Sub UpdateFilterCounts(TotalCount As Integer, TodayCount As Integer, WeekCount As Integer, MonthCount As Integer)
+        BtnFilterAll.Text = $"全部 ({TotalCount})"
+        BtnFilterToday.Text = $"今天 ({TodayCount})"
+        BtnFilterWeek.Text = $"本周 ({WeekCount})"
+        BtnFilterMonth.Text = $"本月 ({MonthCount})"
     End Sub
 
     Private Function EmptyHint(Text As String) As FrameworkElement
@@ -430,7 +458,10 @@ Public Class PageInstanceScreenshot
             '按原图路径找，不能用副本路径——副本名字每次都不一样
             Dim Existing As FavoriteEntry = ModFavorite.FindScreenshotFavorite(Shot)
             If Existing IsNot Nothing Then
-                ModFavorite.Remove(Existing)
+                If Not ModFavorite.TryRemove(Existing) Then
+                    Hint("取消收藏失败，本地原有数据已保留", HintType.Red)
+                    Return
+                End If
                 '副本是收藏时复制出去的，取消收藏就该一起清掉，
                 '否则下次收藏又会因为「目标已存在」而生成 (1)(2)
                 Dim Copy As String = Existing.Key.Replace("screenshot:", "")

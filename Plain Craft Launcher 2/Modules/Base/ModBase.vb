@@ -6,8 +6,10 @@ Public Module ModBase
 #Region "声明"
 
     '下列版本信息由更新器自动修改
-    Public Const VersionBaseName As String = "1.3.1"
+    Public Const VersionBaseName As String = "1.3.2"
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
+    ''' <summary>配置迁移修订号；只有新增/修改迁移逻辑时才递增，与展示版本和更新比较版本无关。</summary>
+    Public Const ConfigMigrationVersion As Integer = 1
 #If RELEASE Then
     Public Const VersionCode As Integer = 1000 '正式版
 #Else
@@ -505,41 +507,64 @@ Public Module ModBase
 
     'ini
 
-    Private ReadOnly IniCache As New ConcurrentDictionary(Of String, ConcurrentDictionary(Of String, String))
+    Private ReadOnly IniCache As New ConcurrentDictionary(Of String, ConcurrentDictionary(Of String, String))(StringComparer.OrdinalIgnoreCase)
+    Private ReadOnly IniLocks As New ConcurrentDictionary(Of String, Object)(StringComparer.OrdinalIgnoreCase)
+
+    Private Function NormalizeIniPath(FileName As String) As String
+        Dim Value As String = If(FileName, "").Trim()
+        If Not IO.Path.IsPathRooted(Value) Then
+            If Not Value.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) Then Value &= ".ini"
+            Value = IO.Path.Combine(Paths.Base, "PCL", Value)
+        End If
+        Return IO.Path.GetFullPath(Value)
+    End Function
+
+    Private Function GetIniLock(FileName As String) As Object
+        Dim Key As String = PathUtils.ForCompare(NormalizeIniPath(FileName))
+        Return IniLocks.GetOrAdd(Key, Function(Unused) New Object())
+    End Function
+
     ''' <summary>
     ''' 清除某 ini 文件的运行时缓存。
     ''' </summary>
     ''' <param name="FileName">文件完整路径或简写文件名。简写将会使用“ApplicationName\文件名.ini”作为路径。</param>
     Public Sub IniClearCache(FileName As String)
-        If Not FileName.Contains(":\") Then FileName = $"{Paths.Base}PCL\{FileName}.ini"
-        IniCache.Remove(FileName)
+        Dim FullPath As String = NormalizeIniPath(FileName)
+        Dim Key As String = PathUtils.ForCompare(FullPath)
+        SyncLock GetIniLock(FullPath)
+            IniCache.TryRemove(Key, Nothing)
+        End SyncLock
     End Sub
+
     ''' <summary>
-    ''' 获取 ini 文件缓存。如果没有，则新读取 ini 文件内容。
-    ''' 在文件不存在或读取失败时返回 Nothing。
+    ''' 获取 ini 文件缓存，同时区分“文件不存在”和“读取失败”。读取失败返回 False。
     ''' </summary>
-    ''' <param name="FileName">文件完整路径或简写文件名。简写将会使用“ApplicationName\文件名.ini”作为路径。</param>
-    Private Function IniGetContent(FileName As String) As ConcurrentDictionary(Of String, String)
-        Try
-            '还原文件路径
-            If Not FileName.Contains(":\") Then FileName = $"{Paths.Base}PCL\{FileName}.ini"
-            '检索缓存
-            Dim Cache As ConcurrentDictionary(Of String, String) = Nothing
-            If IniCache.TryGetValue(FileName, Cache) Then Return Cache
-            '读取文件
-            If Not FileUtils.Exists(FileName) Then Return Nothing
-            Dim Ini As New ConcurrentDictionary(Of String, String)
-            For Each Line In FileUtils.ReadAsLines(FileName, True)
-                Dim Index As Integer = Line.IndexOfF(":")
-                If Index > 0 Then Ini(Line.Substring(0, Index)) = Line.Substring(Index + 1) '可能会有重复键，见 #3616
-            Next
-            IniCache(FileName) = Ini
-            Return Ini
-        Catch ex As Exception
-            Logger.Error(ex, $"生成 ini 文件缓存失败（{FileName}）", LogBehavior.Toast)
-            Return Nothing
-        End Try
+    Private Function TryGetIniContent(FileName As String, ByRef Content As ConcurrentDictionary(Of String, String)) As Boolean
+        Dim FullPath As String = NormalizeIniPath(FileName)
+        Dim Key As String = PathUtils.ForCompare(FullPath)
+        SyncLock GetIniLock(FullPath)
+            If IniCache.TryGetValue(Key, Content) Then Return True
+            If Not FileUtils.Exists(FullPath) Then
+                Content = New ConcurrentDictionary(Of String, String)()
+                Return True
+            End If
+            Try
+                Dim Ini As New ConcurrentDictionary(Of String, String)
+                For Each Line In FileUtils.ReadAsLines(FullPath, True)
+                    Dim Index As Integer = Line.IndexOfF(":")
+                    If Index > 0 Then Ini(Line.Substring(0, Index)) = Line.Substring(Index + 1) '可能会有重复键，见 #3616
+                Next
+                IniCache(Key) = Ini
+                Content = Ini
+                Return True
+            Catch ex As Exception
+                Logger.Error(ex, $"生成 ini 文件缓存失败（{FullPath}）", LogBehavior.Toast)
+                Content = Nothing
+                Return False
+            End Try
+        End SyncLock
     End Function
+
     ''' <summary>
     ''' 读取 ini 文件。这可能会使用到缓存。
     ''' </summary>
@@ -547,78 +572,66 @@ Public Module ModBase
     ''' <param name="Key">键。</param>
     ''' <param name="DefaultValue">没有找到键时返回的默认值。</param>
     Public Function ReadIni(FileName As String, Key As String, Optional DefaultValue As String = "") As String
-        Dim Content = IniGetContent(FileName)
-        If Content Is Nothing Then Return DefaultValue
+        Dim Content As ConcurrentDictionary(Of String, String) = Nothing
+        If Not TryGetIniContent(FileName, Content) Then Return DefaultValue
         Return Content.GetOrDefault(Key, DefaultValue)
     End Function
+
     ''' <summary>
     ''' 判断 ini 文件中是否包含某个键。这可能会使用到缓存。
     ''' </summary>
     Public Function HasIniKey(FileName As String, Key As String) As Boolean
-        Dim Content = IniGetContent(FileName)
-        Return Content IsNot Nothing AndAlso Content.ContainsKey(Key)
+        Dim Content As ConcurrentDictionary(Of String, String) = Nothing
+        Return TryGetIniContent(FileName, Content) AndAlso Content.ContainsKey(Key)
     End Function
+
+    ''' <summary>
+    ''' 从 ini 文件中移除某个键，返回写入是否成功。这会更新缓存。
+    ''' </summary>
+    Public Function TryDeleteIniKey(FileName As String, Key As String) As Boolean
+        Return WriteIni(FileName, Key, Nothing)
+    End Function
+
     ''' <summary>
     ''' 从 ini 文件中移除某个键。这会更新缓存。
     ''' </summary>
     Public Sub DeleteIniKey(FileName As String, Key As String)
-        WriteIni(FileName, Key, Nothing)
+        TryDeleteIniKey(FileName, Key)
     End Sub
+
     ''' <summary>
     ''' 写入 ini 文件，这会更新缓存。
-    ''' 若 Value 为 Nothing，则删除该键。
+    ''' 若 Value 为 Nothing，则删除该键。读取失败时拒绝覆盖并返回 False。
     ''' </summary>
     ''' <param name="FileName">文件完整路径或简写文件名。简写将会使用“ApplicationName\文件名.ini”作为路径。</param>
     ''' <param name="Key">键。</param>
     ''' <param name="Value">值。</param>
     Public Function WriteIni(FileName As String, Key As String, Value As String) As Boolean
-        Dim Content As ConcurrentDictionary(Of String, String) = Nothing
-        Dim HadOld As Boolean = False
-        Dim OldValue As String = Nothing
-        Try
-            '预处理
-            If Key.Contains(":") Then Throw New Exception($"尝试写入 ini 文件 {FileName} 的键名中包含了冒号：{Key}")
-            Key = Key.ReplaceLineEndings("")
-            Value = Value?.ReplaceLineEndings("")
-            '获取目前文件
-            Content = IniGetContent(FileName)
-            If Content Is Nothing Then Content = New ConcurrentDictionary(Of String, String)
-            '更新值
-            HadOld = Content.TryGetValue(Key, OldValue)
-            If Value Is Nothing Then
-                If Not Content.Remove(Key) Then Return True '无需处理
-            Else
-                Dim ExistingValue As String = Nothing
-                If Content.TryGetValue(Key, ExistingValue) AndAlso ExistingValue = Value Then Return True '无需处理
-                Content(Key) = Value
-            End If
-            '写入文件
-            Dim FileContent As New StringBuilder
-            For Each Pair In Content
-                FileContent.Append(Pair.Key)
-                FileContent.Append(":")
-                FileContent.Append(Pair.Value)
-                FileContent.Append(vbCrLf)
-            Next
-            If Not FileName.Contains(":\") Then FileName = $"{Paths.Base}PCL\{FileName}.ini"
-            '处理相对路径
-            FileName = If(FileName.Contains(":\"), FileName, Paths.Base & FileName)
-            FileUtils.WriteAtomic(FileName, FileContent.ToString)
-            Return True
-        Catch ex As Exception
+        Dim FullPath As String = NormalizeIniPath(FileName)
+        Dim CacheKey As String = PathUtils.ForCompare(FullPath)
+        SyncLock GetIniLock(FullPath)
             Try
-                If Content IsNot Nothing Then
-                    If HadOld Then
-                        Content(Key) = OldValue
-                    Else
-                        Content.Remove(Key)
-                    End If
-                End If
-            Catch
+                '预处理
+                If Key.Contains(":") Then Throw New Exception($"尝试写入 ini 文件 {FileName} 的键名中包含了冒号：{Key}")
+                Key = Key.ReplaceLineEndings("")
+                If Value IsNot Nothing Then Value = Value.ReplaceLineEndings("")
+                ' 文件存在但读取失败时直接失败，绝不按空文件覆盖。编辑文本保留注释与未知键。
+                Dim OriginalText As String = If(FileUtils.Exists(FullPath), FileUtils.ReadAsString(FullPath), "")
+                Dim NewText As String = DstIniText.SetFlatValue(OriginalText, Key, Value)
+                If NewText <> OriginalText Then FileUtils.WriteAtomic(FullPath, NewText)
+
+                Dim Updated As New ConcurrentDictionary(Of String, String)
+                For Each Line In NewText.Replace(vbCrLf, vbLf).Replace(vbCr, vbLf).Split(CChar(vbLf))
+                    Dim Index As Integer = Line.IndexOfF(":")
+                    If Index > 0 Then Updated(Line.Substring(0, Index)) = Line.Substring(Index + 1)
+                Next
+                IniCache(CacheKey) = Updated
+                Return True
+            Catch ex As Exception
+                Logger.Error(ex, $"写入文件失败（{FullPath} → {Key}:{Value}）", LogBehavior.Toast)
+                Return False
             End Try
-            Logger.Error(ex, $"写入文件失败（{FileName} → {Key}:{Value}）", LogBehavior.Toast)
-            Return False
-        End Try
+        End SyncLock
     End Function
 
     '权限检查

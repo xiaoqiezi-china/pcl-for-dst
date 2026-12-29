@@ -392,14 +392,18 @@ Friend Module ModTheme
                 Color3 = New MyColor().FromHSL(ColorHue, 85, 60 + Shift)
                 Color4 = New MyColor().FromHSL(ColorHue, 80, 74 + Shift)
                 Color5 = New MyColor(28, 33, 39)
-                Color6 = New MyColor(22, 26, 31)
+                '选中项、按下态与下拉菜单悬停都取 Color6；必须比卡片和近黑背景更亮，
+                '否则焦点动画会从浅色回落成深色。
+                Color6 = New MyColor(46, 52, 60)
                 'Color7 还是原版输入框/列表项的悬停和聚焦底色：在深色界面上要比常态面更亮，
                 '不能再取最深层（原 17,20,24 会让 ComboBox/TextBox 在 hover 时反而变暗）。
                 Color7 = New MyColor(46, 52, 60)
                 Color8 = New MyColor(11, 13, 16)
                 'ColorBg0 在原版控件中是常态描边/箭头色，不是页面底色；取可读的次级文字中性灰。
                 ColorBg0 = New MyColor(170, 178, 188)
-                ColorBg1 = New MyColor(247, New MyColor(11, 13, 16))
+                '焦点叠层必须与 Color7 同属浅色面；若继续取近黑色，RectBack 等控件会从
+                'Color7 浅色开始插值并淡入，表现为先变浅、随后又突然变深的抖动。
+                ColorBg1 = New MyColor(190, Color7)
 
                 SetColorBrush("ColorBrushCard", New MyColor(20, 23, 28))
                 SetColorBrush("ColorBrushCardHover", New MyColor(26, 30, 36))
@@ -599,11 +603,11 @@ Friend Module ModTheme
             '顶部条背景：高对比度与 Indra 外观都用纯色，PCL 用内置渐变
             If IsHighContrast Then
                 '高对比度要的是边界清楚，渐变会被看成模糊，直接用纯黑
-                FrmMain.PanTitle.Background = New SolidColorBrush(New MyColor(0, 0, 0))
-                FrmMain.PanTitle.Background.Freeze()
+                FrmMain.TitleBackdrop.Background = New SolidColorBrush(New MyColor(0, 0, 0))
+                FrmMain.TitleBackdrop.Background.Freeze()
             ElseIf Appearance = AppearanceStyle.Indra Then
-                FrmMain.PanTitle.Background = New SolidColorBrush(New MyColor(11, 13, 16))
-                FrmMain.PanTitle.Background.Freeze()
+                FrmMain.TitleBackdrop.Background = New SolidColorBrush(New MyColor(11, 13, 16))
+                FrmMain.TitleBackdrop.Background.Freeze()
             ElseIf IsDarkMode Then
                 'DPCL 深色扩展保留自己的低亮度标题栏，色相仍来自上面的官方主题参数表。
                 Dim TitleLight As Integer = 20
@@ -611,8 +615,8 @@ Friend Module ModTheme
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL(ColorHue + Deltas(0), TitleSat, TitleLight + ColorLightAdjust)})
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL(ColorHue + Deltas(1), TitleSat, TitleLight + 6 + ColorLightAdjust)})
                 Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL(ColorHue + Deltas(2), TitleSat, TitleLight + ColorLightAdjust)})
-                FrmMain.PanTitle.Background = Brush
-                FrmMain.PanTitle.Background.Freeze()
+                FrmMain.TitleBackdrop.Background = Brush
+                FrmMain.TitleBackdrop.Background.Freeze()
             Else
                 'PCL 浅色标题栏：与官方 2.99.2.0 的 ThemeRefreshMain 使用同一组 FromHSL2 渐变。
                 If ThemeNow = 5 Then
@@ -630,8 +634,8 @@ Friend Module ModTheme
                     Brush.GradientStops.Add(New GradientStop With {.Offset = 0.67, .Color = New MyColor().FromHSL2(ColorHue + 7, ColorSat, 47 + ColorLightAdjust)})
                     Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + 21, ColorSat, 53 + ColorLightAdjust)})
                 End If
-                FrmMain.PanTitle.Background = Brush
-                FrmMain.PanTitle.Background.Freeze()
+                FrmMain.TitleBackdrop.Background = Brush
+                FrmMain.TitleBackdrop.Background.Freeze()
             End If
             '主题配图只属于随程序打包的 5~13、42；DPCL 的纯色高对比度、定制主题和未定义编号不加载不存在的图片。
             '与官方一样，图源为空时显式清空，避免从带图主题切走以后残留上一张。
@@ -649,7 +653,7 @@ Friend Module ModTheme
             Next
             '主页面背景：高对比度忽略「彩色背景」开关，彩色渐变会破坏对比度
             If IsHighContrast Then
-                FrmMain.PanForm.Background = New MyColor(0, 0, 0)
+                FrmMain.Backdrop.Background = New MyColor(0, 0, 0)
             ElseIf Settings.Get(Of Boolean)("UiBackgroundColorful") Then
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0.1, 1), .StartPoint = New Point(0.9, 0)}
                 If IsDarkMode Then
@@ -662,17 +666,18 @@ Friend Module ModTheme
                     Brush.GradientStops.Add(New GradientStop With {.Offset = 0.4, .Color = New MyColor().FromHSL2(ColorHue, ColorSat * 0.8, 91)})
                     Brush.GradientStops.Add(New GradientStop With {.Offset = 1.1, .Color = New MyColor().FromHSL2(ColorHue + 15, ColorSat * 0.8, 91)})
                 End If
-                FrmMain.PanForm.Background = Brush
+                FrmMain.Backdrop.Background = Brush
             Else
                 If IsDarkMode Then
                     '深色：内容区直接用最深层
-                    FrmMain.PanForm.Background = New MyColor().FromHSL(ColorHue, 24, 12)
+                    FrmMain.Backdrop.Background = New MyColor().FromHSL(ColorHue, 24, 12)
                 Else
                     '浅色：原版用的就是固定灰白，不跟色相走
-                    FrmMain.PanForm.Background = New MyColor(245, 245, 245)
+                    FrmMain.Backdrop.Background = New MyColor(245, 245, 245)
                 End If
             End If
-            FrmMain.PanForm.Background.Freeze()
+            FrmMain.Backdrop.Background.Freeze()
+            FrmMain.UpdateLauncherOpacity()
             '颜色刷新管不到非依赖属性的东西（图标、布局尺寸），需要它们跟随外观时，
             '在 ApplyAppearance 里主动推一次，不要指望 ThemeRefresh 顺手带上。
         End Sub)

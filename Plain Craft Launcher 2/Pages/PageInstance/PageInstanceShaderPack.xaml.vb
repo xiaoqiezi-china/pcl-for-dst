@@ -23,6 +23,10 @@ Public Class PageInstanceShaderPack
         BtnSelectDisable.Logo = Logo.IconButtonStop
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
+        '筛选标签没有图标，收紧文字左右留白，和模组管理页保持一致
+        For Each Btn As MyRadioButton In PanFilter.Children
+            Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
+        Next
         RefreshList()
     End Sub
 
@@ -69,6 +73,9 @@ Public Class PageInstanceShaderPack
     Private Sub RefreshList()
         If PanList Is Nothing Then Return
         PanList.Children.Clear()
+        AllItems.Clear()
+        ShownItems.Clear()
+        UpdateFilterCounts(0, 0, 0)
         Dim Folder As String = PackFolder
         If Folder = "" Then
             PanList.Children.Add(EmptyHint("还没有选择版本，无法读取光影包。"))
@@ -162,6 +169,8 @@ Public Class PageInstanceShaderPack
         If PanList Is Nothing Then Return
         PanList.Children.Clear()
         If AllItems.Count = 0 Then
+            ShownItems.Clear()
+            UpdateFilterCounts(0, 0, 0)
             PanList.Children.Add(EmptyHint("还没有光影包。把 .zip 文件或光影包文件夹放进 " & CurrentFolder & " 即可。"))
             Return
         End If
@@ -172,15 +181,21 @@ Public Class PageInstanceShaderPack
         If BtnFilterDisabled IsNot Nothing AndAlso BtnFilterDisabled.Checked Then Mode = 2
 
         Dim Shown As New List(Of ShaderPackItem)
+        Dim TotalCount As Integer = 0
+        Dim EnabledCount As Integer = 0
+        Dim DisabledCount As Integer = 0
         For Each Item In AllItems
             If Keyword <> "" AndAlso
                Item.DisplayName.IndexOf(Keyword, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
+            TotalCount += 1
+            If Item.IsEnabled Then EnabledCount += 1 Else DisabledCount += 1
             Select Case Mode
                 Case 1 : If Not Item.IsEnabled Then Continue For
                 Case 2 : If Item.IsEnabled Then Continue For
             End Select
             Shown.Add(Item)
         Next
+        UpdateFilterCounts(TotalCount, EnabledCount, DisabledCount)
 
         ShownItems = Shown
         If Shown.Count = 0 Then
@@ -205,11 +220,17 @@ Public Class PageInstanceShaderPack
         RefreshSelectBar()
     End Sub
 
+    Private Sub UpdateFilterCounts(TotalCount As Integer, EnabledCount As Integer, DisabledCount As Integer)
+        BtnFilterAll.Text = $"全部 ({TotalCount})"
+        BtnFilterEnabled.Text = $"已启用 ({EnabledCount})"
+        BtnFilterDisabled.Text = $"未启用 ({DisabledCount})"
+    End Sub
+
 #Region "多选"
 
     Private Sub ToggleSelect(Entry As ShaderPackItem)
         If Not SelectedPaths.Remove(Entry.PackPath) Then SelectedPaths.Add(Entry.PackPath)
-        ApplyFilter()
+        SyncCheckedState()
     End Sub
 
     Private Sub ChangeAllSelected(ShouldSelect As Boolean)
@@ -219,7 +240,18 @@ Public Class PageInstanceShaderPack
                 SelectedPaths.Add(Item.PackPath)
             Next
         End If
-        ApplyFilter()
+        SyncCheckedState()
+    End Sub
+
+    ''' <summary>保留重复使用的列表行，仅更新 Checked，播放在模组管理里已有的选中标识动画。</summary>
+    Private Sub SyncCheckedState()
+        If PanList Is Nothing Then Return
+        For Each Row As MyLocalModItem In PanList.Children.OfType(Of MyLocalModItem)()
+            Dim PackPath As String = TryCast(Row.Tag, String)
+            If PackPath Is Nothing Then Continue For
+            Row.Checked = SelectedPaths.Contains(PackPath)
+        Next
+        RefreshSelectBar()
     End Sub
 
     Private Sub RefreshSelectBar()
@@ -311,6 +343,7 @@ Public Class PageInstanceShaderPack
         Buttons.Add(BtnDelete)
         '直接复用模组管理的列表项控件
         Dim Item As New MyLocalModItem With {
+            .Tag = Entry.PackPath,
             .Title = Entry.DisplayName,
             .Description = String.Join(" · ", Parts),
             .ItemIsEnabled = Entry.IsEnabled,

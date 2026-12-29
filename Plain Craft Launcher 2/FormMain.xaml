@@ -42,7 +42,7 @@
         <Rectangle Panel.ZIndex="100" x:Name="ResizerRT" HorizontalAlignment="Right" Stroke="{x:Null}" Width="13" StrokeThickness="0.0001" VerticalAlignment="Top" Height="13" Cursor="SizeNESW">
             <Rectangle.Fill><SolidColorBrush Color="Transparent" /></Rectangle.Fill>
         </Rectangle>
-        <Border Margin="0" CornerRadius="20" x:Name="BorderForm" BorderBrush="{DynamicResource ColorBrushWindowBorder}" BorderThickness="1" Background="{DynamicResource ColorBrush8}">
+        <Border Margin="0" CornerRadius="20" x:Name="BorderForm" BorderBrush="{DynamicResource ColorBrushWindowBorder}" BorderThickness="1" Background="{x:Null}">
             <Grid x:Name="PanForm" SnapsToDevicePixels="False" UseLayoutRounding="False">
                 <Grid.Clip>
                     <RectangleGeometry x:Name="RectForm" RadiusX="19" RadiusY="19" />
@@ -51,11 +51,13 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition />
                 </Grid.RowDefinitions>
+                <Border x:Name="Backdrop" Grid.RowSpan="2" Background="{DynamicResource ColorBrush8}" IsHitTestVisible="False" />
                 <Canvas x:Name="ImgBack" IsHitTestVisible="False" Grid.Row="1" RenderOptions.BitmapScalingMode="LowQuality"
                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
-                <Grid x:Name="PanTitle" Height="52" Background="{DynamicResource ColorBrush8}">
-                    <Border VerticalAlignment="Bottom" Height="1" Background="{DynamicResource ColorBrushBorder}" IsHitTestVisible="False" />
-                    <local:MyImage x:Name="ImgTitle" IsHitTestVisible="False" Stretch="UniformToFill" IsEnabled="False" RenderOptions.BitmapScalingMode="LowQuality" />
+                <Border x:Name="TitleBackdrop" Grid.Row="0" Background="{DynamicResource ColorBrush8}" IsHitTestVisible="False" />
+                <Border x:Name="TitleDivider" Grid.Row="0" VerticalAlignment="Bottom" Height="1" Background="{DynamicResource ColorBrushBorder}" IsHitTestVisible="False" />
+                <local:MyImage x:Name="ImgTitle" Grid.Row="0" IsHitTestVisible="False" Stretch="UniformToFill" IsEnabled="False" RenderOptions.BitmapScalingMode="LowQuality" />
+                <Grid x:Name="PanTitle" Height="52" Background="Transparent">
                     <local:MyIconButton x:Name="BtnTitleClose" HorizontalAlignment="Right" Height="30" VerticalAlignment="Center" Width="30" Margin="0,0,10,0" Theme="White" 
                                        LogoScale="0.72" Logo="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                     <local:MyIconButton x:Name="BtnTitleMin" HorizontalAlignment="Right" Height="30" VerticalAlignment="Center" Width="30" Margin="0,0,44,0" Theme="White" 
@@ -90,7 +92,7 @@
                         <TextBlock SnapsToDevicePixels="False" IsHitTestVisible="False" Name="LabTitleInner" VerticalAlignment="Center" Margin="47,1,60,0" HorizontalAlignment="Left" Foreground="{DynamicResource ColorBrushTitleIcon}" FontSize="15" />
                     </Grid>
                 </Grid>
-                <Grid Grid.Row="1">
+                <Grid x:Name="PanBody" Grid.Row="1">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition x:Name="ColRail" Width="68" />
                         <ColumnDefinition Width="1*" />
@@ -151,7 +153,7 @@
                 </Grid>
                 <!-- 提示层挂在整窗而非左侧栏内容列，Indra 下负左边距动画才能贴齐窗口左边 -->
                 <StackPanel x:Name="PanHint" IsHitTestVisible="False" UseLayoutRounding="True" SnapsToDevicePixels="True" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="0,0,0,20" Grid.RowSpan="2" />
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Grid.Row="1" Margin="15">
+                <StackPanel x:Name="PanExtra" HorizontalAlignment="Right" VerticalAlignment="Bottom" Grid.Row="1" Margin="15">
                     <local:MyExtraButton x:Name="BtnExtraOfflineHelp" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="常规模式说明"
                                        Text="?" />
                     <local:MyExtraButton x:Name="BtnExtraBack" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="返回顶部" Visibility="Collapsed"

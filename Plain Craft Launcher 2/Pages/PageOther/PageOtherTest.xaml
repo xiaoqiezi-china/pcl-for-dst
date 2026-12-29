@@ -128,6 +128,7 @@
         <sys:String x:Key="OverlayHelpLogo">M12,2 C6.48,2 2,6.48 2,12 C2,19.52 6.48,24 12,24 C17.52,24 22,19.52 22,12 C22,6.48 17.52,2 12,2 Z M12,20 C7.59,20 4,16.41 4,12 C4,7.59 7.59,4 12,4 C16.41,4 20,7.59 20,12 C20,16.41 16.41,20 12,20 Z M12,6 C9.79,6 8,7.79 8,10 L10,10 C10,8.9 10.9,8 12,8 C13.1,8 14,8.9 14,10 C14,12 11,11.75 11,15 L13,15 C13,12.75 16,12.5 16,10 C16,7.79 14.21,6 12,6 Z M11,17 L13,17 L13,19 L11,19 Z</sys:String>
     </local:MyPageRight.Resources>
 
+    <Grid x:Name="PanOtherTestRoot">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <Grid Margin="25,15,25,15">
             <Grid.ColumnDefinitions>
@@ -238,21 +239,17 @@
                 </Grid>
             </local:MyCard>
 
-            <!-- 下载器：输入直链，交给多线程下载引擎 -->
+            <!-- 下载器：按下后打开任务配置面板，再把配置交给多线程下载引擎 -->
             <local:MyCard x:Name="CardDl" Grid.Row="1" Grid.Column="0" Margin="0,0,0,14" Title="下载器" UseAnimation="False">
                 <StackPanel Margin="18,34,18,16">
-                    <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
-                               Text="用多线程下载任意直链文件，进度会进入右下角任务列表。" />
-                    <local:MyTextBox x:Name="TextDlUrl" Margin="0,12,0,0" Height="32" MaxHeight="32"
-                                     HintText="粘贴 https:// 开头的下载直链" />
                     <WrapPanel>
-                        <local:MyButton x:Name="BtnDlStart" MinWidth="88" Height="32" Margin="0,8,8,0"
-                                        Text="开始下载" ColorType="Highlight" />
+                        <local:MyButton x:Name="BtnDlStart" MinWidth="108" Height="32" Margin="0,8,8,0"
+                                        Text="创建下载任务" ColorType="Highlight" />
                         <local:MyButton x:Name="BtnDlFolder" MinWidth="106" Height="32" Margin="0,8,0,0"
                                         Text="下载文件夹" ToolTip="打开下载文件所在目录" />
                     </WrapPanel>
                     <TextBlock x:Name="LabDlState" Margin="0,8,0,0" FontSize="11.5" Opacity="0.65"
-                               TextWrapping="Wrap" Text="等待输入下载地址。" />
+                               TextWrapping="Wrap" Text="暂无下载任务。" />
                 </StackPanel>
             </local:MyCard>
             <!-- DeepseekCE：Deepseek 桌面客户端的内置安装入口，同时也是「询问 AI」的被调用方。
@@ -426,6 +423,8 @@
                         <TextBlock x:Name="LabI18nVersion" Grid.Column="1" Margin="8,0,0,0" FontSize="11"
                                    MaxWidth="112" TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Bottom" Text="" />
                     </Grid>
+                    <TextBlock Margin="0,16,0,0" FontSize="11.5" Opacity="0.55" TextWrapping="Wrap"
+                               Text="可在版本设置中一键使用,无需填写参数" />
                 </StackPanel>
             </local:MyCard>
 
@@ -454,4 +453,155 @@
 
         </Grid>
     </local:MyScrollViewer>
+
+    <!-- 下载任务配置框：直接挂在本页的覆盖层里，不进入全局弹窗队列，
+         因此不会被「个性化 → 弹窗模式」里的无弹窗策略拦截。 -->
+    <Grid x:Name="PanDlTaskDialog" Visibility="Collapsed" Background="#66000000">
+        <Border x:Name="DlTaskDialogBorder" Width="610" MaxHeight="540"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                CornerRadius="12" Background="{DynamicResource ColorBrushCard}"
+                BorderThickness="1" BorderBrush="{DynamicResource ColorBrushBorder}"
+                RenderTransformOrigin="0.5,0.5">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="DlTaskDialogTransform" Y="18" />
+            </Border.RenderTransform>
+            <Border.Effect>
+                <DropShadowEffect Color="{DynamicResource ColorObject1}" BlurRadius="24"
+                                  ShadowDepth="5" Opacity="0.35" RenderingBias="Performance" />
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="22,15,14,8">
+                    <TextBlock Text="创建下载任务" FontSize="19" FontWeight="Bold"
+                               VerticalAlignment="Center" />
+                    <local:MyIconButton x:Name="BtnDlTaskClose" Width="28" Height="28"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        LogoScale="0.72" ToolTip="关闭" />
+                </Grid>
+
+                <local:MyScrollViewer Grid.Row="1" Margin="22,2,22,0"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,3,0">
+                        <TextBlock Text="下载链接" Margin="0,4,0,5" FontSize="12" Opacity="0.7" />
+                        <local:MyTextBox x:Name="TextDlTaskUrl" Height="34" MaxHeight="34"
+                                         MaxLength="4000"
+                                         HintText="粘贴 http:// 或 https:// 开头的下载直链" />
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LabDlTaskPing" VerticalAlignment="Center"
+                                       FontSize="11.5" Opacity="0.7"
+                                       Text="输入链接后自动检测连通性" />
+                            <local:MyButton x:Name="BtnDlTaskPing" Grid.Column="1" MinWidth="72"
+                                            Height="26" Padding="8,0" Text="重新检测"
+                                            ToolTip="使用当前链接和请求头检测能否访问" />
+                        </Grid>
+
+                        <TextBlock Text="文件保存位置" Margin="0,12,0,5" FontSize="12" Opacity="0.7" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <local:MyTextBox x:Name="TextDlTaskFolder" Height="34" MaxHeight="34"
+                                             MaxLength="4000" HintText="选择文件保存目录" />
+                            <local:MyButton x:Name="BtnDlTaskFolderPick" Grid.Column="1"
+                                            MinWidth="58" Height="34" Margin="8,0,0,0"
+                                            Text="选择" ToolTip="选择文件保存目录" />
+                        </Grid>
+
+                        <TextBlock Text="文件名" Margin="0,12,0,5" FontSize="12" Opacity="0.7" />
+                        <local:MyTextBox x:Name="TextDlTaskFileName" Height="34" MaxHeight="34"
+                                         MaxLength="255" HintText="自动从下载链接提取" />
+
+                        <Border x:Name="BtnDlTaskAdvanced" Margin="0,14,0,0" Height="34"
+                                CornerRadius="8" Background="{DynamicResource ColorBrushGray8}"
+                                Cursor="Hand" ToolTip="展开请求头、限速与线程数设置">
+                            <Grid Margin="11,0,11,0">
+                                <TextBlock Text="高级设置" FontSize="12.5" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" />
+                                <Path x:Name="PathDlTaskAdvanced" HorizontalAlignment="Right"
+                                      VerticalAlignment="Center" Width="11" Height="8"
+                                      Stretch="Uniform" Fill="{DynamicResource ColorBrushGray2}"
+                                      RenderTransformOrigin="0.5,0.5"
+                                      Data="M2,4 L0,6 L10,16 L20,6 L18,4 L10,12 Z" />
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="PanDlTaskAdvanced" Visibility="Collapsed"
+                                Margin="0,8,0,0" Padding="12,10,12,12" CornerRadius="8"
+                                BorderThickness="1" BorderBrush="{DynamicResource ColorBrushBorder}"
+                                Background="{DynamicResource ColorBrushGray8}">
+                            <StackPanel>
+                                <TextBlock Text="请求头" FontSize="12" FontWeight="SemiBold" />
+                                <TextBlock Text="每行一个，格式为「名称: 值」，例如 Referer: https://example.com/"
+                                           Margin="0,3,0,5" FontSize="11" Opacity="0.55"
+                                           TextWrapping="Wrap" />
+                                <local:MyTextBox x:Name="TextDlTaskHeaders" Height="76" MinHeight="76"
+                                                 MaxHeight="76" AcceptsReturn="True" TextWrapping="Wrap"
+                                                 VerticalContentAlignment="Top"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 Padding="5,6,5,6" MaxLength="4000"
+                                                 HintText="Referer: https://example.com/&#x0a;Authorization: Bearer xxx" />
+                                <TextBlock x:Name="LabDlTaskHeaderError" Visibility="Collapsed"
+                                           Margin="0,3,0,0" FontSize="11"
+                                           Foreground="{DynamicResource ColorBrushRedLight}"
+                                           TextWrapping="Wrap" />
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="1*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="限速（KB/s）" FontSize="12" FontWeight="SemiBold" />
+                                        <local:MyTextBox x:Name="TextDlTaskSpeed" Height="30" MaxHeight="30"
+                                                         Margin="0,5,0,0" MaxLength="12"
+                                                         HintText="留空跟随全局" />
+                                        <TextBlock Text="留空跟随全局限速" Margin="0,3,0,0"
+                                                   FontSize="10.5" Opacity="0.5" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="下载线程数" FontSize="12" FontWeight="SemiBold" />
+                                        <local:MyTextBox x:Name="TextDlTaskThreads" Height="30" MaxHeight="30"
+                                                         Margin="0,5,0,0" MaxLength="3"
+                                                         HintText="1–256" />
+                                        <TextBlock Text="1–256，留空跟随全局设置" Margin="0,3,0,0"
+                                                   FontSize="10.5" Opacity="0.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </local:MyScrollViewer>
+
+                <Grid Grid.Row="2" Margin="22,12,22,18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LabDlTaskError" VerticalAlignment="Center"
+                               Margin="0,0,12,0" FontSize="11.5"
+                               Foreground="{DynamicResource ColorBrushRedLight}"
+                               TextWrapping="Wrap" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <local:MyButton x:Name="BtnDlTaskCancel" MinWidth="72" Height="32"
+                                        Margin="0,0,8,0" Text="取消" />
+                        <local:MyButton x:Name="BtnDlTaskCreate" MinWidth="88" Height="32"
+                                        Text="创建任务" ColorType="Highlight" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+    </Grid>
 </local:MyPageRight>

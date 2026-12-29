@@ -27,6 +27,10 @@ Public Class PageInstanceSaves
         '多选条用 PCL 自带的图标，和模组管理保持一致
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
+        '筛选标签没有图标，收紧文字左右留白，和模组管理页保持一致
+        For Each Btn As MyRadioButton In PanFilter.Children
+            Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
+        Next
         RefreshSaves()
     End Sub
 
@@ -35,6 +39,9 @@ Public Class PageInstanceSaves
         Dim Root As String = SaveRoot
         CurrentRoot = Root
         PanSaves.Children.Clear()
+        AllSaves.Clear()
+        ShownSaves.Clear()
+        UpdateFilterCounts(0, 0, 0)
         If Root = "" Then
             PanSaves.Children.Add(EmptyHint("请先选择一个版本"))
             Return
@@ -86,7 +93,11 @@ Public Class PageInstanceSaves
     Private Sub ApplyFilter()
         If PanSaves Is Nothing Then Return
         PanSaves.Children.Clear()
-        If AllSaves.Count = 0 Then Return
+        If AllSaves.Count = 0 Then
+            ShownSaves.Clear()
+            UpdateFilterCounts(0, 0, 0)
+            Return
+        End If
 
         Dim Keyword As String = If(SearchBox Is Nothing, "", SearchBox.Text.Trim())
         Dim WithIcon As Integer = 0 '0=全部 1=有图标 2=无图标
@@ -94,17 +105,21 @@ Public Class PageInstanceSaves
         If BtnFilterDisabled IsNot Nothing AndAlso BtnFilterDisabled.Checked Then WithIcon = 2
 
         Dim Shown As New List(Of String)
+        Dim TotalCount As Integer = 0
+        Dim WithIconCount As Integer = 0
+        Dim WithoutIconCount As Integer = 0
         For Each SaveDir In AllSaves
             Dim Name As String = PathUtils.GetLastPart(SaveDir)
             If Keyword <> "" AndAlso
                Name.IndexOf(Keyword, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
-            If WithIcon <> 0 Then
-                Dim HasIcon As Boolean = FileUtils.Exists(SaveDir & "\icon.png")
-                If WithIcon = 1 AndAlso Not HasIcon Then Continue For
-                If WithIcon = 2 AndAlso HasIcon Then Continue For
-            End If
+            TotalCount += 1
+            Dim HasIcon As Boolean = FileUtils.Exists(SaveDir & "\icon.png")
+            If HasIcon Then WithIconCount += 1 Else WithoutIconCount += 1
+            If WithIcon = 1 AndAlso Not HasIcon Then Continue For
+            If WithIcon = 2 AndAlso HasIcon Then Continue For
             Shown.Add(SaveDir)
         Next
+        UpdateFilterCounts(TotalCount, WithIconCount, WithoutIconCount)
 
         ShownSaves = Shown
         If Shown.Count = 0 Then
@@ -118,11 +133,17 @@ Public Class PageInstanceSaves
         RefreshSelectBar()
     End Sub
 
+    Private Sub UpdateFilterCounts(TotalCount As Integer, WithIconCount As Integer, WithoutIconCount As Integer)
+        BtnFilterAll.Text = $"全部 ({TotalCount})"
+        BtnFilterEnabled.Text = $"有图标 ({WithIconCount})"
+        BtnFilterDisabled.Text = $"无图标 ({WithoutIconCount})"
+    End Sub
+
 #Region "多选"
 
     Private Sub ToggleSelect(SaveDir As String)
         If Not SelectedPaths.Remove(SaveDir) Then SelectedPaths.Add(SaveDir)
-        ApplyFilter()
+        SyncCheckedState()
     End Sub
 
     Private Sub ChangeAllSelected(ShouldSelect As Boolean)
@@ -132,7 +153,18 @@ Public Class PageInstanceSaves
                 SelectedPaths.Add(S)
             Next
         End If
-        ApplyFilter()
+        SyncCheckedState()
+    End Sub
+
+    ''' <summary>不重建列表，只同步现有行的选中状态，让左侧标识走 MyLocalModItem 自带的选中动画。</summary>
+    Private Sub SyncCheckedState()
+        If PanSaves Is Nothing Then Return
+        For Each Row As MyLocalModItem In PanSaves.Children.OfType(Of MyLocalModItem)()
+            Dim SaveDir As String = TryCast(Row.Tag, String)
+            If SaveDir Is Nothing Then Continue For
+            Row.Checked = SelectedPaths.Contains(SaveDir)
+        Next
+        RefreshSelectBar()
     End Sub
 
     Private Sub RefreshSelectBar()
@@ -213,6 +245,7 @@ Public Class PageInstanceSaves
         Dim Name As String = PathUtils.GetLastPart(SaveDir)
         '直接复用模组管理的列表项控件：选中竖条、悬停与点击动画全部继承
         Dim Item As New MyLocalModItem With {
+            .Tag = SaveDir,
             .Title = Name,
             .Description = "正在读取……",
             .ItemIsEnabled = True,

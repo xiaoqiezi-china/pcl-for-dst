@@ -38,30 +38,9 @@ Friend Module DstUpdate
 
 #Region "版本号"
 
-    ''' <summary>把 "0.0.2" / "v0.0.2" / "2.99.0.0" 这类字符串转成可比较的数字数组。</summary>
-    Private Function VersionParts(Version As String) As Integer()
-        Dim Clean As String = If(Version, "").Trim().TrimStart("v"c, "V"c)
-        Dim Result As New List(Of Integer)
-        For Each Seg In Clean.Split("."c, "-"c, "+"c)
-            Dim N As Integer
-            If Integer.TryParse(Seg, N) Then Result.Add(N)
-        Next
-        If Result.Count = 0 Then Return New Integer() {}
-        Return Result.ToArray()
-    End Function
-
-    ''' <summary>返回值 &gt; 0 表示 Remote 更新。无法比较时返回 0 并把 CompareOk 置 False。</summary>
+    ''' <summary>返回值 &gt; 0 表示 Remote 更新；规则与发布策略的版本排序一致。</summary>
     Public Function CompareVersion(Remote As String, Local As String) As Integer
-        Dim A As Integer() = VersionParts(Remote)
-        Dim B As Integer() = VersionParts(Local)
-        If A.Length = 0 OrElse B.Length = 0 Then Return 0
-        Dim Len As Integer = Math.Max(A.Length, B.Length)
-        For i = 0 To Len - 1
-            Dim X As Integer = If(i < A.Length, A(i), 0)
-            Dim Y As Integer = If(i < B.Length, B(i), 0)
-            If X <> Y Then Return If(X > Y, 1, -1)
-        Next
-        Return 0
+        Return DstReleasePolicy.CompareVersions(Remote, Local)
     End Function
 
 #End Region
@@ -102,8 +81,10 @@ Friend Module DstUpdate
     ''' </summary>
     Public Function SyncCredentials() As Boolean
         Try
+            Dim Context As DstBotCallContext = DstBot.CaptureCallContext()
             Dim Vars As JObject = FetchVars()
             If Vars Is Nothing OrElse Vars.Count = 0 Then Return False
+            If Not DstBot.IsCallContextCurrent(Context) Then Return False
             If Not ApplySyncedCredentials(Vars) Then Return False
             Logger.Info("已从预设服务器同步凭据")
             Return True
@@ -216,6 +197,33 @@ Friend Module DstUpdate
 #End Region
 
 #Region "更新检查"
+    ''' <summary>0 = 仅正式版；1 = 尝鲜预览版（同时包含预发布 Release）。</summary>
+    Private Function LauncherUpdateIncludesPreview() As Boolean
+        Return Settings.Get(Of Integer)("SystemSystemUpdate") = 1
+    End Function
+
+    ''' <summary>
+    ''' 自动更新后二进制常量仍只有核心版本号，无法区分同一核心的预览版。
+    ''' 保存的发布标签与当前核心一致时，以它作为本次版本比较基准。
+    ''' </summary>
+    Private Function CurrentInstalledReleaseVersion() As String
+        Try
+            Dim Saved As String = Settings.Get(Of String)("SystemInstalledReleaseVersion").Trim().TrimStart("v"c, "V"c)
+            If Saved <> "" Then
+                Dim Tag As DstReleaseTagInfo = DstReleasePolicy.ParseTag(Saved)
+                If Tag.Valid AndAlso String.Equals(Tag.CoreVersion, VersionBaseName, StringComparison.Ordinal) Then Return Saved
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "读取已安装更新版本失败")
+        End Try
+        Return VersionBaseName
+    End Function
+
+    ''' <summary>按当前更新通道读取目标 Release，检查与下载必须使用同一通道。</summary>
+    Private Function FetchLauncherUpdate() As ReleaseInfo
+        Return ModUpdateSource.FetchLatest(IncludePreview:=LauncherUpdateIncludesPreview())
+    End Function
+
     ''' <summary>检查启动器更新（工作线程取数据，回调在 UI 线程）。</summary>
     Public Sub CheckLauncherUpdate(OnDone As Action(Of DstUpdateInfo))
         '启动公告、自动检查和手动点击可能同时发生。只让一个请求真正访问 GitHub，
@@ -233,7 +241,7 @@ Friend Module DstUpdate
         RunInThread(
         Sub()
             Dim Info As New DstUpdateInfo
-            '预设服务只补充重大更新标记和凭据，最多等一小段时间；它的在线状态绝不能拖住 GitHub 更新检查。
+            '预设服务只补充凭据与公告；它的在线状态不能拖住 GitHub 更新检查。
             Dim VarsTask = Threading.Tasks.Task.Run(
                 Function()
                     Try
@@ -249,7 +257,7 @@ Friend Module DstUpdate
                 '版本与下载地址一律来自 GitHub Release，
                 '不再依赖预设服务器：那个地址是用户可选的第三方，
                 '让它决定装哪个启动器风险太大。
-                Dim Release As ReleaseInfo = ModUpdateSource.FetchLatest()
+                Dim Release As ReleaseInfo = FetchLauncherUpdate()
                 If Release.Ok Then
                     Info.RemoteVersion = Release.Version
                     Info.Notes = NormalizeAnnounce(Release.Notes)
@@ -257,10 +265,7 @@ Friend Module DstUpdate
                     Info.Err = Release.Err
                 End If
                 Dim Vars As JObject = Nothing
-                Dim NeedsCriticalFlag As Boolean = Settings.Get(Of Integer)("SystemSystemUpdate") = 2
                 If VarsTask.IsCompleted Then
-                    Vars = VarsTask.Result
-                ElseIf NeedsCriticalFlag AndAlso VarsTask.Wait(4000) Then
                     Vars = VarsTask.Result
                 Else
                     Logger.Info("预设服务尚未响应，本次启动器更新检查立即继续，不等待其补充信息")
@@ -273,7 +278,7 @@ Friend Module DstUpdate
                 If Info.RemoteVersion = "" Then
                     If Info.Err = "" Then Info.Err = "没有获取到版本号"
                 Else
-                    Dim Cmp As Integer = CompareVersion(Info.RemoteVersion, VersionBaseName)
+                    Dim Cmp As Integer = CompareVersion(Info.RemoteVersion, CurrentInstalledReleaseVersion())
                     Info.HasNew = Cmp > 0
                 End If
             Catch ex As Exception
@@ -323,17 +328,21 @@ Friend Module DstUpdate
     End Sub
 
     ''' <summary>
-    ''' 每次启动时的自动检查。按设置 SystemSystemUpdate 决定行为：
-    ''' 0 自动下载 / 1 提示 / 2 仅重大更新提示 / 3 关闭。
+    ''' 每次启动时的自动检查：按更新通道选择正式版或尝鲜预览版，发现新版本自动后台下载。
     ''' 检查失败的静默处理，不打扰用户。
     ''' </summary>
     Public Sub AutoCheckOnStartup()
-        Dim Mode As Integer = Settings.Get(Of Integer)("SystemSystemUpdate")
-        If Mode >= 3 Then
-            Logger.Info("启动器更新：已按设置关闭自动检查")
+        Dim RollbackMarker As String = PathExe & ".update-rollback"
+        If FileUtils.Exists(RollbackMarker) Then
+            Try
+                FileUtils.Delete(RollbackMarker)
+            Catch ex As Exception
+                Logger.Warn(ex, "清理更新回滚标记失败")
+            End Try
+            Logger.Warn("上次自动更新失败并已回滚到旧版本，本次启动跳过自动更新以避免循环")
             Return
         End If
-        Logger.Info($"启动器更新：开始自动检查（模式 {Mode}）")
+        Logger.Info($"启动器更新：开始自动检查（通道={If(LauncherUpdateIncludesPreview(), "尝鲜预览版", "仅正式版")}）")
         CheckLauncherUpdate(
         Sub(Info)
             If Info.Err <> "" Then
@@ -345,29 +354,9 @@ Friend Module DstUpdate
                 Return
             End If
             Logger.Info($"启动器更新：发现新版本 {Info.RemoteVersion}（重大={Info.Critical}）")
-            Select Case Mode
-                Case 0 '自动下载
-                    Hint($"发现新版本 {Info.RemoteVersion}，正在后台下载……", HintType.Blue)
-                    DownloadLauncherUpdate(Info.RemoteVersion)
-                Case 1 '提示
-                    ShowPrompt(Info)
-                Case 2 '仅重大更新
-                    If Info.Critical Then
-                        ShowPrompt(Info)
-                    Else
-                        Logger.Info("启动器更新：非重大更新，按设置不提示")
-                    End If
-            End Select
-        End Sub)
-    End Sub
-
-    Private Sub ShowPrompt(Info As DstUpdateInfo)
-        Dim Text As String = $"当前版本：{VersionDisplay}" & vbCrLf &
-                             $"服务器版本：{Info.RemoteVersion}" & vbCrLf & vbCrLf &
-                             If(Info.Notes = "", If(Info.Announce = "", "（未提供更新说明）", Info.Announce), Info.Notes)
-        If MyMsgBox(Text, "发现新版本", "下载并安装", "稍后再说") = 1 Then
+            Hint($"发现新版本 {Info.RemoteVersion}，正在后台下载……", HintType.Blue)
             DownloadLauncherUpdate(Info.RemoteVersion)
-        End If
+        End Sub)
     End Sub
 
 #End Region
@@ -402,9 +391,16 @@ Friend Module DstUpdate
         RunInThread(
         Sub()
             Try
-                Dim Release As ReleaseInfo = ModUpdateSource.FetchLatest()
+                Dim Release As ReleaseInfo = FetchLauncherUpdate()
                 If Not Release.Ok Then Throw New Exception(If(Release.Err = "", "没有取到版本信息", Release.Err))
-                If CompareVersion(Release.Version, VersionBaseName) <= 0 Then
+                If RemoteVersion <> "" AndAlso
+                   Not String.Equals(Release.Version, RemoteVersion.TrimStart("v"c, "V"c), StringComparison.OrdinalIgnoreCase) Then
+                    FinishLauncherUpdateDownload()
+                    RunInUi(Sub() Hint($"更新版本已从 {RemoteVersion} 变为 {Release.Version}，请重新检查更新后再确认", HintType.Blue))
+                    Return
+                End If
+                Dim CurrentVersion As String = CurrentInstalledReleaseVersion()
+                If CompareVersion(Release.Version, CurrentVersion) <= 0 Then
                     FinishLauncherUpdateDownload()
                     RunInUi(Sub() Hint("当前已经是最新版本", HintType.Green, False))
                     Return
@@ -418,6 +414,13 @@ Friend Module DstUpdate
                                     OpenWebsite(ModUpdateSource.ReleasesPage)
                                 End If
                             End Sub)
+                    Return
+                End If
+                Dim Decision As String = DstReleasePolicy.ValidateDownloadDecision(
+                    RemoteVersion, Release.Version, CurrentVersion, Release.AssetSha256)
+                If Decision <> "" Then
+                    FinishLauncherUpdateDownload()
+                    RunInUi(Sub() Hint(Decision, HintType.Red))
                     Return
                 End If
                 '文件名带上时间戳与随机后缀：PCL 的下载任务会按路径复用可续传的旧文件，
@@ -441,19 +444,14 @@ Friend Module DstUpdate
                         '关键一步：用 Release 声明的 SHA-256 校验内容。
                         '前面只看了文件头 4 个字节，任何 1MB 以上的 PE 都能通过，
                         '而下载会经过第三方镜像，没有摘要就等于信任链断了。
-                        If Release.AssetSha256 <> "" Then
-                            Dim Actual As String = ModUpdateSource.GetFileSha256(LocalFile)
-                            If Not String.Equals(Actual, Release.AssetSha256, StringComparison.OrdinalIgnoreCase) Then
-                                Logger.Warn($"更新包校验失败：期望 {Release.AssetSha256}，实际 {Actual}")
-                                Throw New Exception("更新包校验失败，文件可能已损坏或被篡改，请到发布页手动下载")
-                            End If
-                            Logger.Info($"更新包 SHA-256 校验通过：{Actual}")
-                        Else
-                            '稳定更新会经过第三方镜像；没有发布摘要就无法建立完整性信任链，必须拒绝自动安装。
-                            Throw New Exception("该 Release 没有提供 SHA-256 摘要，已拒绝自动安装；请到发布页手动下载")
+                        Dim Actual As String = ModUpdateSource.GetFileSha256(LocalFile)
+                        If Not String.Equals(Actual, Release.AssetSha256, StringComparison.OrdinalIgnoreCase) Then
+                            Logger.Warn($"更新包校验失败：期望 {Release.AssetSha256}，实际 {Actual}")
+                            Throw New Exception("更新包校验失败，文件可能已损坏或被篡改，请到发布页手动下载")
                         End If
+                        Logger.Info($"更新包 SHA-256 校验通过：{Actual}")
                         '等安装确认真正返回后，LoaderCombo 才会进入 Finished 并释放“更新处理中”锁。
-                        RunInUiWait(Sub() InstallDownloadedUpdate(LocalFile, Release.AssetName))
+                        RunInUiWait(Sub() InstallDownloadedUpdate(LocalFile, Release.AssetName, Release.Version))
                     End Sub) With {.ProgressWeight = 0.1}
 
                 Dim Combo As New LoaderCombo(Of Integer)("更新启动器：" & Release.Version,
@@ -485,7 +483,7 @@ Friend Module DstUpdate
     End Sub
 
     ''' <summary>把下载好的更新包装好，用 --update 参数交给新进程完成替换。</summary>
-    Private Sub InstallDownloadedUpdate(Package As String, SuggestedName As String)
+    Private Sub InstallDownloadedUpdate(Package As String, SuggestedName As String, ReleaseVersion As String)
         Try
             '每次解压到新目录：固定路径会残留上次的内容，出现「新程序」其实是旧文件的情况
             Dim Root As String = PathTemp & "Update\Extract-" & Date.Now.ToString("yyyyMMddHHmmss") & "\"
@@ -507,9 +505,13 @@ Friend Module DstUpdate
             Dim Text As String = $"更新包已就绪：{vbCrLf}主程序：{PathUtils.GetLastPart(NewExe)}{vbCrLf}共 {FileCount} 个文件{vbCrLf}{vbCrLf}" &
                                  $"现在重启并把启动器目录里的文件替换成新版本吗？{vbCrLf}（PCL、.minecraft 等用户数据不会覆盖）"
             If MyMsgBox(Text, "准备更新", "立即更新", "稍后") <> 1 Then Return
-            '用新程序带 --update 启动，然后退出自己
+            If Not DstReleasePolicy.ParseTag(ReleaseVersion).Valid Then
+                MyMsgBox($"更新版本标签无效：{ReleaseVersion}", "更新失败", "关闭", IsWarn:=True)
+                Return
+            End If
+            '用新程序带 --update 启动，并传入发布标签，由替换进程在新程序落地后写入成功标记。
             Dim Updater As Process = StartProcess(New ProcessStartInfo(NewExe,
-                $"--update {Process.GetCurrentProcess.Id} ""{OldExe}"" ""{NewExe}"" 1") With {.UseShellExecute = True})
+                $"--update {Process.GetCurrentProcess.Id} ""{OldExe}"" ""{NewExe}"" 1 ""{ReleaseVersion}""") With {.UseShellExecute = True})
             If Updater Is Nothing Then Throw New Exception("无法启动更新替换进程")
             Updater?.Dispose()
             FormMain.EndProgramForce(ProcessReturnValues.TaskDone)

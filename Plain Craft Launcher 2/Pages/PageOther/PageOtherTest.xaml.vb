@@ -211,6 +211,7 @@ Public Class PageOtherTest
         ApplyFeatureVisibility()
         InitGameOverlayUi()
         BtnMusicSetup.Logo = Logo.IconButtonSetup
+        BtnDlTaskClose.Logo = Logo.IconButtonCross
         InitVolume()
         PathMusicNote.Data = Geometry.Parse(IconNote)
         PathPrev.Data = Geometry.Parse(IconPrev)
@@ -725,8 +726,8 @@ Public Class PageOtherTest
         End Try
     End Sub
     '==== 下载器 ====
-    '最简实现：一个输入框 + 一个按钮，交给 PCL 现成的多线程下载引擎。
-    '不解析文件名以外的信息，也不做队列与断点管理——那些都属于下载页的活。
+    '按下「创建下载任务」后在本页覆盖层里填写配置，不经过全局弹窗队列。
+    '创建后的任务仍交给 LoaderTaskbar 管理进度与取消。
 
     '==== 汉化工具 ====
     '副程序装在 PCL\I18nTool\，这里只负责填参数、启动、以及引导下载。
@@ -1277,74 +1278,442 @@ Public Class PageOtherTest
 
 #End Region
 
+    Private Const DlTaskDialogAnimation As String = "PageOtherTest DlTaskDialog"
+    Private DlTaskFormReady As Boolean = False
+    Private DlTaskFileNameAuto As Boolean = True
+    Private DlTaskUpdatingFileName As Boolean = False
+    Private DlTaskPingTimer As DispatcherTimer
+    Private DlTaskPingCts As CancellationTokenSource
+    Private DlTaskPingVersion As Integer = 0
+    Private DlActiveTaskCount As Integer = 0
+
+    Private Sub PageOtherTest_PageExit() Handles Me.PageExit
+        If PanDlTaskDialog.Visibility = Visibility.Visible Then CloseDlTaskDialog(True)
+    End Sub
+
+    Private Shared Function GetDefaultDlFolder() As String
+        Return Paths.Base & "PCL\Downloads\"
+    End Function
+
     Private Sub BtnDlStart_Click(sender As Object, e As EventArgs) Handles BtnDlStart.Click
-        Dim Url As String = If(TextDlUrl.Text, "").Trim()
-        If Url = "" Then
-            Hint("请先输入下载地址", HintType.Red)
+        OpenDlTaskDialog()
+    End Sub
+
+    ''' <summary>打开本页内的下载任务配置面板，不进入全局弹窗队列。</summary>
+    Private Sub OpenDlTaskDialog()
+        AniStop(DlTaskDialogAnimation)
+        DlTaskFormReady = False
+        DlTaskUpdatingFileName = True
+        TextDlTaskUrl.Text = ""
+        TextDlTaskFolder.Text = GetDefaultDlFolder()
+        TextDlTaskFileName.Text = ""
+        TextDlTaskHeaders.Text = ""
+        TextDlTaskSpeed.Text = ""
+        TextDlTaskThreads.Text = ""
+        TextDlTaskThreads.HintText = $"跟随全局（{NetTaskThreadLimit}）"
+        DlTaskUpdatingFileName = False
+        DlTaskFileNameAuto = True
+        LabDlTaskError.Text = ""
+        LabDlTaskHeaderError.Text = ""
+        LabDlTaskHeaderError.Visibility = Visibility.Collapsed
+        SetDlTaskAdvanced(False, False)
+        SetDlTaskPingState(0, "输入链接后自动检测连通性")
+        DlTaskFormReady = True
+
+        PanDlTaskDialog.Visibility = Visibility.Visible
+        PanDlTaskDialog.UpdateLayout()
+        DlTaskDialogBorder.MaxHeight = Math.Max(240, PanDlTaskDialog.ActualHeight - 26)
+        DlTaskDialogBorder.Opacity = 0
+        DlTaskDialogTransform.Y = 18
+        AniStart({
+            AaOpacity(DlTaskDialogBorder, 1, 140),
+            AaTranslateY(DlTaskDialogBorder, -DlTaskDialogTransform.Y, 230, 0, New AniEaseOutFluent)
+        }, DlTaskDialogAnimation)
+        TextDlTaskUrl.Focus()
+    End Sub
+
+    Private Sub CloseDlTaskDialog(Immediate As Boolean)
+        If PanDlTaskDialog.Visibility <> Visibility.Visible Then Return
+        DlTaskFormReady = False
+        CancelDlTaskPing()
+        AniStop(DlTaskDialogAnimation)
+        If Immediate Then
+            PanDlTaskDialog.Visibility = Visibility.Collapsed
+            DlTaskDialogBorder.Opacity = 1
+            DlTaskDialogTransform.Y = 18
             Return
         End If
-        If Not (Url.StartsWithF("http://", True) OrElse Url.StartsWithF("https://", True)) Then
-            Hint("地址必须以 http:// 或 https:// 开头", HintType.Red)
+        AniStart({
+            AaOpacity(DlTaskDialogBorder, -DlTaskDialogBorder.Opacity, 90),
+            AaTranslateY(DlTaskDialogBorder, 12, 90),
+            AaCode(
+                Sub()
+                    PanDlTaskDialog.Visibility = Visibility.Collapsed
+                    DlTaskDialogBorder.Opacity = 1
+                    DlTaskDialogTransform.Y = 18
+                End Sub,, True)
+        }, DlTaskDialogAnimation)
+    End Sub
+
+    Private Sub BtnDlTaskClose_Click(sender As Object, e As EventArgs) Handles BtnDlTaskClose.Click
+        CloseDlTaskDialog(False)
+    End Sub
+
+    Private Sub BtnDlTaskCancel_Click(sender As Object, e As EventArgs) Handles BtnDlTaskCancel.Click
+        CloseDlTaskDialog(False)
+    End Sub
+
+    Private Sub PanDlTaskDialog_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs) Handles PanDlTaskDialog.MouseLeftButtonDown
+        If e.OriginalSource Is PanDlTaskDialog Then CloseDlTaskDialog(False)
+    End Sub
+
+    Private Sub PanDlTaskDialog_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles PanDlTaskDialog.PreviewKeyDown
+        If e.Key = Key.Escape Then
+            CloseDlTaskDialog(False)
+            e.Handled = True
+        End If
+    End Sub
+
+    Private Sub BtnDlTaskFolderPick_Click(sender As Object, e As EventArgs) Handles BtnDlTaskFolderPick.Click
+        Dim Picked As String = Dialogs.SelectFolder("选择文件保存位置", False).FirstOrDefault
+        If Not String.IsNullOrWhiteSpace(Picked) Then TextDlTaskFolder.Text = PathUtils.AddSlashSuffix(Picked)
+    End Sub
+
+    Private Sub BtnDlTaskAdvanced_MouseLeftButtonDown(sender As Object, e As MouseButtonEventArgs) Handles BtnDlTaskAdvanced.MouseLeftButtonDown
+        SetDlTaskAdvanced(PanDlTaskAdvanced.Visibility <> Visibility.Visible, True)
+        e.Handled = True
+    End Sub
+
+    Private Sub SetDlTaskAdvanced(Expand As Boolean, Animate As Boolean)
+        AniStop("PageOtherTest DlTaskAdvancedPanel")
+        AniStop("PageOtherTest DlTaskAdvancedChevron")
+        PanDlTaskAdvanced.Visibility = If(Expand, Visibility.Visible, Visibility.Collapsed)
+        PanDlTaskAdvanced.Opacity = 1
+        PanDlTaskAdvanced.RenderTransform = Nothing
+        If Animate AndAlso Expand Then
+            PanDlTaskAdvanced.Opacity = 0
+            PanDlTaskAdvanced.RenderTransform = New TranslateTransform(0, -6)
+            AniStart({
+                AaOpacity(PanDlTaskAdvanced, 1, 150),
+                AaTranslateY(PanDlTaskAdvanced, 6, 180, 0, New AniEaseOutFluent)
+            }, "PageOtherTest DlTaskAdvancedPanel")
+        End If
+        Dim Chevron As RotateTransform = TryCast(PathDlTaskAdvanced.RenderTransform, RotateTransform)
+        If Chevron Is Nothing Then
+            Chevron = New RotateTransform(0)
+            PathDlTaskAdvanced.RenderTransform = Chevron
+        End If
+        Dim TargetAngle As Double = If(Expand, 180, 0)
+        If Animate Then
+            AniStart(AaRotateTransform(PathDlTaskAdvanced, TargetAngle - Chevron.Angle, 180, 0, New AniEaseOutFluent),
+                     "PageOtherTest DlTaskAdvancedChevron")
+        Else
+            Chevron.Angle = TargetAngle
+        End If
+    End Sub
+
+    Private Sub TextDlTaskUrl_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextDlTaskUrl.TextChanged
+        If Not DlTaskFormReady Then Return
+        LabDlTaskError.Text = ""
+        If DlTaskFileNameAuto Then
+            DlTaskUpdatingFileName = True
+            Dim Url As String = If(TextDlTaskUrl.Text, "").Trim()
+            TextDlTaskFileName.Text = If(Url = "", "", DstDownloadTask.GuessFileName(Url))
+            DlTaskUpdatingFileName = False
+        End If
+        ScheduleDlTaskPing()
+    End Sub
+
+    Private Sub TextDlTaskFileName_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextDlTaskFileName.TextChanged
+        If DlTaskUpdatingFileName OrElse Not DlTaskFormReady Then Return
+        DlTaskFileNameAuto = False
+        LabDlTaskError.Text = ""
+    End Sub
+
+    Private Sub TextDlTaskFolder_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextDlTaskFolder.TextChanged
+        If DlTaskFormReady Then LabDlTaskError.Text = ""
+    End Sub
+
+    Private Sub TextDlTaskHeaders_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextDlTaskHeaders.TextChanged
+        If Not DlTaskFormReady Then Return
+        LabDlTaskHeaderError.Visibility = Visibility.Collapsed
+        LabDlTaskError.Text = ""
+        ScheduleDlTaskPing()
+    End Sub
+
+    Private Sub TextDlTaskSpeed_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextDlTaskSpeed.TextChanged
+        If DlTaskFormReady Then LabDlTaskError.Text = ""
+    End Sub
+
+    Private Sub TextDlTaskThreads_TextChanged(sender As Object, e As TextChangedEventArgs) Handles TextDlTaskThreads.TextChanged
+        If DlTaskFormReady Then LabDlTaskError.Text = ""
+    End Sub
+
+    Private Sub BtnDlTaskPing_Click(sender As Object, e As EventArgs) Handles BtnDlTaskPing.Click
+        If DlTaskPingTimer IsNot Nothing Then DlTaskPingTimer.Stop()
+        StartDlTaskPing()
+    End Sub
+
+    Private Sub ScheduleDlTaskPing()
+        If Not DlTaskFormReady OrElse PanDlTaskDialog.Visibility <> Visibility.Visible Then Return
+        If DlTaskPingTimer Is Nothing Then
+            DlTaskPingTimer = New DispatcherTimer With {.Interval = TimeSpan.FromMilliseconds(550)}
+            AddHandler DlTaskPingTimer.Tick, AddressOf DlTaskPingTimer_Tick
+        End If
+        DlTaskPingTimer.Stop()
+        DlTaskPingTimer.Start()
+    End Sub
+
+    Private Sub DlTaskPingTimer_Tick(sender As Object, e As EventArgs)
+        DlTaskPingTimer.Stop()
+        StartDlTaskPing()
+    End Sub
+
+    Private Sub CancelDlTaskPing()
+        Interlocked.Increment(DlTaskPingVersion)
+        If DlTaskPingTimer IsNot Nothing Then DlTaskPingTimer.Stop()
+        If DlTaskPingCts IsNot Nothing Then
+            Try
+                DlTaskPingCts.Cancel()
+            Catch
+            End Try
+            DlTaskPingCts = Nothing
+        End If
+    End Sub
+
+    ''' <summary>后台探测链接是否可访问；结果回来时若链接/请求头已变，旧结果会被丢弃。</summary>
+    Private Sub StartDlTaskPing()
+        If DlTaskPingTimer IsNot Nothing Then DlTaskPingTimer.Stop()
+        If DlTaskPingCts IsNot Nothing Then
+            Try
+                DlTaskPingCts.Cancel()
+            Catch
+            End Try
+            DlTaskPingCts = Nothing
+        End If
+        Dim Version As Integer = Interlocked.Increment(DlTaskPingVersion)
+        Dim Url As String = If(TextDlTaskUrl.Text, "").Trim()
+        If Not IsDlTaskHttpUrl(Url) Then
+            SetDlTaskPingState(0, "输入链接后自动检测连通性")
             Return
         End If
-
-        Dim Folder As String = Paths.Base & "PCL\Downloads\"
-        Dim Name As String = DlGuessFileName(Url)
-        Dim Target As String = Folder & Name
-        '同名文件加序号，不覆盖
-        If FileUtils.Exists(Target) Then
-            Name = PathUtils.GetFileNameWithoutExtension(Name) & "-" & Date.Now.ToString("HHmmss") & "." & PathUtils.GetExtension(Name)
-            Target = Folder & Name
+        Dim Headers As Dictionary(Of String, String) = Nothing
+        Dim HeaderError As String = ""
+        If Not DstDownloadTask.ParseHeaders(TextDlTaskHeaders.Text, Headers, HeaderError) Then
+            ShowDlTaskHeaderError(HeaderError)
+            If PanDlTaskAdvanced.Visibility <> Visibility.Visible Then SetDlTaskAdvanced(True, True)
+            SetDlTaskPingState(0, "请先修正请求头格式")
+            Return
         End If
-
-        LabDlState.Text = "正在下载：" & Name & "，进度可以在任务管理器里查看。"
+        LabDlTaskHeaderError.Visibility = Visibility.Collapsed
+        SetDlTaskPingState(0, "正在检测连接…")
+        Dim Cts As New CancellationTokenSource
+        DlTaskPingCts = Cts
         RunInThread(
         Sub()
+            Dim Reachable As Boolean = False
             Try
-                DirectoryUtils.Create(Folder)
-                'NetFile 第一个参数是地址列表：直接传字符串会被 VB 当成隐式转换，
-                '编译期只给个警告、运行时才炸，所以这里显式包成数组
-                Dim Fetch As New LoaderDownload("下载 " & Name, New List(Of NetFile) From {New NetFile({Url}, Target)}) With {.ProgressWeight = 1}
-                '必须包进 LoaderCombo 再挂到 LoaderTaskbar：单独 Start 的下载器不会注册成任务，
-                '任务管理器里既看不到进度也没法取消，用户只能干等，这就是之前的“静默下载”
-                Dim Combo As New LoaderCombo(Of Object)("下载 " & Name, New List(Of LoaderBase) From {Fetch})
-                Combo.Start()
-                LoaderTaskbarAdd(Combo)
-                FrmMain.BtnExtraDownload.ShowRefresh()
-                FrmMain.BtnExtraDownload.Ribble()
-                '不能用 Combo.WaitForExit：它内部会再调一次 Start，对已结束的组合加载器等于重新跑一遍
-                Do While Combo.State = LoadState.Loading
-                    Thread.Sleep(20)
-                Loop
-                If Combo.State = LoadState.Canceled Then
-                    Logger.Info($"下载已取消：{Target}")
-                    RunInUi(Sub() LabDlState.Text = "已取消下载。")
-                    Return
-                End If
-                If Combo.State <> LoadState.Finished Then Throw New Exception(If(Combo.Error Is Nothing, "下载失败", Combo.Error.Message))
-                RunInUi(
-                Sub()
-                    LabDlState.Text = "已保存到：" & Target
-                    Hint("下载完成：" & Name, HintType.Green)
-                End Sub)
-            Catch ex As OperationCanceledException
-                Logger.Info($"下载已取消：{Target}")
-                RunInUi(Sub() LabDlState.Text = "已取消下载。")
-            Catch ex As Exception
-                Logger.Warn(ex, "下载器下载失败")
-                RunInUi(
-                Sub()
-                    LabDlState.Text = "下载失败：" & ex.Message
-                    Hint("下载失败：" & ex.Message, HintType.Red)
-                End Sub)
+                Reachable = NetProbeDownloadUrl(Url, Headers, 8000, Cts.Token)
+            Finally
+                Cts.Dispose()
             End Try
+            RunInUi(
+            Sub()
+                If Version <> DlTaskPingVersion OrElse PanDlTaskDialog.Visibility <> Visibility.Visible Then Return
+                SetDlTaskPingState(If(Reachable, 1, -1), If(Reachable, "可连接", "无法ping通"))
+            End Sub)
         End Sub)
+    End Sub
+
+    Private Sub SetDlTaskPingState(State As Integer, Text As String)
+        LabDlTaskPing.Text = Text
+        Select Case State
+            Case 1
+                LabDlTaskPing.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush3")
+                LabDlTaskPing.Opacity = 1
+            Case -1
+                LabDlTaskPing.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushRedLight")
+                LabDlTaskPing.Opacity = 1
+            Case Else
+                LabDlTaskPing.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2")
+                LabDlTaskPing.Opacity = 0.7
+        End Select
+    End Sub
+
+    Private Shared Function IsDlTaskHttpUrl(Url As String) As Boolean
+        Dim Parsed As Uri = Nothing
+        If Not Uri.TryCreate(Url, UriKind.Absolute, Parsed) Then Return False
+        If String.IsNullOrWhiteSpace(Parsed.Host) Then Return False
+        Return Parsed.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) OrElse
+               Parsed.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+    End Function
+
+    Private Sub ShowDlTaskHeaderError(Text As String)
+        LabDlTaskHeaderError.Text = Text
+        LabDlTaskHeaderError.Visibility = Visibility.Visible
+    End Sub
+
+    Private Sub SetDlTaskError(Text As String, Optional FocusTarget As Control = Nothing)
+        LabDlTaskError.Text = Text
+        FocusTarget?.Focus()
+    End Sub
+
+    Private Sub BtnDlTaskCreate_Click(sender As Object, e As EventArgs) Handles BtnDlTaskCreate.Click
+        LabDlTaskError.Text = ""
+        LabDlTaskHeaderError.Visibility = Visibility.Collapsed
+
+        Dim Url As String = If(TextDlTaskUrl.Text, "").Trim()
+        If Url = "" Then
+            SetDlTaskError("请先输入下载链接。", TextDlTaskUrl)
+            Return
+        End If
+        If Not IsDlTaskHttpUrl(Url) Then
+            SetDlTaskError("请输入以 http:// 或 https:// 开头的有效下载链接。", TextDlTaskUrl)
+            Return
+        End If
+
+        Dim FolderText As String = If(TextDlTaskFolder.Text, "").Trim()
+        If FolderText = "" Then
+            SetDlTaskError("请选择文件保存位置。", TextDlTaskFolder)
+            Return
+        End If
+        If Not IO.Path.IsPathRooted(FolderText) Then
+            SetDlTaskError("文件保存位置需要填写完整路径。", TextDlTaskFolder)
+            Return
+        End If
+        Dim FullFolder As String
+        Try
+            FullFolder = IO.Path.GetFullPath(FolderText)
+        Catch ex As Exception
+            SetDlTaskError("文件保存位置无效：" & ex.Message, TextDlTaskFolder)
+            Return
+        End Try
+        If IO.File.Exists(FullFolder) Then
+            SetDlTaskError("文件保存位置指向了一个文件，请选择文件夹。", TextDlTaskFolder)
+            Return
+        End If
+
+        Dim FileName As String = If(TextDlTaskFileName.Text, "").Trim()
+        Dim NameError As String = DstDownloadTask.ValidateFileName(FileName)
+        If NameError <> "" Then
+            SetDlTaskError(NameError, TextDlTaskFileName)
+            Return
+        End If
+
+        Dim Headers As Dictionary(Of String, String) = Nothing
+        Dim HeaderError As String = ""
+        If Not DstDownloadTask.ParseHeaders(TextDlTaskHeaders.Text, Headers, HeaderError) Then
+            SetDlTaskAdvanced(True, False)
+            ShowDlTaskHeaderError(HeaderError)
+            SetDlTaskError("请求头格式有误，请检查高级设置。", TextDlTaskHeaders)
+            Return
+        End If
+
+        Dim SpeedBytes As Long = 0
+        Dim SpeedError As String = ""
+        If Not DstDownloadTask.ParseSpeedLimitKb(TextDlTaskSpeed.Text, SpeedBytes, SpeedError) Then
+            SetDlTaskAdvanced(True, False)
+            SetDlTaskError(SpeedError, TextDlTaskSpeed)
+            Return
+        End If
+
+        Dim ThreadCount As Integer = 0
+        Dim ThreadError As String = ""
+        If Not DstDownloadTask.ParseThreadCount(TextDlTaskThreads.Text, ThreadCount, ThreadError) Then
+            SetDlTaskAdvanced(True, False)
+            SetDlTaskError(ThreadError, TextDlTaskThreads)
+            Return
+        End If
+
+        Dim AvailableName As String
+        Dim Target As String
+        Try
+            AvailableName = DstDownloadTask.GetAvailableFileName(FullFolder, FileName)
+            Target = IO.Path.Combine(FullFolder, AvailableName)
+        Catch ex As Exception
+            SetDlTaskError("无法生成保存路径：" & ex.Message, TextDlTaskFolder)
+            Return
+        End Try
+
+        CloseDlTaskDialog(False)
+        DlActiveTaskCount += 1
+        LabDlState.Text = $"已创建下载任务：{AvailableName}，正在准备…"
+        RunInThread(Sub() RunDlDownloadTask(Url, FullFolder, Target, AvailableName, Headers, SpeedBytes, ThreadCount))
+    End Sub
+
+    Private Sub RunDlDownloadTask(Url As String, TargetFolder As String, Target As String, DisplayName As String,
+                                  Headers As Dictionary(Of String, String), SpeedBytes As Long, ThreadCount As Integer)
+        Dim Succeeded As Boolean = False
+        Dim Canceled As Boolean = False
+        Dim ErrorText As String = ""
+        Dim Combo As LoaderCombo(Of Object) = Nothing
+        Try
+            DirectoryUtils.Create(TargetFolder)
+            Dim DownloadFile As New NetFile({Url}, Target) With {
+                .RequestHeaders = Headers,
+                .SpeedLimitBytes = SpeedBytes,
+                .MaxThreadCount = ThreadCount
+            }
+            Dim Fetch As New LoaderDownload("下载 " & DisplayName, New List(Of NetFile) From {DownloadFile}) With {.ProgressWeight = 1}
+            '必须包进 LoaderCombo 再挂到 LoaderTaskbar，任务管理器里才能看到进度与取消按钮。
+            Combo = New LoaderCombo(Of Object)("下载 " & DisplayName, New List(Of LoaderBase) From {Fetch})
+            Combo.Start()
+            LoaderTaskbarAdd(Combo)
+            RunInUi(
+            Sub()
+                If FrmMain?.BtnExtraDownload IsNot Nothing Then
+                    FrmMain.BtnExtraDownload.ShowRefresh()
+                    FrmMain.BtnExtraDownload.Ribble()
+                End If
+                If DlActiveTaskCount > 0 Then LabDlState.Text = $"正在下载：{DisplayName}，可在右下角任务管理查看进度。"
+            End Sub)
+            '不能用 Combo.WaitForExit：它内部会再调一次 Start，对已结束的组合加载器等于重新跑一遍。
+            Do While Combo.State = LoadState.Loading
+                Thread.Sleep(20)
+            Loop
+            If Combo.State = LoadState.Canceled Then
+                Canceled = True
+            ElseIf Combo.State = LoadState.Finished Then
+                Succeeded = True
+            Else
+                ErrorText = If(Combo.Error Is Nothing, "下载失败", Combo.Error.Message)
+            End If
+        Catch ex As OperationCanceledException
+            Canceled = True
+        Catch ex As Exception
+            ErrorText = ex.Message
+        Finally
+            RunInUi(Sub() FinishDlDownloadTaskUi(Target, DisplayName, Succeeded, Canceled, ErrorText))
+        End Try
+    End Sub
+
+    Private Sub FinishDlDownloadTaskUi(Target As String, DisplayName As String, Succeeded As Boolean, Canceled As Boolean, ErrorText As String)
+        DlActiveTaskCount = Math.Max(0, DlActiveTaskCount - 1)
+        If Succeeded Then
+            Logger.Info($"下载完成：{Target}")
+            LabDlState.Text = If(DlActiveTaskCount > 0,
+                                 $"「{DisplayName}」下载完成，仍有 {DlActiveTaskCount} 个下载任务进行中。",
+                                 "已保存到：" & Target)
+            Hint("下载完成：" & DisplayName, HintType.Green)
+        ElseIf Canceled Then
+            Logger.Info($"下载已取消：{Target}")
+            LabDlState.Text = If(DlActiveTaskCount > 0,
+                                 $"「{DisplayName}」已取消，仍有 {DlActiveTaskCount} 个下载任务进行中。",
+                                 "已取消下载：" & DisplayName)
+        Else
+            If ErrorText = "" Then ErrorText = "未知错误"
+            Logger.Warn($"下载器下载失败（{Target}）：{ErrorText}")
+            LabDlState.Text = If(DlActiveTaskCount > 0,
+                                 $"「{DisplayName}」下载失败，仍有 {DlActiveTaskCount} 个下载任务进行中。",
+                                 "下载失败：" & ErrorText)
+            Hint("下载失败：" & ErrorText, HintType.Red)
+        End If
     End Sub
 
     ''' <summary>打开下载文件所在的文件夹。目录不存在就先建出来，避免点了没反应。</summary>
     Private Sub BtnDlFolder_Click(sender As Object, e As EventArgs) Handles BtnDlFolder.Click
         Try
-            Dim Folder As String = Paths.Base & "PCL\Downloads\"
+            Dim Folder As String = GetDefaultDlFolder()
             DirectoryUtils.Create(Folder)
             OpenExplorer(Folder)
         Catch ex As Exception
@@ -1352,24 +1721,6 @@ Public Class PageOtherTest
             Hint("打开下载文件夹失败：" & ex.Message, HintType.Red)
         End Try
     End Sub
-
-    ''' <summary>从地址里猜一个文件名：取最后一段路径，去掉查询串；猜不到就叫 download。</summary>
-    Private Function DlGuessFileName(Url As String) As String
-        Try
-            Dim PathOnly As String = Url.Split("?"c)(0).TrimEnd("/"c)
-            Dim Name As String = PathOnly.Substring(PathOnly.LastIndexOf("/"c) + 1)
-            Name = Uri.UnescapeDataString(Name)
-            '去掉文件名里不能出现在 Windows 路径中的字符
-            For Each Bad As Char In IO.Path.GetInvalidFileNameChars()
-                Name = Name.Replace(Bad, "_"c)
-            Next
-            If Name.Trim() = "" Then Return "download.bin"
-            If Not Name.Contains(".") Then Name &= ".bin"
-            Return Name
-        Catch
-            Return "download.bin"
-        End Try
-    End Function
 
     Private Sub BtnMusicSetup_Click(sender As Object, e As EventArgs) Handles BtnMusicSetup.Click
         FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.MusicSetup})

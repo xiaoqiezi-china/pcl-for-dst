@@ -227,6 +227,7 @@
     <Compile Include="Modules\Config\ModInviteCode.vb" />
     <Compile Include="Modules\Config\ModLinkDiagnostics.vb" />
     <Compile Include="Modules\Config\ModReleaseFeed.vb" />
+    <Compile Include="Modules\Config\DstReleasePolicy.vb" />
     <Compile Include="Modules\Config\ModUpdateSource.vb" />
     <Compile Include="Modules\DstAi.vb" />
     <Compile Include="Modules\DstDeepseekCe.vb" />
@@ -239,10 +240,13 @@
     <Compile Include="Modules\Resource\ModPackState.vb" />
     <Compile Include="Modules\Resource\ModPackFolder.vb" />
     <Compile Include="Modules\Resource\ModPackInfo.vb" />
+    <Compile Include="Modules\Resource\ModResourcePackContent.vb" />
     <Compile Include="Modules\Resource\ModInstallPlanner.vb" />
     <Compile Include="Modules\Resource\ModInstallRunner.vb" />
     <Compile Include="Modules\Resource\ModInstallDialog.vb" />
     <Compile Include="Modules\Resource\ModFavoriteResourceInstall.vb" />
+  <Compile Include="Modules\Resource\DstMapArchiveInstall.vb" />
+    <Compile Include="Modules\Resource\ModCmsBlueprint.vb" />
     <Compile Include="Modules\Resource\ResourceSearcher.vb" />
     <Compile Include="Modules\Minecraft\DstMemoryCore.vb" />
     <Compile Include="Modules\Minecraft\ModGtnh.vb" />
@@ -252,6 +256,7 @@
     <Compile Include="Modules\Resource\LocalResourceLoaders.vb" />
     <Compile Include="Modules\Minecraft\ModModpack.vb" />
     <Compile Include="Modules\Minecraft\ModModpackUpdate.vb" />
+    <Compile Include="Modules\Minecraft\DstPackUpdateRecovery.vb" />
     <Compile Include="Modules\ThirdParty\DragHelper.vb" />
     <Compile Include="My Project\Resources.Designer.vb">
       <AutoGen>True</AutoGen>
@@ -294,6 +299,11 @@
     <Compile Include="Modules\ModDevelop.vb" />
     <Compile Include="Modules\Minecraft\ModWatcher.vb" />
     <Compile Include="Modules\Minecraft\ModPlayTime.vb" />
+    <Compile Include="Modules\Minecraft\ModPlayTimeCloud.vb" />
+    <Compile Include="Modules\Minecraft\DstPlayTimeMigration.vb" />
+    <Compile Include="Modules\Minecraft\DstPlayTimeCloudRestore.vb" />
+    <Compile Include="Modules\Minecraft\DstPlayTimeSyncScheduler.vb" />
+    <Compile Include="Modules\Minecraft\DstPlayTimeEntryCache.vb" />
     <Compile Include="Modules\Minecraft\ModInstanceGroup.vb" />
     <Compile Include="Modules\Wardrobe\ModWardrobe.vb" />
     <Compile Include="Modules\Minecraft\ModCleanroom.vb" />
@@ -304,12 +314,16 @@
       <AutoGen>False</AutoGen>
     </Compile>
     <Compile Include="Modules\DstBot.vb" />
+        <Compile Include="Modules\DstIdentityCore.vb" />
     <Compile Include="Modules\DstUpdate.vb" />
         <Compile Include="Modules\DstPing.vb" />
   <Compile Include="Modules\DstNetease.vb" />
   <Compile Include="Modules\DstNbt.vb" />
   <Compile Include="Modules\DstNbtPath.vb" />
+  <Compile Include="Modules\DstAtomicFile.vb" />
+  <Compile Include="Modules\DstDownloadFileAssembler.vb" />
   <Compile Include="Modules\DstNbtDocument.vb" />
+  <Compile Include="Modules\DstIniText.vb" />
   <Compile Include="Modules\DstItem.vb" />
   <Compile Include="Modules\DstMapRender.vb" />
   <Compile Include="Modules\DstMapPlayers.vb" />
@@ -325,12 +339,14 @@
     <Compile Include="Modules\DstOverlayMetrics.vb" />
   <Compile Include="Modules\DstGameOverlayPalette.vb" />
   <Compile Include="Modules\DstPopup.vb" />
+  <Compile Include="Modules\DstDownloadTask.vb" />
   <Compile Include="Modules\DstDisclaimer.vb" />
   <Compile Include="Modules\DstGuide.vb" />
   <Compile Include="Modules\DstCustomServer.vb" />
   <Compile Include="Modules\DstAppearanceSetup.vb" />
     <Compile Include="Modules\DstAnnounce.vb" />
         <Compile Include="Modules\ModFavorite.vb" />
+        <Compile Include="Modules\DstFavoriteData.vb" />
     <Compile Include="Controls\WindowImagePreview.vb" />
     <Compile Include="Controls\WindowGameOverlay.vb" />
     <Compile Include="Controls\WindowVideoPreview.vb" />
@@ -347,6 +363,12 @@
     </Compile>
     <Compile Include="Pages\PageDownload\Resource\PageDownloadMap.xaml.vb">
       <DependentUpon>PageDownloadMap.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageDownload\Resource\PageDownloadBlueprint.xaml.vb">
+      <DependentUpon>PageDownloadBlueprint.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageDownload\Resource\PageDownloadBlueprintDetail.xaml.vb">
+      <DependentUpon>PageDownloadBlueprintDetail.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\PageDownload\Resource\PageDownloadShader.xaml.vb">
       <DependentUpon>PageDownloadShader.xaml</DependentUpon>
@@ -421,6 +443,12 @@
     </Compile>
     <Compile Include="Pages\PageInstance\PageInstanceResourcePack.xaml.vb">
       <DependentUpon>PageInstanceResourcePack.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageInstance\PageResourcePackDetailLeft.xaml.vb">
+      <DependentUpon>PageResourcePackDetailLeft.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageInstance\PageInstanceResourcePackDetail.xaml.vb">
+      <DependentUpon>PageInstanceResourcePackDetail.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\PageInstance\PageInstanceShaderPack.xaml.vb">
       <DependentUpon>PageInstanceShaderPack.xaml</DependentUpon>
@@ -684,6 +712,14 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Pages\PageDownload\Resource\PageDownloadBlueprint.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\PageDownload\Resource\PageDownloadBlueprintDetail.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Pages\PageDownload\Resource\PageDownloadShader.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -777,6 +813,14 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Pages\PageInstance\PageInstanceResourcePack.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Pages\PageInstance\PageResourcePackDetailLeft.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Pages\PageInstance\PageInstanceResourcePackDetail.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -962,6 +1006,7 @@
     <Compile Include="Modules\Base\MyBitmap.vb" />
     <Compile Include="Modules\ModMain.vb" />
     <Compile Include="Modules\Base\ModBase.vb" />
+    <Compile Include="Modules\Base\DstMigrationPolicy.vb" />
     <Compile Include="My Project\AssemblyInfo.vb">
       <SubType>Code</SubType>
     </Compile>
@@ -1132,6 +1177,7 @@
   <ItemGroup>
     <Resource Include="Images\Icons\Disabled.png" />
     <Resource Include="Images\Icons\Gtnh.png" />
+    <Resource Include="Images\Icons\Blueprint.png" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Heads\MCBBS.png" />

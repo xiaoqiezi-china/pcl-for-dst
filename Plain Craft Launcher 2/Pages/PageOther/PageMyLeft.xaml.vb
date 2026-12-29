@@ -6,6 +6,9 @@ Public Class PageMyLeft
     ''' <summary>当前选中的分类：0 账号、1 统计、2 衣柜、3 GTNH。</summary>
     Public PageID As Integer = 0
 
+    ''' <summary>代码同步左侧勾选状态时，抑制单选框联动触发 PageChange。</summary>
+    Private SyncingSelection As Boolean = False
+
     ''' <summary>GTNH 标签当前是否显示；只取决于一次性持久激活状态。</summary>
     Public ReadOnly Property IsGtnhTabVisible As Boolean
         Get
@@ -27,6 +30,7 @@ Public Class PageMyLeft
     Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemAccount.Check, ItemStatistics.Check, ItemWardrobe.Check, ItemGtnh.Check
         '尚未初始化控件属性时 sender.Tag 为 Nothing
         If sender.Tag Is Nothing Then Return
+        If SyncingSelection Then Return
         PageChange(Val(sender.Tag))
     End Sub
 
@@ -78,19 +82,31 @@ Public Class PageMyLeft
     Public Sub PageChange(Id As Integer)
         If Id = 3 AndAlso Not GtnhStatisticsIsActivated() Then Return
         PageID = Id
+        SyncSelection(Id)
         If FrmMy IsNot Nothing Then FrmMy.SetSection(Id)
     End Sub
 
     ''' <summary>回到第一个分类（每次重新进入时调用）。</summary>
     Public Sub ResetSection()
         PageID = 0
-        If ItemAccount IsNot Nothing Then
-            ItemAccount.Checked = True
-            ItemStatistics.Checked = False
-            ItemWardrobe.Checked = False
-            ItemGtnh.Checked = False
-        End If
+        SyncSelection(0)
         If FrmMy IsNot Nothing Then FrmMy.SetSection(0)
+    End Sub
+
+    ''' <summary>
+    ''' 让左侧单选框与当前分类保持一致。统计等入口会由代码直接切页，
+    ''' 不经过鼠标点击单选框，必须在切页时主动同步，避免右侧已换页而左侧仍勾着旧项。
+    ''' </summary>
+    Private Sub SyncSelection(Id As Integer)
+        SyncingSelection = True
+        Try
+            If ItemAccount IsNot Nothing Then ItemAccount.Checked = Id = 0
+            If ItemStatistics IsNot Nothing Then ItemStatistics.Checked = Id = 1
+            If ItemWardrobe IsNot Nothing Then ItemWardrobe.Checked = Id = 2
+            If ItemGtnh IsNot Nothing Then ItemGtnh.Checked = Id = 3
+        Finally
+            SyncingSelection = False
+        End Try
     End Sub
 
 End Class

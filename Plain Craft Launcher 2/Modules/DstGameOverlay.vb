@@ -1,4 +1,5 @@
 Imports System.Globalization
+Imports System.Diagnostics
 Imports System.Windows.Interop
 Imports System.Windows.Threading
 
@@ -12,6 +13,7 @@ Friend Module DstGameOverlay
     Private _Enabled As Boolean = False
     Private _LockedPid As Integer = 0
     Private FollowTimer As DispatcherTimer = Nothing
+    Private ReadOnly StopwatchClock As Stopwatch = Stopwatch.StartNew()
 
     Private Const FollowIntervalMs As Integer = 50
     Private Const GW_HWNDPREV As UInteger = 3
@@ -186,6 +188,7 @@ Friend Module DstGameOverlay
             Return
         End If
         Target.ApplyDurationDisplay(Settings.Get(Of Boolean)("DstGameOverlayShowDuration"), NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayDurationFormat")))
+        Target.ApplyTimerDisplay(Settings.Get(Of Boolean)("DstGameOverlayShowTimer"), NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayTimerFormat")))
         Target.ApplyMetricDisplay(
             Settings.Get(Of Boolean)("DstGameOverlayShowCpu"),
             Settings.Get(Of Boolean)("DstGameOverlayShowGpu"),
@@ -213,6 +216,22 @@ Friend Module DstGameOverlay
         End If
         Dim NextFormat As Integer = (NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayDurationFormat")) + 1) Mod 4
         Settings.Set("DstGameOverlayDurationFormat", NextFormat)
+    End Sub
+
+    ''' <summary>纯计时器使用独立单调时钟，不受游戏会话启动/结束影响。</summary>
+    Friend Function OverlayTimerElapsed() As TimeSpan
+        Return StopwatchClock.Elapsed
+    End Function
+
+    ''' <summary>点击悬浮窗中的计时标签：归零后继续计时，不依赖游戏是否正在运行。</summary>
+    Friend Sub ResetOverlayTimer()
+        Dim App = System.Windows.Application.Current
+        If App IsNot Nothing AndAlso Not App.Dispatcher.CheckAccess() Then
+            App.Dispatcher.Invoke(AddressOf ResetOverlayTimer)
+            Return
+        End If
+        StopwatchClock.Restart()
+        If _Window IsNot Nothing Then _Window.RefreshTimerText()
     End Sub
 
 #End Region

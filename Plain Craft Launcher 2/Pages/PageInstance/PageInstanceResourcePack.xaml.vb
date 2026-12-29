@@ -14,6 +14,10 @@ Public Class PageInstanceResourcePack
         BtnSelectDisable.Logo = Logo.IconButtonStop
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
+        '筛选标签没有图标，收紧文字左右留白，和模组管理页保持一致
+        For Each Btn As MyRadioButton In PanFilter.Children
+            Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
+        Next
         RefreshList()
     End Sub
 
@@ -68,6 +72,9 @@ Public Class PageInstanceResourcePack
     Private Sub RefreshList()
         If PanList Is Nothing Then Return
         PanList.Children.Clear()
+        AllItems.Clear()
+        ShownItems.Clear()
+        UpdateFilterCounts(0, 0, 0)
         Dim Folder As String = PackFolder
         If Folder = "" Then
             PanList.Children.Add(EmptyHint("还没有选择版本，无法读取资源包。"))
@@ -111,6 +118,8 @@ Public Class PageInstanceResourcePack
         If PanList Is Nothing Then Return
         PanList.Children.Clear()
         If AllItems.Count = 0 Then
+            ShownItems.Clear()
+            UpdateFilterCounts(0, 0, 0)
             PanList.Children.Add(EmptyHint("还没有资源包。把 .zip 文件或资源包文件夹放进 " & CurrentFolder & " 即可。"))
             Return
         End If
@@ -122,9 +131,14 @@ Public Class PageInstanceResourcePack
         If BtnFilterAll IsNot Nothing AndAlso BtnFilterAll.Checked Then Mode = 0
 
         Dim Shown As New List(Of PackItem)
+        Dim TotalCount As Integer = 0
+        Dim ActiveCount As Integer = 0
+        Dim InactiveCount As Integer = 0
         For Each Item In AllItems
             If Keyword <> "" AndAlso
                Item.DisplayName.IndexOf(Keyword, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
+            TotalCount += 1
+            If Item.IsActive Then ActiveCount += 1 Else InactiveCount += 1
             '筛选依据是游戏是否真的加载了它，不是文件后缀
             Select Case Mode
                 Case 1 : If Not Item.IsActive Then Continue For
@@ -132,6 +146,7 @@ Public Class PageInstanceResourcePack
             End Select
             Shown.Add(Item)
         Next
+        UpdateFilterCounts(TotalCount, ActiveCount, InactiveCount)
 
         ShownItems = Shown
         If Shown.Count = 0 Then
@@ -151,12 +166,18 @@ Public Class PageInstanceResourcePack
         RefreshSelectBar()
     End Sub
 
+    Private Sub UpdateFilterCounts(TotalCount As Integer, ActiveCount As Integer, InactiveCount As Integer)
+        BtnFilterAll.Text = $"全部 ({TotalCount})"
+        BtnFilterEnabled.Text = $"已启用 ({ActiveCount})"
+        BtnFilterDisabled.Text = $"未启用 ({InactiveCount})"
+    End Sub
+
 #Region "多选"
 
     ''' <summary>切换某条目的选中状态。</summary>
     Private Sub ToggleSelect(Entry As PackItem)
         If Not SelectedPaths.Remove(Entry.PackPath) Then SelectedPaths.Add(Entry.PackPath)
-        ApplyFilter()
+        SyncCheckedState()
     End Sub
 
     ''' <summary>全选 / 取消全选当前显示出来的条目。</summary>
@@ -167,7 +188,18 @@ Public Class PageInstanceResourcePack
                 SelectedPaths.Add(Item.PackPath)
             Next
         End If
-        ApplyFilter()
+        SyncCheckedState()
+    End Sub
+
+    ''' <summary>保留重复使用的列表行，仅更新 Checked，播放在模组管理里已有的选中标识动画。</summary>
+    Private Sub SyncCheckedState()
+        If PanList Is Nothing Then Return
+        For Each Row As MyLocalModItem In PanList.Children.OfType(Of MyLocalModItem)()
+            Dim PackPath As String = TryCast(Row.Tag, String)
+            If PackPath Is Nothing Then Continue For
+            Row.Checked = SelectedPaths.Contains(PackPath)
+        Next
+        RefreshSelectBar()
     End Sub
 
     ''' <summary>按选中数量刷新底部操作条。</summary>
@@ -290,6 +322,7 @@ Public Class PageInstanceResourcePack
         Buttons.Add(BtnDelete)
         '直接复用模组管理的列表项控件：选中竖条、悬停与点击动画全部继承
         Dim Item As New MyLocalModItem With {
+            .Tag = Entry.PackPath,
             .Title = Entry.DisplayName,
             .Description = SubText,
             .ItemIsEnabled = Entry.IsActive,
@@ -303,8 +336,24 @@ Public Class PageInstanceResourcePack
         Next
         Item.Buttons = IconButtons
         AddHandler Item.Click, Sub() ToggleSelect(Entry)
+        '右键进入独立管理页：左键仍只负责多选，不会因为看详情打断批量操作
+        AddHandler Item.MouseRightButtonUp,
+            Sub(sender As Object, e As MouseButtonEventArgs)
+                e.Handled = True
+                OpenManagePage(Entry)
+            End Sub
         Return Item
     End Function
+
+    ''' <summary>打开这个资源包的独立管理页，默认停在“材质”标签。</summary>
+    Private Sub OpenManagePage(Entry As PackItem)
+        If Entry Is Nothing Then Return
+        PageInstanceResourcePackDetail.TargetPackPath = Entry.PackPath
+        PageInstanceResourcePackDetail.TargetPackName = Entry.DisplayName
+        PageInstanceResourcePackDetail.TargetPackActive = Entry.IsActive
+        PageInstanceResourcePackDetail.TargetPackIsFolder = Entry.IsFolder
+        FrmMain.PageChange(FormMain.PageType.InstanceResourcePackDetail)
+    End Sub
 
     ''' <summary>切换资源包的启用状态（只改 options.txt）。</summary>
     Private Sub TogglePack(Entry As PackItem)

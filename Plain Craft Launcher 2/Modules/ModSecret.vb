@@ -211,7 +211,8 @@ Friend Module ModSecret
     ''' 由新版本进程带着 --update 调用：等旧进程退出后替换主程序，必要时拉起新版本。
     ''' NewFileName 可以是单个 exe（单程序更新），也可以是同目录下带依赖的整包。
     ''' </summary>
-    Public Sub UpdateReplace(ProcessId As Integer, OldFileName As String, NewFileName As String, TriggerRestart As Boolean)
+    Public Sub UpdateReplace(ProcessId As Integer, OldFileName As String, NewFileName As String, TriggerRestart As Boolean,
+                             Optional ReleaseVersion As String = "")
         Dim Bak As String = OldFileName & ".old"
         Try
             '1. 等旧进程退出
@@ -308,18 +309,28 @@ Friend Module ModSecret
             Next
             If Count > 0 Then Logger.Info($"附带覆盖了 {Count} 个依赖文件")
 
-            '5. 启动新版本、清理备份
-            Try
-                FileUtils.Delete(Bak)
-            Catch ex As Exception
-                Logger.Warn(ex, $"删除备份文件失败：{Bak}")
-            End Try
+            '替换成功后才落下发布标签，新程序首次进入主界面时会提交到设置并删除此标记。
+            If ReleaseVersion <> "" Then
+                Try
+                    IO.File.WriteAllText(OldFileName & ".update-release", ReleaseVersion)
+                Catch ex As Exception
+                    Logger.Warn(ex, "写入更新版本标记失败")
+                End Try
+            End If
+
+            '5. 保留 .old 备份直到新版本成功完成初始化；由新版本在空闲时清理。
             '只有替换确实成功后才会走到这里，此时才拉起新版本
             If TriggerRestart Then StartLauncherProcess(OldFileName)
         Catch ex As Exception
             Logger.Error(ex, "替换启动器文件失败")
             '失败时把旧文件还回去，别把程序弄坏
             Dim Restored As Boolean = False
+            Try
+                Dim ReleaseMarker As String = OldFileName & ".update-release"
+                If FileUtils.Exists(ReleaseMarker) Then FileUtils.Delete(ReleaseMarker)
+            Catch ex2 As Exception
+                Logger.Warn(ex2, "清理更新版本标记失败")
+            End Try
             Try
                 If FileUtils.Exists(Bak) Then
                     If FileUtils.Exists(OldFileName) Then FileUtils.Delete(OldFileName)
@@ -329,6 +340,13 @@ Friend Module ModSecret
             Catch ex2 As Exception
                 Logger.Error(ex2, "回滚启动器文件失败")
             End Try
+            If Restored Then
+                Try
+                    IO.File.WriteAllText(OldFileName & ".update-rollback", Date.UtcNow.ToString("o"))
+                Catch ex2 As Exception
+                    Logger.Warn(ex2, "写入更新回滚标记失败")
+                End Try
+            End If
             '只有确认旧文件已经回来才重新启动，否则宁可不启动也不要拉起一个残缺的程序
             If TriggerRestart AndAlso Restored Then StartLauncherProcess(OldFileName)
         End Try

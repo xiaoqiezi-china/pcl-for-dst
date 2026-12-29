@@ -48,6 +48,13 @@ Public Class Settings
         New Setting("SystemCount", 0, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemLaunchCount", 0, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemLastVersionReg", 0, Source:=Sources.Registry, Encrypted:=True),
+        New Setting("SystemConfigMigrationVersion", 0, Source:=Sources.Registry),
+        New Setting("MigrationWindowType5Done", False, Source:=Sources.Registry),
+        New Setting("MigrationThemeListV2Done", False, Source:=Sources.Registry),
+        New Setting("MigrationTheme13ResetDone", False, Source:=Sources.Registry),
+        New Setting("MigrationTheme12ResetDone", False, Source:=Sources.Registry),
+        New Setting("MigrationHelpUnhidden", False, Source:=Sources.Registry),
+        New Setting("MigrationJvmResetDone", False, Source:=Sources.Registry),
         New Setting("SystemHighestBetaVersionReg", 0, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemHighestAlphaVersionReg", 0, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemHelpVersion", 0, Source:=Sources.Registry),
@@ -56,8 +63,8 @@ Public Class Settings
         New Setting("SystemDebugDelay", False, Source:=Sources.Registry),
         New Setting("SystemDebugSkipCopy", False, Source:=Sources.Registry),
         New Setting("SystemSystemCache", "", Source:=Sources.Registry),
-        New Setting("SystemSystemUpdate", 0),
-        New Setting("SystemSystemActivity", 0),
+        New Setting("SystemSystemUpdate", 0), '0=仅正式版，1=尝鲜预览版（包含预发布）
+        New Setting("SystemInstalledReleaseVersion", "", Source:=Sources.Registry), '上次自动更新安装的完整 Release 标签，用于比较同核心预览版与正式版
         New Setting("SystemSystemTelemetry", True, Source:=Sources.Registry),
         New Setting("CacheDrops", "", Source:=Sources.Registry),
         New Setting("CacheConfig", 0, Source:=Sources.Registry),
@@ -153,7 +160,8 @@ Public Class Settings
         New Setting("ToolUpdateSnapshot", False, Source:=Sources.Registry),
         New Setting("ToolUpdateReleaseLast", "", Source:=Sources.Registry),
         New Setting("ToolUpdateSnapshotLast", "", Source:=Sources.Registry),
-        New Setting("UiLauncherTransparent", 600, OnChanged:=Sub(Value As Integer) If FrmMain IsNot Nothing Then FrmMain.Opacity = Value / 1000 + 0.4), '避免与 PCL1 设置冲突（UiLauncherOpacity）
+        New Setting("UiLauncherTransparent", 600, OnChanged:=AddressOf FormMain.UpdateLauncherOpacity), '背景不透明度，沿用旧键避免丢配置
+        New Setting("UiLauncherControlOpacity", 600, OnChanged:=AddressOf FormMain.UpdateLauncherOpacity),
         New Setting("UiLauncherHue", 180, OnChanged:=AddressOf RefreshCustomThemePalette),
         New Setting("UiLauncherSat", 80, OnChanged:=AddressOf RefreshCustomThemePalette),
         New Setting("UiLauncherDelta", 90, OnChanged:=AddressOf RefreshCustomThemePalette),
@@ -222,6 +230,8 @@ Public Class Settings
         New Setting("DstGameOverlayMode", "game", Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnRuntimeSettingChanged), '悬浮窗显示时机：resident=始终显示，game=当游戏启动时（默认）
         New Setting("DstGameOverlayShowDuration", True, Source:=Sources.AppData), '游戏悬浮窗是否显示正在运行的游戏时长；False 时保留悬浮窗但隐藏时长文本
         New Setting("DstGameOverlayDurationFormat", 0, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDurationFormatSettingChanged), '悬浮窗游戏时长的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
+        New Setting("DstGameOverlayShowTimer", False, Source:=Sources.AppData), '悬浮窗是否显示独立纯计时器；点击计时标签会清零
+        New Setting("DstGameOverlayTimerFormat", 0, Source:=Sources.AppData), '纯计时器的显示方式：0=时:分:秒，1=时:分:秒.毫秒，2=秒，3=毫秒
         New Setting("DstGameOverlayShowCpu", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示全系统 CPU 占用百分比
         New Setting("DstGameOverlayShowGpu", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示 GPU 占用百分比
         New Setting("DstGameOverlayShowMemory", False, Source:=Sources.AppData, OnChanged:=AddressOf DstGameOverlay.OnDisplaySettingChanged), '悬浮窗是否显示物理内存占用百分比
@@ -244,9 +254,11 @@ Public Class Settings
         New Setting("DstGameOverlayFreeTop", 0.0, Source:=Sources.AppData), '自由移动模式独立保存的绝对 Top（WPF DIP）
         New Setting("DstPopupMode", 1), '弹窗模式：0=无弹窗（只屏蔽通知，确认框照常） 1=免打扰（不弹群公告） 2=全部
         New Setting("DstBotToken", "", Source:=Sources.Registry, Encrypted:=True),
+        New Setting("DstPresetBotToken", "", Source:=Sources.Registry, Encrypted:=True), '预设服务的 API 令牌，不再明文写入 config.ini
         New Setting("DstBotUseCustom", False),
         New Setting("DstQqNumber", ""),
         New Setting("DstQqUserKey", "", Source:=Sources.Registry, Encrypted:=True),
+        New Setting("DstQqBoundService", ""), '该 user_key 绑定的服务指纹；换服务后旧 key 不得复用
         New Setting("DstModeName", ""), 'QQ 登录上次用的游戏名
         New Setting("DstModeCredential", "", Source:=Sources.Registry, Encrypted:=True), 'QQ 登录凭据缓存（有效期内复用）
         New Setting("DstQqLastOkTicks", 0L),
@@ -254,6 +266,9 @@ Public Class Settings
         New Setting("DstQqBindCount", 0),
         New Setting("DstQqBindToken", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("DstFavCloud", False),
+        New Setting("DstPlayTimeCloud", True), '是否自动同步游戏时长到个人云变量 mcPlayTime
+        New Setting("DstPlayTimeCloudLastSuccess", 0L), '最近一次游戏时长同步成功的本地时间 Ticks
+        New Setting("DstPlayTimeCloudLastContext", ""), '最近一次成功同步所属的服务/账号指纹
         New Setting("DstFavorites", ""),
         New Setting("UiHiddenPageDownload", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenPageLink", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
@@ -477,6 +492,13 @@ Public Class Settings
     ''' 改变某个设置项的值。
     ''' </summary>
     Public Shared Sub [Set](Key As String, Value As Object, Optional Instance As McInstance = Nothing)
+        TrySet(Key, Value, Instance)
+    End Sub
+
+    ''' <summary>
+    ''' 改变设置并返回是否真正落盘。持久化失败时回滚内存缓存，不触发变更事件。
+    ''' </summary>
+    Public Shared Function TrySet(Key As String, Value As Object, Optional Instance As McInstance = Nothing) As Boolean
         Dim Entry As Setting = Nothing
         If Not Entries.TryGetValue(Key, Entry) Then Throw New KeyNotFoundException("未找到设置项：" & Key)
         Try
@@ -484,21 +506,23 @@ Public Class Settings
             Value = CTypeDynamic(Value, Entry.Type)
             If Entry.GetCache(Instance) Is Nothing Then [Get](Key, Instance)
             Dim OldValue As Object = Entry.GetCache(Instance)
-            If OldValue = Value Then Return
+            If OldValue = Value Then Return True
             '设置新值
             Entry.Set(Value, Instance)
             If Not Entry.Save(Instance) Then
                 '持久化失败时回滚缓存，避免迁移逻辑误以为新值已经安全落盘。
                 Entry.Set(OldValue, Instance)
                 Logger.Warn($"设置未保存，已回滚内存值：{Key}")
-                Return
+                Return False
             End If
             '触发改变事件（必须在保存之后，以保证 VersionServerLogin 之类的在事件中读取到的是最新的值）
             If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Value)
+            Return True
         Catch ex As Exception
             Logger.Error(ex, $"设置设置项时出错（{Key}, {Value}）")
+            Return False
         End Try
-    End Sub
+    End Function
     ''' <summary>
     ''' 写入某个未经加密的设置项。
     ''' 若该设置项经过了加密，则会抛出异常。
@@ -557,11 +581,9 @@ Public Class Settings
                         GotValue = DesDecrypt(GotValue, "PCL" & Identify)
                     Catch ex As Exception
                         '统一到 Software\PCL 之后，这里会读到其它 PCL 版本用不同识别码写下的密文，
-                        '解不开是预期行为：直接回落默认值并重新写入，不必每次启动都刷一堆异常堆栈
-                        Logger.Info($"设置项 {Key} 无法解密（可能来自其它 DPCL 版本），已重置为默认值")
+                        '解不开是预期行为：本次只回落默认值，不能因为读取失败就把默认值写回覆盖原密文
+                        Logger.Info($"设置项 {Key} 无法解密（可能来自其它 DPCL 版本），本次使用默认值而不覆盖原密文")
                         GotValue = Entry.DefaultValue
-                        Entry.Set(Entry.DefaultValue, Instance)
-                        Entry.Save(Instance)
                     End Try
                 End If
             End If
@@ -596,23 +618,30 @@ Public Class Settings
             '判断是否一致
             If Entry.GetCache(Instance) Is Nothing Then [Get](Key, Instance)
             If Entry.GetCache(Instance) = Entry.DefaultValue Then Return
-            '设置新值
-            Entry.Set(Entry.DefaultValue, Instance)
+            '先确认旧值确实能从持久化位置删除，再更新内存与事件。
+            Dim Removed As Boolean
             Select Case Entry.Source
                 Case Sources.Normal
-                    DeleteIniKey("Setup", Key)
+                    Removed = TryDeleteIniKey("Setup", Key)
                 Case Sources.Registry
                     Try
                         RegistryUtils.Delete($"HKEY_CURRENT_USER\Software\{RegFolderOf(Key)}", Key)
+                        Removed = True
                     Catch ex As Exception
                         Logger.Warn(ex, $"删除注册表失败（{Key}）", LogBehavior.Toast)
+                        Removed = False
                     End Try
                 Case Sources.Instance
                     If Instance Is Nothing Then Throw New Exception($"重置版本设置 {Key} 时未提供目标版本")
-                    DeleteIniKey(Instance.PathVersion & "PCL\Setup.ini", Key)
+                    Removed = TryDeleteIniKey(Instance.PathVersion & "PCL\Setup.ini", Key)
                 Case Sources.AppData
-                    DeleteIniKey(GameOverlayDataPath(), Key)
+                    Removed = TryDeleteIniKey(GameOverlayDataPath(), Key)
             End Select
+            If Not Removed Then
+                Logger.Warn($"重置设置失败，已保留原值：{Key}")
+                Return
+            End If
+            Entry.Set(Entry.DefaultValue, Instance)
             '触发改变事件
             If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Entry.DefaultValue)
         Catch ex As Exception
@@ -654,10 +683,16 @@ Public Class Settings
         Try
             If Settings.Get(Of Boolean)("LaunchArgumentHanhuaDefaultOffMigrated") Then Return
             If Settings.Get(Of Integer)("LaunchArgumentHanhua") = 2 Then
-                Settings.Set("LaunchArgumentHanhua", 0)
-                Logger.Info("已将旧版自动保存的自动汉化默认值改为不自动汉化；可在启动设置中重新启用")
+                If Not Settings.TrySet("LaunchArgumentHanhua", 0) Then
+                    Logger.Warn("迁移自动汉化默认值失败，保留迁移标记以便下次重试")
+                    Return
+                End If
             End If
-            Settings.Set("LaunchArgumentHanhuaDefaultOffMigrated", True)
+            If Settings.TrySet("LaunchArgumentHanhuaDefaultOffMigrated", True) Then
+                Logger.Info("已将旧版自动保存的自动汉化默认值改为不自动汉化；可在启动设置中重新启用")
+            Else
+                Logger.Warn("写入自动汉化迁移标记失败，下次启动继续重试")
+            End If
         Catch ex As Exception
             Logger.Warn(ex, "迁移自动汉化默认值失败")
         End Try

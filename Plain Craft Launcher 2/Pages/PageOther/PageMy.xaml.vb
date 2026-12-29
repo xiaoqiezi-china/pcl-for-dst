@@ -13,13 +13,13 @@ Public Class PageMy
 
     Private PlayTimeTimer As DispatcherTimer
     ''' <summary>
-    ''' 统计列表当前的行走项，键为版本路径。
+    ''' 统计列表当前的行走项，键为总表稳定 VersionKey（云端无路径版本也不会冲突）。
     ''' </summary>
     Private ReadOnly PlayTimeRows As New Dictionary(Of String, MyListItem)
     ''' <summary>
-    ''' 多选时保存被选中版本的路径。
+    ''' 多选时保存被选中版本的稳定键。
     ''' </summary>
-    Private ReadOnly SelectedPaths As New HashSet(Of String)
+    Private ReadOnly SelectedVersionKeys As New HashSet(Of String)
     'GTNH 任务书进度：后台读取一次，展开状态只存在本页实例内，指定玩家持久化到 Settings。
     Private GtnhProgressData As GtnhProgressSnapshot = Nothing
     Private GtnhProgressLoading As Boolean = False
@@ -70,7 +70,7 @@ Public Class PageMy
         Select Case Id
             Case 3
                 RefreshGtnhStatistics(Rebuild:=True)
-                SelectedPaths.Clear()
+                SelectedVersionKeys.Clear()
                 RefreshSelectBar()
             Case 1
                 RefreshStatistics(Rebuild:=True)
@@ -78,7 +78,7 @@ Public Class PageMy
                 RefreshWardrobe(Rebuild:=True)
             Case Else
                 '离开统计页时结束多选
-                SelectedPaths.Clear()
+                SelectedVersionKeys.Clear()
                 RefreshSelectBar()
         End Select
     End Sub
@@ -140,6 +140,7 @@ Public Class PageMy
         BtnActionWalk.ToolTip = "走路"
         BtnActionRun.ToolTip = "跑步"
         BtnActionWave.ToolTip = "挥手"
+        BtnCloudSyncUpload.Logo = Logo.IconButtonUpdate
         GtnhIcon.Source = New MyBitmap(GetGtnhIconPath())
         SetWardrobeAction(MySkin3D.PreviewAction.Idle)
         RefreshAccount()
@@ -214,10 +215,13 @@ Public Class PageMy
     ''' 刷新总游戏时长与各版本时长列表。Rebuild 为 False 时只更新文字，避免列表项被反复重建。
     ''' </summary>
     Private Sub RefreshStatistics(Rebuild As Boolean)
-        '把还在旧格式里的记录迁移到总表；打开或重新进入统计页时，为仍安装着的旧 GTNH 记录补上类型。
-        PlayTimeImportAllLegacy()
-        If Rebuild Then PlayTimeResolveLegacyGtnhTypes()
-        Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAll()
+        If Rebuild Then
+            '只在整个列表重建时碰磁盘；每秒 Tick 使用内存快照并只叠加运行中时长。
+            PlayTimeImportAllLegacy()
+            PlayTimeResolveLegacyGtnhTypes()
+            PlayTimeRefreshEntryCacheNow()
+        End If
+        Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAllCached()
         Dim Total As TimeSpan = TimeSpan.Zero
         For Each Entry In Entries
             Total += Entry.TotalWithRunning
@@ -228,7 +232,7 @@ Public Class PageMy
         Dim StructureChanged As Boolean = PlayTimeRows.Count <> Entries.Count
         If Not StructureChanged Then
             For Each Entry In Entries
-                If Not PlayTimeRows.ContainsKey(Entry.VersionPath) Then
+                If Not PlayTimeRows.ContainsKey(Entry.VersionKey) Then
                     StructureChanged = True
                     Exit For
                 End If
@@ -239,9 +243,100 @@ Public Class PageMy
         Else
             For Each Entry In Entries
                 Dim Item As MyListItem = Nothing
-                If PlayTimeRows.TryGetValue(Entry.VersionPath, Item) Then Item.Info = PlayTimeEntryInfo(Entry)
+                If PlayTimeRows.TryGetValue(Entry.VersionKey, Item) Then Item.Info = PlayTimeEntryInfo(Entry)
             Next
         End If
+        RefreshPlayTimeCloudStatus()
+    End Sub
+
+    Private Const CloudProtectedStatusText As String = "数据保护,点击查看详情"
+    Private Const CloudProtectedDetail As String =
+        "当前云端数据总时长高于本地数据，为避免错误数据覆盖，同步暂时停止，您可以手动点击刷新来强制上传，或前往设置->机器人处从云端拉取正确数据。"
+    Private Const CloudCloseSyncTip As String = "可前往设置->机器人关闭同步"
+
+    ''' <summary>刷新“总游戏时长”卡片右上角的云同步状态标签与上传按钮。</summary>
+    Public Sub RefreshPlayTimeCloudStatus()
+        If LabCloudSyncStatus Is Nothing OrElse PanCloudSync Is Nothing Then Return
+        If DstBot.IsOffline Then
+            PanCloudSync.Visibility = Visibility.Collapsed
+            Return
+        End If
+        PanCloudSync.Visibility = Visibility.Visible
+        Dim CloudEnabled As Boolean = ModPlayTime.PlayTimeCloudSyncEnabled
+        Dim IsBound As Boolean = DstBot.IsQqBound
+        If Not CloudEnabled Then
+            LabCloudSyncStatus.Text = "不同步"
+            LabCloudSyncStatus.ToolTip = "可前往设置->机器人开启同步"
+            LabCloudSyncStatus.Cursor = Cursors.Arrow
+            BtnCloudSyncUpload.Visibility = Visibility.Collapsed
+            Return
+        End If
+        If Not IsBound Then
+            LabCloudSyncStatus.Text = "未登入QQ"
+            LabCloudSyncStatus.ToolTip = "如需将游戏时长同步至云服务器应当登入QQ"
+            LabCloudSyncStatus.Cursor = Cursors.Arrow
+            BtnCloudSyncUpload.Visibility = Visibility.Collapsed
+            Return
+        End If
+
+        ModPlayTime.PlayTimeCloudSyncIfDue()
+        Dim Status As ModPlayTime.PlayTimeCloudStatus = ModPlayTime.GetPlayTimeCloudStatus()
+        BtnCloudSyncUpload.Visibility = Visibility.Visible
+        BtnCloudSyncUpload.IsEnabled = Status.State <> ModPlayTime.PlayTimeCloudSyncState.Syncing
+        LabCloudSyncStatus.ToolTip = CloudCloseSyncTip
+        Select Case Status.State
+            Case ModPlayTime.PlayTimeCloudSyncState.Syncing
+                LabCloudSyncStatus.Text = "同步中…"
+                LabCloudSyncStatus.Cursor = Cursors.Arrow
+            Case ModPlayTime.PlayTimeCloudSyncState.DataProtected
+                LabCloudSyncStatus.Text = CloudProtectedStatusText
+                LabCloudSyncStatus.ToolTip = CloudProtectedDetail
+                LabCloudSyncStatus.Cursor = Cursors.Hand
+            Case ModPlayTime.PlayTimeCloudSyncState.Failed
+                Dim Reason As String = If(String.IsNullOrWhiteSpace(Status.ErrorText), "未知错误", Status.ErrorText).
+                    Replace(vbCrLf, " ").Replace(vbCr, " ").Replace(vbLf, " ")
+                LabCloudSyncStatus.Text = "同步失败:" & Reason
+                LabCloudSyncStatus.Cursor = Cursors.Arrow
+            Case ModPlayTime.PlayTimeCloudSyncState.Success
+                LabCloudSyncStatus.Text = "已同步:" & FormatCloudSyncTime(Status.LastSuccess)
+                LabCloudSyncStatus.Cursor = Cursors.Arrow
+            Case Else
+                If Status.LastSuccess <> Date.MinValue Then
+                    LabCloudSyncStatus.Text = "已同步:" & FormatCloudSyncTime(Status.LastSuccess)
+                Else
+                    LabCloudSyncStatus.Text = "等待同步"
+                End If
+                LabCloudSyncStatus.Cursor = Cursors.Arrow
+        End Select
+    End Sub
+
+    Private Function FormatCloudSyncTime(Value As Date) As String
+        If Value = Date.MinValue Then Return "未知时间"
+        If Value.Date = Date.Today Then Return Value.ToString("HH:mm:ss")
+        Return Value.ToString("MM-dd HH:mm")
+    End Function
+
+    ''' <summary>从设置页清空或拉取数据后，同步刷新已缓存的统计页面。</summary>
+    Public Sub RefreshStatisticsAfterCloudChange()
+        RefreshStatistics(Rebuild:=True)
+        RefreshPlayTimeCloudStatus()
+    End Sub
+
+    Private Sub BtnCloudSyncUpload_Click(sender As Object, e As EventArgs) Handles BtnCloudSyncUpload.Click
+        ModPlayTime.PlayTimeRequestCloudSync(Force:=True)
+        BtnCloudSyncUpload.IsEnabled = False
+        Hint("正在强制上传游戏时长统计……", HintType.Blue, False)
+    End Sub
+
+    Private Sub LabCloudSyncStatus_MouseLeftButtonUp(sender As Object, e As MouseButtonEventArgs) Handles LabCloudSyncStatus.MouseLeftButtonUp
+        If DstBot.IsOffline OrElse Not ModPlayTime.PlayTimeCloudSyncEnabled OrElse Not DstBot.IsQqBound Then Return
+        Dim Status As ModPlayTime.PlayTimeCloudStatus = ModPlayTime.GetPlayTimeCloudStatus()
+        If Status.State <> ModPlayTime.PlayTimeCloudSyncState.DataProtected Then Return
+        e.Handled = True
+        MyMsgBox(CloudProtectedDetail & vbCrLf & vbCrLf &
+                 $"云端：{ModPlayTime.PlayTimeFormat(TimeSpan.FromSeconds(Status.CloudTotalSeconds))}" & vbCrLf &
+                 $"本地：{ModPlayTime.PlayTimeFormat(TimeSpan.FromSeconds(Status.LocalTotalSeconds))}",
+                 "数据保护", "知道了")
     End Sub
 
     ''' <summary>进入 GTNH 页时只启动一次后台读取，不在每秒的时长刷新中重复扫描磁盘。</summary>
@@ -457,8 +552,12 @@ Public Class PageMy
         If Rebuild AndAlso Not GtnhStatisticsIsActivated() Then GtnhStatisticsActivateIfDetected()
         If FrmMyLeft IsNot Nothing Then FrmMyLeft.RefreshGtnhTabVisibility()
         If Not GtnhStatisticsIsActivated() Then Return
-        If Rebuild Then LoadGtnhQuestProgressOnce()
-        Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAll()
+        If Rebuild Then
+            PlayTimeResolveLegacyGtnhTypes()
+            LoadGtnhQuestProgressOnce()
+            PlayTimeRefreshEntryCacheNow()
+        End If
+        Dim Entries As List(Of ModPlayTime.PlayTimeEntry) = PlayTimeGetAllCached()
         Dim Gtnh As ModPlayTime.PlayTimeGtnhSummary = PlayTimeSummarizeGtnh(Entries)
         LabGtnhTotal.Text = PlayTimeFormat(Gtnh.Total)
         LabGtnhLaunchCount.Text = $"启动次数  {Gtnh.LaunchCount} 次"
@@ -511,6 +610,7 @@ Public Class PageMy
             Return
         End If
         For Each Entry In Entries.OrderByDescending(Function(E) E.TotalWithRunning)
+            Dim TargetKey As String = Entry.VersionKey
             Dim TargetPath As String = Entry.VersionPath
             Dim Item As New MyListItem With {
                 .Type = MyListItem.CheckType.CheckBox,
@@ -518,7 +618,7 @@ Public Class PageMy
                 .Logo = PlayTimeEntryLogo(Entry),
                 .Title = Entry.Name,
                 .Info = PlayTimeEntryInfo(Entry),
-                .Checked = SelectedPaths.Contains(TargetPath)
+                .Checked = SelectedVersionKeys.Contains(TargetKey)
             }
             If Entry.Deleted Then Item.Badge = "已删除"
             Dim BtnDelete As New MyIconButton With {
@@ -526,19 +626,19 @@ Public Class PageMy
                 .ToolTip = "删除该版本的统计信息"
             }
             AddHandler BtnDelete.Click, Sub()
-                                            PlayTimeDelete(TargetPath)
+                                            PlayTimeDeleteByKey(TargetKey, TargetPath)
                                             RefreshStatistics(Rebuild:=True)
                                         End Sub
             AddHandler Item.Changed, Sub(Sender As Object, E As RouteEventArgs)
                                          If Item.Checked Then
-                                             SelectedPaths.Add(TargetPath)
+                                             SelectedVersionKeys.Add(TargetKey)
                                          Else
-                                             SelectedPaths.Remove(TargetPath)
+                                             SelectedVersionKeys.Remove(TargetKey)
                                          End If
                                          RefreshSelectBar()
                                      End Sub
             Item.Buttons = {BtnDelete}
-            PlayTimeRows(TargetPath) = Item
+            PlayTimeRows(TargetKey) = Item
             PanVersionPlayTime.Children.Add(Item)
         Next
         RefreshSelectBar()
@@ -971,14 +1071,28 @@ Public Class PageMy
     ''' 鼠标悬浮在「动作」标签上时展开动作面板。
     ''' </summary>
     Private Sub PanWardrobeActionLabel_MouseEnter(sender As Object, e As MouseEventArgs)
+        AniStop("PageMy Wardrobe Action List")
         PanWardrobeActionList.Visibility = Visibility.Visible
+        PanWardrobeActionList.IsHitTestVisible = True
+        PanWardrobeActionList.Opacity = 0
+        PanWardrobeActionList.RenderTransform = New TranslateTransform(-8, 0)
+        AniStart({
+            AaOpacity(PanWardrobeActionList, 1, 140),
+            AaTranslateX(PanWardrobeActionList, 8, 180, Ease:=New AniEaseOutFluent(AniEasePower.Weak))
+        }, "PageMy Wardrobe Action List")
     End Sub
 
     ''' <summary>
     ''' 鼠标离开整行动作控件后收起面板。
     ''' </summary>
     Private Sub PanWardrobeActionBar_MouseLeave(sender As Object, e As MouseEventArgs)
-        PanWardrobeActionList.Visibility = Visibility.Collapsed
+        If PanWardrobeActionList.Visibility <> Visibility.Visible Then Return
+        AniStop("PageMy Wardrobe Action List")
+        AniStart({
+            AaOpacity(PanWardrobeActionList, -PanWardrobeActionList.Opacity, 100),
+            AaTranslateX(PanWardrobeActionList, -6, 100),
+            AaCode(Sub() PanWardrobeActionList.Visibility = Visibility.Collapsed,, True)
+        }, "PageMy Wardrobe Action List")
     End Sub
 
     Private Sub BtnSkinLayers_Click(sender As Object, e As EventArgs) Handles BtnSkinLayers.Click
@@ -1207,8 +1321,8 @@ Public Class PageMy
     ''' </summary>
     Private Sub RefreshSelectBar()
         If CardSelect Is Nothing Then Return
-        SelectedPaths.RemoveWhere(Function(P) Not PlayTimeRows.ContainsKey(P))
-        Dim Count As Integer = SelectedPaths.Count
+        SelectedVersionKeys.RemoveWhere(Function(K) Not PlayTimeRows.ContainsKey(K))
+        Dim Count As Integer = SelectedVersionKeys.Count
         If Count = 0 Then
             If CardSelect.Visibility = Visibility.Visible Then
                 AniStart({
@@ -1235,33 +1349,33 @@ Public Class PageMy
     End Sub
 
     Private Sub BtnSelectAll_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectAll.Click
-        Dim AllSelected As Boolean = PlayTimeRows.Count > 0 AndAlso PlayTimeRows.Keys.All(Function(P) SelectedPaths.Contains(P))
-        SelectedPaths.Clear()
+        Dim AllSelected As Boolean = PlayTimeRows.Count > 0 AndAlso PlayTimeRows.Keys.All(Function(K) SelectedVersionKeys.Contains(K))
+        SelectedVersionKeys.Clear()
         If Not AllSelected Then
-            For Each VersionPath As String In PlayTimeRows.Keys
-                SelectedPaths.Add(VersionPath)
+            For Each VersionKey As String In PlayTimeRows.Keys
+                SelectedVersionKeys.Add(VersionKey)
             Next
         End If
         '同步勾选状态
         For Each Pair As KeyValuePair(Of String, MyListItem) In PlayTimeRows
-            Pair.Value.Checked = SelectedPaths.Contains(Pair.Key)
+            Pair.Value.Checked = SelectedVersionKeys.Contains(Pair.Key)
         Next
         RefreshSelectBar()
     End Sub
 
     Private Sub BtnSelectDelete_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectDelete.Click
-        Dim Targets As List(Of String) = SelectedPaths.Where(Function(P) PlayTimeRows.ContainsKey(P)).ToList()
+        Dim Targets As List(Of String) = SelectedVersionKeys.Where(Function(K) PlayTimeRows.ContainsKey(K)).ToList()
         If Targets.Count = 0 Then Return
         If MyMsgBox($"确定删除这 {Targets.Count} 个版本的统计信息吗？版本本身不会被删除。", "删除统计信息", "删除", "取消", IsWarn:=True) <> 1 Then Return
-        For Each VersionPath As String In Targets
-            PlayTimeDelete(VersionPath)
+        For Each VersionKey As String In Targets
+            PlayTimeDeleteByKey(VersionKey)
         Next
-        SelectedPaths.Clear()
+        SelectedVersionKeys.Clear()
         RefreshStatistics(Rebuild:=True)
     End Sub
 
     Private Sub BtnSelectCancel_Click(sender As Object, e As RouteEventArgs) Handles BtnSelectCancel.Click
-        SelectedPaths.Clear()
+        SelectedVersionKeys.Clear()
         For Each Pair As KeyValuePair(Of String, MyListItem) In PlayTimeRows
             Pair.Value.Checked = False
         Next

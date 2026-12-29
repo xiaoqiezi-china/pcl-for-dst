@@ -104,7 +104,11 @@ Public Class PageInstanceOverall
             Dim EnableMarker As Boolean = Not IsGtnhRuntime(Instance.JsonObject)
             Instance.SetGtnhRuntimeMarker(EnableMarker)
             PageInstanceLeft.Instance = New McInstance(Instance.Name).Load()
-            If FrmMy IsNot Nothing Then FrmMy.InvalidateGtnhProgressCache()
+            PlayTimeResolveLegacyGtnhTypes()
+            If FrmMy IsNot Nothing Then
+                FrmMy.InvalidateGtnhProgressCache()
+                FrmMy.RefreshStatisticsAfterCloudChange()
+            End If
             Reload()
             LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\")
             Hint(If(EnableMarker, "已添加 GTNH 标识", "已移除 GTNH 标识"), HintType.Green, False)

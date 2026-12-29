@@ -131,6 +131,8 @@ Public Class Application
             '旧版本把微软 ClientId 与 CurseForge Key 明文写在 config.ini 里，
             '现在改存加密注册表；这里把残留的老值搬过去并抹掉
             ModConfigFile.MigrateLegacyCredentials()
+            '把旧版未记录服务归属的绑定归一到当前启动配置，之后再切服务就不会误复用旧 key。
+            DstBot.CaptureCallContext()
             '自动汉化旧默认档位只迁移一次；必须在首次读取该设置和自动启动前处理。
             Settings.EnsureAutoLocalizationDefaultOff()
             '收藏夹放在 AppData；启动时若目标没有数据而旧启动器目录有，则迁移过去。
@@ -164,7 +166,8 @@ Public Class Application
             If e.Args.Length > 0 Then
                 If e.Args(0) = "--update" Then
                     '自动更新
-                    UpdateReplace(e.Args(1), e.Args(2).Trim(""""), e.Args(3).Trim(""""), e.Args(4))
+                    Dim ReleaseVersion As String = If(e.Args.Length > 5, e.Args(5).Trim(""""), "")
+                    UpdateReplace(e.Args(1), e.Args(2).Trim(""""), e.Args(3).Trim(""""), e.Args(4), ReleaseVersion)
                     Environment.Exit(ProcessReturnValues.TaskDone)
                 ElseIf e.Args(0) = "--gpu" Then
                     '调整显卡设置
@@ -270,6 +273,39 @@ RetryCacheCheck:
             Logger.Info($"第一阶段加载用时：{GetTimeMs() - ApplicationStartTick} ms")
             ApplicationStartTick = GetTimeMs()
             AniControlEnabled += 1
+            '新程序已成功完成基础初始化，在启动更新检查前先提交替换进程留下的发布标签。
+            Try
+                Dim ReleaseMarker As String = PathExe & ".update-release"
+                If FileUtils.Exists(ReleaseMarker) Then
+                    Dim InstalledVersion As String = IO.File.ReadAllText(ReleaseMarker).Trim()
+                    If DstReleasePolicy.ParseTag(InstalledVersion).Valid Then
+                        If Settings.TrySet("SystemInstalledReleaseVersion", InstalledVersion) Then
+                            FileUtils.Delete(ReleaseMarker)
+                            Logger.Info($"已记录更新版本：{InstalledVersion}")
+                        Else
+                            Logger.Warn("保存更新版本记录失败，下次启动继续重试")
+                        End If
+                    Else
+                        Logger.Warn($"忽略非法更新版本标记：{InstalledVersion}")
+                        FileUtils.Delete(ReleaseMarker)
+                    End If
+                End If
+            Catch ex As Exception
+                Logger.Warn(ex, "提交更新版本记录失败")
+            End Try
+            ' 空闲时再清理更新前的旧程序备份。
+            Dispatcher.BeginInvoke(
+                Sub()
+                    Try
+                        Dim OldBackup As String = PathExe & ".old"
+                        If FileUtils.Exists(OldBackup) Then
+                            FileUtils.Delete(OldBackup)
+                            Logger.Info("新版本启动成功，已清理旧版启动器备份")
+                        End If
+                    Catch ex As Exception
+                        Logger.Warn(ex, "清理旧版启动器备份失败")
+                    End Try
+                End Sub, DispatcherPriority.ApplicationIdle)
         Catch ex As Exception
             Dim FilePath As String = Nothing
             Try

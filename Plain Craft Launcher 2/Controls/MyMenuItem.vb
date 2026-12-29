@@ -8,7 +8,7 @@ Public Class MyMenuItem
         End If
         '对父级设置透明度
         If TypeOf Parent Is ContextMenu Then
-            CType(Parent, ContextMenu).Opacity = Settings.Get(Of Integer)("UiLauncherTransparent") / 1000 + 0.4
+            CType(Parent, ContextMenu).Opacity = FormMain.GetControlOpacity()
         End If
     End Sub
 

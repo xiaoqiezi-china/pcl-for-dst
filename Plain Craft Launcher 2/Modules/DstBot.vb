@@ -145,6 +145,11 @@ Friend Module DstBot
         If CustomUrl <> "" Then S = S.Replace(CustomUrl, "自定义服务")
         Dim CustomToken As String = Settings.Get(Of String)("DstBotToken").Trim()
         If CustomToken <> "" Then S = S.Replace(CustomToken, "***")
+        Try
+            Dim PresetToken As String = Settings.Get(Of String)("DstPresetBotToken").Trim()
+            If PresetToken <> "" Then S = S.Replace(PresetToken, "***")
+        Catch
+        End Try
         '兜底：任何 http(s) 地址、IP:端口、Bearer 令牌都抹掉
         S = Regex.Replace(S, "https?://[^\s，,。）)\]]+", "服务地址")
         S = Regex.Replace(S, "Bearer\s+[A-Za-z0-9_\-\.]+", "Bearer ***")
@@ -387,7 +392,8 @@ Friend Module DstBot
     ''' 拉取最近 30 条群消息。OnDone(消息列表, 错误信息)，在 UI 线程回调。
     ''' </summary>
     Public Sub FetchMessages(GroupId As String, OnDone As Action(Of List(Of DstMessage), String))
-        If Not IsQqBound Then
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        If Not DstIdentityCore.AccountBoundToService(Context) Then
             RunInUi(Sub() OnDone(Nothing, "还没有绑定 QQ，绑定后才能查看群消息"))
             Return
         End If
@@ -406,12 +412,12 @@ Friend Module DstBot
                 End If
                 Dim Body As New JObject From {
                     {"qqgroup", GroupId},
-                    {"user_key", UserKey}
+                    {"user_key", Context.UserKey}
                 }
                 Dim Hdr(0, 1) As String
                 Hdr(0, 0) = "Authorization"
-                Hdr(0, 1) = "Bearer " & ApiToken
-                Dim Json As String = NetRequestByClient(ApiBase & PathGetInfo, HttpMethod.Post,
+                Hdr(0, 1) = "Bearer " & Context.ApiToken
+                Dim Json As String = NetRequestByClient(Context.ApiBase & PathGetInfo, HttpMethod.Post,
                                                         Body.ToString(), "application/json; charset=utf-8",
                                                         Timeout:=TimeoutMs, Headers:=Hdr, MakeLog:=False)
                 RespLast = Json
@@ -431,6 +437,7 @@ Friend Module DstBot
                 Err = FriendlyError(ex.Message)
                 Logger.Warn(ex, "拉取群消息失败")
             End Try
+            If Not IsCallContextCurrent(Context) Then Return
             RunInUi(Sub() OnDone(List_, Err))
         End Sub)
     End Sub
@@ -843,6 +850,9 @@ Friend Module DstBot
 
 #Region "服务配置"
 
+    Private ReadOnly IdentityLock As New Object
+    Private IdentityGeneration As Long = 0
+
     ''' <summary>是否使用用户保存的自定义服务。</summary>
     Public ReadOnly Property UseCustom As Boolean
         Get
@@ -853,8 +863,8 @@ Friend Module DstBot
     Public ReadOnly Property ApiBase As String
         Get
             If UseCustom Then
-                Dim Raw As String = Settings.Get(Of String)("DstBotApiUrl").Trim()
-                If Raw <> "" Then Return Raw.TrimEnd("/"c)
+                ' 自定义模式绝不回退到预设地址；留空就是未配置。
+                Return Settings.Get(Of String)("DstBotApiUrl").Trim().TrimEnd("/"c)
             End If
             '配置文件里的服务地址优先于编译期内置：
             '发布版把初始地址释放到 config.ini，更新启动器后它还在
@@ -877,30 +887,74 @@ Friend Module DstBot
     Public ReadOnly Property ApiToken As String
         Get
             If UseCustom Then
-                Dim Raw As String = Settings.Get(Of String)("DstBotToken").Trim()
-                If Raw <> "" Then Return Raw
+                ' 自定义服务绝不回退使用预设/配置文件里的旧令牌，否则会把旧服务凭据发给新服务。
+                Return Settings.Get(Of String)("DstBotToken").Trim()
             End If
-            Dim FromFile As String = ModConfigFile.Read(ModConfigFile.SectionCloud, "ApiKey").Trim()
-            If FromFile <> "" Then Return FromFile
-            Return DstBotPresetToken
+            Dim Saved As String = Settings.Get(Of String)("DstPresetBotToken").Trim()
+            If Saved <> "" Then Return Saved
+            ' 旧版把预设令牌明文放在 config.ini；先迁入加密注册表，确认写入成功才清除旧值。
+            Dim Legacy As String = ModConfigFile.Read(ModConfigFile.SectionCloud, "ApiKey").Trim()
+            If Legacy <> "" Then
+                Try
+                    Settings.TrySet("DstPresetBotToken", Legacy)
+                    If Settings.Get(Of String)("DstPresetBotToken").Trim() = Legacy Then
+                        ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiKey", "")
+                    End If
+                Catch
+                End Try
+                Return Legacy
+            End If
+            ' 内置令牌只能用于内置预设地址，绝不能作为任意远程预设的兜底凭据。
+            If DstBotPresetApi <> "" AndAlso
+               String.Equals(DstIdentityCore.NormalizeApiBase(ApiBase),
+                             DstIdentityCore.NormalizeApiBase(DstBotPresetApi),
+                             StringComparison.OrdinalIgnoreCase) Then
+                Return DstBotPresetToken
+            End If
+            Return ""
         End Get
     End Property
 
-    ''' <summary>
-    ''' 切换预设后立刻生效：把地址写进配置，清掉内存里的探测状态。
-    ''' 传空串表示切到「自定义」，此时不动配置文件里的地址，等用户自己填。
-    ''' </summary>
-    Public Sub ApplyPreset(ApiUrl As String, Optional ApiKey As String = "")
-        Try
-            If ApiUrl <> "" Then
-                ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiBase", ApiUrl.TrimEnd("/"c))
+    ''' <summary>捕获当前服务、令牌、绑定账号与身份代次，供异步请求和响应校验。</summary>
+    Friend Function CaptureCallContext() As DstBotCallContext
+        SyncLock IdentityLock
+            Dim Api As String = ApiBase
+            Dim Token As String = ApiToken
+            Dim Key As String = UserKey
+            Dim ServiceId As String = DstIdentityCore.ServiceFingerprint(Api, Token)
+            Dim Bound As String = Settings.Get(Of String)("DstQqBoundService").Trim()
+            ' 兼容旧版本没有记录绑定服务的 user_key：首次读取时只绑定到当前正在使用的服务。
+            If Key <> "" AndAlso Bound = "" AndAlso Api <> "" Then
+                Bound = ServiceId
+                Try
+                    Settings.Set("DstQqBoundService", Bound)
+                Catch
+                End Try
             End If
-            '令牌一并落盘：预设里带了就用预设的，没带就保留原值不动
-            If ApiKey <> "" Then
-                ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiKey", ApiKey)
-            End If
-            '地址变了，之前探测出来的连接状态、群列表、服务器列表都不再作数
-            AutoOfflineFlag = False
+            Return New DstBotCallContext With {
+                .ApiBase = Api,
+                .ApiToken = Token,
+                .UserKey = Key,
+                .ServiceId = ServiceId,
+                .AccountId = DstIdentityCore.AccountFingerprint(Key),
+                .BoundServiceId = Bound,
+                .Generation = IdentityGeneration
+            }
+        End SyncLock
+    End Function
+
+    Friend Function IsCallContextCurrent(RequestContext As DstBotCallContext) As Boolean
+        If RequestContext Is Nothing Then Return False
+        Return DstIdentityCore.ContextMatches(RequestContext, CaptureCallContext())
+    End Function
+
+    Private Sub NotifyIdentityChanged(ClearServiceCaches As Boolean)
+        SyncLock IdentityLock
+            IdentityGeneration += 1
+        End SyncLock
+        GroupsFetching = False
+        LoginWaiting = False
+        If ClearServiceCaches Then
             SyncLock Groups
                 Groups.Clear()
             End SyncLock
@@ -909,11 +963,61 @@ Friend Module DstBot
                 ServerList.Clear()
             End SyncLock
             UpdatedAt = Date.MinValue
-            '没有任何服务地址时状态要归位，否则界面会一直显示上一次的连接结果
-            If ApiBase = "" Then
-                StatusLast = BotStatus.NotConfigured
-                ErrRaw = ""
+            StatusLast = BotStatus.NotConfigured
+            ErrRaw = ""
+            MsgLast = ""
+            RespLast = ""
+            LastLatencyMs = -1
+        End If
+        UserInfoQq = ""
+        UserInfoName = ""
+        UserInfoAvatar = ""
+        Try
+            ModPlayTime.PlayTimeOnBotIdentityChanged()
+        Catch ex As Exception
+            Logger.Warn(ex, "重设游戏时长云同步身份状态失败")
+        End Try
+        Try
+            ModFavorite.OnServiceIdentityChanged()
+        Catch ex As Exception
+            Logger.Warn(ex, "重设收藏夹云同步身份状态失败")
+        End Try
+    End Sub
+
+    ''' <summary>服务地址、令牌或自定义模式变化后调用，使旧任务与旧状态立即失效。</summary>
+    Public Sub NotifyServiceChanged()
+        NotifyIdentityChanged(ClearServiceCaches:=True)
+    End Sub
+
+    Private Sub NotifyAccountChanged()
+        NotifyIdentityChanged(ClearServiceCaches:=False)
+    End Sub
+
+    ''' <summary>保存自定义服务并立即作废旧服务上下文。</summary>
+    Public Sub ApplyCustomService(ApiUrl As String, ApiTokenValue As String)
+        Settings.Set("DstBotApiUrl", ApiUrl.TrimEnd("/"c))
+        Settings.Set("DstBotToken", ApiTokenValue)
+        Settings.Set("DstBotUseCustom", True)
+        NotifyServiceChanged()
+    End Sub
+
+    ''' <summary>
+    ''' 切换预设后立刻生效：把地址写进配置，清掉内存里的探测状态。
+    ''' 传空串表示切到「自定义」，此时不动配置文件里的地址，等用户自己填。
+    ''' </summary>
+    Public Sub ApplyPreset(ApiUrl As String, Optional ApiKey As String = "")
+        Try
+            If ApiUrl <> "" Then
+                If Not Settings.TrySet("DstPresetBotToken", If(ApiKey, "")) Then
+                    Logger.Warn("保存预设服务令牌失败，已取消切换服务以保护旧凭据")
+                    Return
+                End If
+                ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiBase", ApiUrl.TrimEnd("/"c))
+                ' 迁移旧版明文令牌；新令牌只进入加密注册表。
+                ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiKey", "")
             End If
+            AutoOfflineFlag = False
+            NotifyServiceChanged()
             Logger.Info($"已切换服务预设，当前地址：{If(ApiBase = "", "(无)", ApiBase)}")
         Catch ex As Exception
             Logger.Warn(ex, "切换服务预设失败")
@@ -966,6 +1070,12 @@ Friend Module DstBot
 
     ''' <summary>拉取机器人所在的 QQ 群列表（带缓存）。</summary>
     Public Sub FetchGroups(Optional Force As Boolean = False, Optional OnDone As Action = Nothing)
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        If Context.ApiBase = "" Then
+            StatusLast = BotStatus.NotConfigured
+            If OnDone IsNot Nothing Then RunInUi(OnDone)
+            Return
+        End If
         '已经在拉了就别重复发请求（启动时两个页面都会调）
         If GroupsFetching Then
             If OnDone IsNot Nothing Then RunInUi(OnDone)
@@ -980,7 +1090,7 @@ Friend Module DstBot
         RunInThread(
         Sub()
             Try
-                Dim Json As String = Request(ApiBase & PathGroupList)
+                Dim Json As String = RequestWithContext(Context, PathGroupList)
                 RespLast = Json
                 Dim Parsed As New List(Of DstGroup)
                 Dim Arr As JArray = JArray.Parse(Json)
@@ -1009,10 +1119,12 @@ Friend Module DstBot
                 RememberGroupName(Parsed) '本机缓存群名，下次启动不必等群列表
                 CheckNewReport(Parsed)
             Catch ex As Exception
+                If Not IsCallContextCurrent(Context) Then Return ' 旧服务响应迟到，丢弃
                 ErrRaw = ex.Message
                 StatusLast = If(ex.Message.Contains("429"), BotStatus.RateLimited, BotStatus.CheckFailed)
                 Logger.Warn(ex, "拉取 QQ 群列表失败")
             End Try
+            If Not IsCallContextCurrent(Context) Then Return
             GroupsFetching = False
             RunInUi(Sub() If OnDone IsNot Nothing Then OnDone())
         End Sub)
@@ -1105,6 +1217,22 @@ Friend Module DstBot
         Hdr(0, 0) = "Authorization"
         Hdr(0, 1) = "Bearer " & ApiToken
         Return NetRequestByClient(Url, HttpMethod.Get, Headers:=Hdr, Timeout:=TimeoutMs, MakeLog:=False)
+    End Function
+
+    ''' <summary>使用捕获的服务与令牌发请求；请求前后都核对身份，过期结果直接丢弃。</summary>
+    Private Function RequestWithContext(Context As DstBotCallContext, PathAndQuery As String,
+                                        Optional SkipRateWait As Boolean = False) As String
+        If Context Is Nothing OrElse Context.ApiBase = "" Then Throw New Exception("尚未配置机器人服务地址")
+        If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换")
+        If Not SkipRateWait Then RateWait()
+        Dim Url As String = Context.ApiBase & PathAndQuery
+        Logger.Info("机器人接口请求：" & PathAndQuery.Split("?"c)(0))
+        Dim Hdr(0, 1) As String
+        Hdr(0, 0) = "Authorization"
+        Hdr(0, 1) = "Bearer " & Context.ApiToken
+        Dim Result As String = NetRequestByClient(Url, HttpMethod.Get, Headers:=Hdr, Timeout:=TimeoutMs, MakeLog:=False)
+        If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换，已丢弃过期响应")
+        Return Result
     End Function
 
     ''' <summary>
@@ -1206,20 +1334,31 @@ Friend Module DstBot
 
     ''' <summary>云数据写入（/v2/api/userwrite）。ValueJson 必须是 JSON 文本。成功返回 Nothing，失败返回错误信息。</summary>
     Friend Function CloudWrite(Key As String, ValueJson As String) As String
-        If Not IsQqBound Then Return "还没绑定 QQ，无法同步"
+        Return CloudWriteInContext(CaptureCallContext(), Key, ValueJson)
+    End Function
+
+    ''' <summary>在调用方捕获的同一服务/账号上下文中写入，过期上下文一律拒绝。</summary>
+    Friend Function CloudWriteInContext(Context As DstBotCallContext, Key As String, ValueJson As String) As String
+        If Context Is Nothing Then Return "缺少服务身份上下文"
+        If IsOffline Then Return "当前处于常规模式，未访问云服务"
+        If Context.ApiBase = "" Then Return "尚未配置机器人服务地址"
+        If Not DstIdentityCore.AccountBoundToService(Context) Then Return "当前服务未绑定 QQ，无法同步"
+        If Not IsCallContextCurrent(Context) Then Return "服务或账号已切换，已丢弃旧请求"
         Try
             If Not ChatRateWait() Then Return "发送太频繁，请稍后再试"
             Dim Body As New JObject From {
-                {"user_key", UserKey},
+                {"user_key", Context.UserKey},
                 {"key", Key},
                 {"value", JToken.Parse(ValueJson)}
             }
             Dim Hdr(0, 1) As String
             Hdr(0, 0) = "Authorization"
-            Hdr(0, 1) = "Bearer " & ApiToken
-            Dim Resp As String = NetRequestByClient(ApiBase & PathUserWrite, HttpMethod.Post,
+            Hdr(0, 1) = "Bearer " & Context.ApiToken
+            Dim Resp As String = NetRequestByClient(Context.ApiBase & PathUserWrite, HttpMethod.Post,
                                                     Body.ToString(), "application/json; charset=utf-8",
                                                     Timeout:=TimeoutMs, Headers:=Hdr, MakeLog:=False)
+            If IsOffline Then Return "已切换到常规模式，已丢弃旧请求结果"
+            If Not IsCallContextCurrent(Context) Then Return "服务或账号已切换，已丢弃旧请求结果"
             Dim Obj As JObject = JObject.Parse(Resp)
             If Obj("ok") IsNot Nothing AndAlso Obj("ok").ToString().ToLower() = "false" Then
                 Return If(Obj("error"), "同步失败").ToString()
@@ -1236,25 +1375,37 @@ Friend Module DstBot
     ''' 键还不存在（服务端回 404 或 ok=false + "不存在"）视为空串，不算错误。
     ''' </summary>
     Friend Function CloudRead(Key As String) As String
-        If Not IsQqBound Then Throw New Exception("还没绑定 QQ，无法同步")
+        Return CloudReadInContext(CaptureCallContext(), Key)
+    End Function
+
+    ''' <summary>在调用方捕获的同一服务/账号上下文中读取，迟到响应直接作废。</summary>
+    Friend Function CloudReadInContext(Context As DstBotCallContext, Key As String) As String
+        If Context Is Nothing Then Throw New OperationCanceledException("缺少服务身份上下文")
+        If IsOffline Then Throw New Exception("当前处于常规模式，未访问云服务")
+        If Context.ApiBase = "" Then Throw New Exception("尚未配置机器人服务地址")
+        If Not DstIdentityCore.AccountBoundToService(Context) Then Throw New Exception("当前服务未绑定 QQ，无法同步")
+        If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换")
         If Not ChatRateWait() Then Throw New Exception("发送太频繁，请稍后再试")
         Dim Body As New JObject From {
-            {"user_key", UserKey},
+            {"user_key", Context.UserKey},
             {"key", Key}
         }
         Dim Hdr(0, 1) As String
         Hdr(0, 0) = "Authorization"
-        Hdr(0, 1) = "Bearer " & ApiToken
+        Hdr(0, 1) = "Bearer " & Context.ApiToken
         Dim Resp As String
         Try
-            Resp = NetRequestByClient(ApiBase & PathUserRead, HttpMethod.Post,
+            Resp = NetRequestByClient(Context.ApiBase & PathUserRead, HttpMethod.Post,
                                       Body.ToString(), "application/json; charset=utf-8",
                                       Timeout:=TimeoutMs, Headers:=Hdr, MakeLog:=False)
         Catch ex As Exception
+            If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换，已丢弃过期响应")
             '首次开启同步时云端还没有这个键，服务端按 404 处理，属于正常情况
             If IsNotFound(ex.Message) Then Return ""
             Throw
         End Try
+        If IsOffline Then Throw New OperationCanceledException("已切换到常规模式，已丢弃过期响应")
+        If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换，已丢弃过期响应")
         Dim Obj As JObject
         Try
             Obj = JObject.Parse(Resp)
@@ -1322,19 +1473,22 @@ Friend Module DstBot
 
     ''' <summary>探测远程接口是否可用，顺便更新自动降级标记。必须在工作线程调用。</summary>
     Public Function ProbeOnline() As Boolean
-        If ApiBase = "" Then
-            AutoOfflineFlag = True
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        If Context.ApiBase = "" Then
+            If IsCallContextCurrent(Context) Then AutoOfflineFlag = True
             Return False
         End If
         Try
             Dim Hdr(0, 1) As String
             Hdr(0, 0) = "Authorization"
-            Hdr(0, 1) = "Bearer " & ApiToken
+            Hdr(0, 1) = "Bearer " & Context.ApiToken
             'getvar 不需要参数，是最轻的健康检查；list 必须带 qqgroup，拿来做探测会被判 400
-            NetRequestByClient(ApiBase & DstUpdate.PathGetVar, HttpMethod.Get, Headers:=Hdr, Timeout:=8000, MakeLog:=False)
+            NetRequestByClient(Context.ApiBase & DstUpdate.PathGetVar, HttpMethod.Get, Headers:=Hdr, Timeout:=8000, MakeLog:=False)
+            If Not IsCallContextCurrent(Context) Then Return False
             AutoOfflineFlag = False
             Return True
         Catch ex As Exception
+            If Not IsCallContextCurrent(Context) Then Return False
             Dim Msg As String = ex.Message
             '4xx 说明服务器活着，只是参数或鉴权不对；只有 5xx 和连不上才算离线
             If Msg.Contains("(4") OrElse Msg.Contains("429") Then
@@ -1354,7 +1508,9 @@ Friend Module DstBot
     Public Function GoOnline() As Boolean
         Settings.Set("DstOfflineMode", False)
         AutoOfflineFlag = False
-        Return ProbeOnline()
+        Dim Ok As Boolean = ProbeOnline()
+        If Ok AndAlso IsQqBound Then ModPlayTime.PlayTimeRequestCloudSync()
+        Return Ok
     End Function
     ''' <summary>判断是不是“云端还没有这个键”。</summary>
     Private Function IsNotFound(Msg As String) As Boolean
@@ -1365,26 +1521,38 @@ Friend Module DstBot
     End Function
     ''' <summary>通用接口调用：Body 传 Nothing 走 GET，否则走 POST JSON。必须在工作线程调用。</summary>
     Friend Function RequestJson(PathAndQuery As String, Body As String) As String
-        If ApiBase = "" AndAlso Not PathAndQuery.StartsWithF("http") Then Throw New Exception("尚未配置机器人服务地址")
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        If Context.ApiBase = "" AndAlso Not PathAndQuery.StartsWithF("http") Then Throw New Exception("尚未配置机器人服务地址")
+        If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换")
         Dim Hdr(0, 1) As String
         Hdr(0, 0) = "Authorization"
-        Hdr(0, 1) = "Bearer " & ApiToken
-        Dim Url As String = If(PathAndQuery.StartsWithF("http"), PathAndQuery, ApiBase & PathAndQuery)
-        Logger.Info("机器人接口请求：" & Url.Replace(ApiBase, "").Split("?"c)(0))
+        Hdr(0, 1) = "Bearer " & Context.ApiToken
+        Dim Url As String = If(PathAndQuery.StartsWithF("http"), PathAndQuery, Context.ApiBase & PathAndQuery)
+        Logger.Info("机器人接口请求：" & Url.Replace(Context.ApiBase, "").Split("?"c)(0))
+        Dim Result As String
         If Body Is Nothing Then
-            Return NetRequestByClient(Url, HttpMethod.Get, Headers:=Hdr, Timeout:=TimeoutMs, MakeLog:=False)
+            Result = NetRequestByClient(Url, HttpMethod.Get, Headers:=Hdr, Timeout:=TimeoutMs, MakeLog:=False)
         Else
-            Return NetRequestByClient(Url, HttpMethod.Post, Body, "application/json; charset=utf-8", Timeout:=TimeoutMs, Headers:=Hdr, MakeLog:=False)
+            Result = NetRequestByClient(Url, HttpMethod.Post, Body, "application/json; charset=utf-8", Timeout:=TimeoutMs, Headers:=Hdr, MakeLog:=False)
         End If
+        If Not IsCallContextCurrent(Context) Then Throw New OperationCanceledException("服务或账号已切换，已丢弃过期响应")
+        Return Result
     End Function
 
     ''' <summary>
     ''' 拉取服务器列表（带缓存）。OnDone 在 UI 线程回调。
     ''' </summary>
     Public Sub RefreshServers(Optional Force As Boolean = False, Optional OnDone As Action = Nothing, Optional SkipRateWait As Boolean = False)
-        If GroupNo = "" Then
+        Dim GroupId As String = GroupNo
+        If GroupId = "" Then
             '还没选群：先拉群列表，选完之后由调用方再刷新
             MsgLast = "请先在 设置 → 机器人 里选择一个 QQ 群"
+            If OnDone IsNot Nothing Then RunInUi(OnDone)
+            Return
+        End If
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        If Context.ApiBase = "" Then
+            StatusLast = BotStatus.NotConfigured
             If OnDone IsNot Nothing Then RunInUi(OnDone)
             Return
         End If
@@ -1395,8 +1563,9 @@ Friend Module DstBot
         RunInThread(
         Sub()
             Try
-                Dim Url As String = ApiBase & PathList & "?qqgroup=" & GroupNo
-                Dim Json As String = Request(Url, SkipRateWait)
+                Dim Json As String = RequestWithContext(
+                    Context, PathList & "?qqgroup=" & Uri.EscapeDataString(GroupId), SkipRateWait)
+                If Not IsCallContextCurrent(Context) OrElse Not String.Equals(GroupNo, GroupId, StringComparison.Ordinal) Then Return
                 RespLast = Json
                 '接口每次返回的是新的对象集合，但延迟与人数是本地通过 SLP 探测换来的。
                 '同一实例、同一连接地址就复用旧对象，探测结果与在途探测都原样留着；
@@ -1455,10 +1624,12 @@ Friend Module DstBot
                 StatusLast = If(Parsed.Count > 0, BotStatus.Online, BotStatus.Offline)
                 MsgLast = $"共 {Parsed.Count} 个服务器，{Parsed.Where(Function(X) X.OnlineKnown AndAlso X.IsOnline).Count()} 个在线"
             Catch ex As Exception
+                If Not IsCallContextCurrent(Context) OrElse Not String.Equals(GroupNo, GroupId, StringComparison.Ordinal) Then Return
                 ErrRaw = ex.Message
                 StatusLast = If(ex.Message.Contains("429") OrElse ex.Message.Contains("过于频繁"), BotStatus.RateLimited, BotStatus.CheckFailed)
                 Logger.Warn(ex, "拉取服务器列表失败")
             End Try
+            If Not IsCallContextCurrent(Context) OrElse Not String.Equals(GroupNo, GroupId, StringComparison.Ordinal) Then Return
             RunInUi(
             Sub()
                 If OnDone IsNot Nothing Then OnDone()
@@ -1467,20 +1638,25 @@ Friend Module DstBot
     End Sub
 
     ''' <summary>
-    ''' 测试连通性：请求 /v2/api，成功即视为可用。
+    ''' 测试连通性：请求无需参数的 /v2/api/getvar，成功即视为可用。
     ''' </summary>
     Public Sub TestConnect(Optional Silent As Boolean = False)
+        Dim Context As DstBotCallContext = CaptureCallContext()
         RunInThread(
         Sub()
             Dim CostMs As Integer = GetTimeMs()
             Try
-                Dim Json As String = Request(ApiBase & PathList)
+                '不能拿 /v2/api/list 做探测：该接口必须带 qqgroup，缺参数会被服务端判 400
+                Dim Json As String = RequestWithContext(Context, DstUpdate.PathGetVar)
                 RespLast = Json
                 StatusLast = BotStatus.Online
                 ErrRaw = ""
                 CostMs = GetTimeMs() - CostMs
-                If Not Silent Then RunInUi(Sub() Hint($"连接成功（{ServiceName}，{CostMs} ms）", HintType.Green))
+                If Not Silent AndAlso IsCallContextCurrent(Context) Then
+                    RunInUi(Sub() Hint($"连接成功（{ServiceName}，{CostMs} ms）", HintType.Green))
+                End If
             Catch ex As Exception
+                If Not IsCallContextCurrent(Context) Then Return
                 StatusLast = BotStatus.CheckFailed
                 ErrRaw = ex.Message
                 If Not Silent Then RunInUi(Sub() Hint($"连接失败：{FriendlyError(ex.Message)}", HintType.Red))
@@ -1597,7 +1773,7 @@ Friend Module DstBot
 
     Public ReadOnly Property IsQqBound As Boolean
         Get
-            Return Not String.IsNullOrWhiteSpace(UserKey)
+            Return DstIdentityCore.AccountBoundToService(CaptureCallContext())
         End Get
     End Property
 
@@ -1748,6 +1924,11 @@ Friend Module DstBot
             Hint(Block, HintType.Red)
             Return
         End If
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        If Context.ApiBase = "" Then
+            Hint("尚未配置机器人服务地址", HintType.Red)
+            Return
+        End If
         LoginWaiting = True
         Hint("绑定请求已发出，请在 QQ 群里按提示回复 OK（5 分钟内有效）", HintType.Blue)
         RunInThread(
@@ -1763,8 +1944,8 @@ Friend Module DstBot
                 If Not String.IsNullOrWhiteSpace(GroupNo) Then Body("qqgroup") = GroupNo.Trim()
                 Dim Hdr(0, 1) As String
                 Hdr(0, 0) = "Authorization"
-                Hdr(0, 1) = "Bearer " & ApiToken
-                Dim Json As String = NetRequestByClient(ApiBase & PathLogin, HttpMethod.Post,
+                Hdr(0, 1) = "Bearer " & Context.ApiToken
+                Dim Json As String = NetRequestByClient(Context.ApiBase & PathLogin, HttpMethod.Post,
                                                         Body.ToString(), "application/json; charset=utf-8",
                                                         Timeout:=LoginTimeoutMs, Headers:=Hdr, MakeLog:=False)
                 RespLast = Json
@@ -1787,12 +1968,16 @@ Friend Module DstBot
                 End If
                 Logger.Warn(ex, "QQ 绑定请求失败")
             End Try
+            If Not IsCallContextCurrent(Context) Then Return ' 旧服务/账号的迟到回调直接丢弃
             LoginWaiting = False
             '落库与计数
             If R.Kind = LoginKind.Success Then
                 Settings.Set("DstQqNumber", Qq)
                 Settings.Set("DstQqUserKey", R.UserKey)
+                Settings.Set("DstQqBoundService", Context.ServiceId)
                 RecordLoginSuccess()
+                NotifyAccountChanged()
+                ModPlayTime.PlayTimeRequestCloudSync()
             ElseIf R.Kind = LoginKind.Refused OrElse R.Kind = LoginKind.Failed OrElse R.Kind = LoginKind.RateLimited Then
                 RecordLoginFail()
             End If
@@ -1877,7 +2062,8 @@ Friend Module DstBot
             If OnDone IsNot Nothing Then RunInUi(Sub() OnDone(False))
             Return
         End If
-        Dim Key As String = UserKey
+        Dim Context As DstBotCallContext = CaptureCallContext()
+        Dim Key As String = Context.UserKey
         RunInThread(
         Sub()
             Dim Ok As Boolean = False
@@ -1890,8 +2076,8 @@ Friend Module DstBot
                 Dim Body As New JObject From {{"user_key", Key}}
                 Dim Hdr(0, 1) As String
                 Hdr(0, 0) = "Authorization"
-                Hdr(0, 1) = "Bearer " & ApiToken
-                NetRequestByClient(ApiBase & PathUnbind, HttpMethod.Post,
+                Hdr(0, 1) = "Bearer " & Context.ApiToken
+                NetRequestByClient(Context.ApiBase & PathUnbind, HttpMethod.Post,
                                    Body.ToString(), "application/json; charset=utf-8",
                                    Timeout:=TimeoutMs, Headers:=Hdr, MakeLog:=False)
                 Ok = True
@@ -1904,6 +2090,7 @@ Friend Module DstBot
                 End If
                 Logger.Warn(ex, "解绑请求失败")
             End Try
+            If Not IsCallContextCurrent(Context) Then Return ' 服务或账号已切换，丢弃旧解绑回调
             If Ok Then
                 UserInfoQq = ""
                 UserInfoName = ""
@@ -1914,6 +2101,8 @@ Friend Module DstBot
                 If Ok Then
                     Settings.Set("DstQqUserKey", "")
                     Settings.Set("DstQqNumber", "")
+                    Settings.Set("DstQqBoundService", "")
+                    NotifyAccountChanged()
                     Hint("已解除绑定", HintType.Green)
                 Else
                     Hint("解绑失败：" & Err, HintType.Red)

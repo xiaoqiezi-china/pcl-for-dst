@@ -11,6 +11,7 @@ Public Class PageGameOverlaySetup
 
     Private Sub PageGameOverlaySetup_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         SyncDurationSettings()
+        SyncTimerSettings()
         SyncMetricSettings()
         SyncAppearanceSettings()
         AddHandler DstGameOverlay.DurationFormatChanged, AddressOf OverlayDurationFormatChanged
@@ -60,6 +61,36 @@ Public Class PageGameOverlaySetup
         Dim DurationFormat As Integer = ComboOverlayDurationFormat.SelectedIndex
         If DurationFormat < 0 OrElse DurationFormat > DstGameOverlay.GameOverlayDurationFormat.Milliseconds Then Return
         Settings.Set("DstGameOverlayDurationFormat", DurationFormat)
+    End Sub
+
+#End Region
+
+#Region "纯计时器"
+
+    Private Sub SyncTimerSettings()
+        Dim ShowTimer As Boolean = Settings.Get(Of Boolean)("DstGameOverlayShowTimer")
+        Dim TimerFormat As Integer = DstGameOverlay.NormalizeDurationFormat(Settings.Get(Of Integer)("DstGameOverlayTimerFormat"))
+        AniControlEnabled += 1
+        Try
+            SwitchOverlayTimer.SetOn(ShowTimer, False)
+            ComboOverlayTimerFormat.SelectedIndex = TimerFormat
+        Finally
+            AniControlEnabled -= 1
+        End Try
+    End Sub
+
+    Private Sub SwitchOverlayTimer_Changed(sender As Object, user As Boolean) Handles SwitchOverlayTimer.Changed
+        If Not user Then Return
+        Settings.Set("DstGameOverlayShowTimer", SwitchOverlayTimer.IsOn)
+        DstGameOverlay.RefreshDisplaySettings()
+    End Sub
+
+    Private Sub ComboOverlayTimerFormat_SelectionChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboOverlayTimerFormat.SelectionChanged
+        If AniControlEnabled <> 0 OrElse Not IsLoaded Then Return
+        Dim TimerFormat As Integer = ComboOverlayTimerFormat.SelectedIndex
+        If TimerFormat < 0 OrElse TimerFormat > DstGameOverlay.GameOverlayDurationFormat.Milliseconds Then Return
+        Settings.Set("DstGameOverlayTimerFormat", TimerFormat)
+        DstGameOverlay.RefreshDisplaySettings()
     End Sub
 
 #End Region
@@ -224,7 +255,8 @@ Public Class PageGameOverlaySetup
 #Region "入场动画"
 
     Private Sub PlaySettingsEntrance()
-        PlayStagger({LabOverlayShowDuration, SwitchOverlayDuration, LabOverlayDurationFormat, ComboOverlayDurationFormat}, SettingsEntranceName)
+        PlayStagger({LabOverlayShowDuration, SwitchOverlayDuration, LabOverlayDurationFormat, ComboOverlayDurationFormat,
+                     LabOverlayShowTimer, SwitchOverlayTimer, LabOverlayTimerFormat, ComboOverlayTimerFormat, LabOverlayTimerTip}, SettingsEntranceName)
     End Sub
     Private Sub PlayMetricsEntrance()
         Dim Rows = PanOverlayMetrics.Children.OfType(Of FrameworkElement)().ToArray()

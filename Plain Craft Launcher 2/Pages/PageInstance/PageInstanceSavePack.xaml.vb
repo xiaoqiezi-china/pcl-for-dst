@@ -34,6 +34,10 @@ Public Class PageInstanceSavePack
         BtnSelectDisable.Logo = Logo.IconButtonStop
         BtnSelectDelete.Logo = Logo.IconButtonDelete
         BtnSelectCancel.Logo = Logo.IconButtonCross
+        '筛选标签没有图标，收紧文字左右留白，和模组管理页保持一致
+        For Each Btn As MyRadioButton In PanFilter.Children
+            Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
+        Next
         RefreshList()
     End Sub
 
@@ -68,6 +72,9 @@ Public Class PageInstanceSavePack
     Private Sub RefreshList()
         If PanList Is Nothing Then Return
         PanList.Children.Clear()
+        AllItems.Clear()
+        ShownItems.Clear()
+        UpdateFilterCounts(0, 0, 0)
         Dim Folder As String = PackFolder
         If Folder = "" Then
             PanList.Children.Add(EmptyHint("没有选择存档，无法读取数据包。"))
@@ -106,6 +113,8 @@ Public Class PageInstanceSavePack
         If PanList Is Nothing Then Return
         PanList.Children.Clear()
         If AllItems.Count = 0 Then
+            ShownItems.Clear()
+            UpdateFilterCounts(0, 0, 0)
             PanList.Children.Add(EmptyHint("还没有数据包。把 .zip 文件或带 pack.mcmeta 的文件夹放进 datapacks 文件夹即可。"))
             RefreshSelectBar()
             Return
@@ -118,16 +127,22 @@ Public Class PageInstanceSavePack
         If BtnFilterAll IsNot Nothing AndAlso BtnFilterAll.Checked Then Mode = 0
 
         Dim Shown As New List(Of PackItem)
+        Dim TotalCount As Integer = 0
+        Dim EnabledCount As Integer = 0
+        Dim DisabledCount As Integer = 0
         For Each Item In AllItems
             If Keyword <> "" AndAlso
                Item.DisplayName.IndexOf(Keyword, StringComparison.OrdinalIgnoreCase) < 0 AndAlso
                Item.PackDescription.IndexOf(Keyword, StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
+            TotalCount += 1
+            If Item.IsEnabled Then EnabledCount += 1 Else DisabledCount += 1
             Select Case Mode
                 Case 1 : If Not Item.IsEnabled Then Continue For
                 Case 2 : If Item.IsEnabled Then Continue For
             End Select
             Shown.Add(Item)
         Next
+        UpdateFilterCounts(TotalCount, EnabledCount, DisabledCount)
 
         ShownItems = Shown
         If Shown.Count = 0 Then
@@ -151,11 +166,17 @@ Public Class PageInstanceSavePack
         RefreshSelectBar()
     End Sub
 
+    Private Sub UpdateFilterCounts(TotalCount As Integer, EnabledCount As Integer, DisabledCount As Integer)
+        BtnFilterAll.Text = $"全部 ({TotalCount})"
+        BtnFilterEnabled.Text = $"已启用 ({EnabledCount})"
+        BtnFilterDisabled.Text = $"已停用 ({DisabledCount})"
+    End Sub
+
 #Region "多选"
 
     Private Sub ToggleSelect(Entry As PackItem)
         If Not SelectedPaths.Remove(Entry.PackPath) Then SelectedPaths.Add(Entry.PackPath)
-        ApplyFilter()
+        SyncCheckedState()
     End Sub
 
     Private Sub ChangeAllSelected(ShouldSelect As Boolean)
@@ -165,7 +186,18 @@ Public Class PageInstanceSavePack
                 SelectedPaths.Add(Item.PackPath)
             Next
         End If
-        ApplyFilter()
+        SyncCheckedState()
+    End Sub
+
+    ''' <summary>保留现有列表行，只更新 Checked，让选中标识播放项目原有的过渡动画。</summary>
+    Private Sub SyncCheckedState()
+        If PanList Is Nothing Then Return
+        For Each Row As MyLocalModItem In PanList.Children.OfType(Of MyLocalModItem)()
+            Dim PackPath As String = TryCast(Row.Tag, String)
+            If PackPath Is Nothing Then Continue For
+            Row.Checked = SelectedPaths.Contains(PackPath)
+        Next
+        RefreshSelectBar()
     End Sub
 
     Private Sub RefreshSelectBar()
@@ -259,6 +291,7 @@ Public Class PageInstanceSavePack
 
         '直接复用模组管理的列表项控件：选中竖条、悬停与点击动画全部继承
         Dim Item As New MyLocalModItem With {
+            .Tag = Entry.PackPath,
             .Title = Entry.DisplayName,
             .Description = String.Join(" · ", Parts),
             .ItemIsEnabled = Entry.IsEnabled,

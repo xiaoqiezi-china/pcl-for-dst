@@ -7,6 +7,7 @@
 # 用法（在仓库根目录）：bash tests/run.sh
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 SRC="Plain Craft Launcher 2"
 OUT="tests/bin"
@@ -112,22 +113,28 @@ mkdir -p "$OUT"
 # DstPing 的 JSON 解析与启动器运行时使用同一份 Newtonsoft.Json；测试进程从输出目录加载它。
 cp -f "$SRC/Resources/Newtonsoft.Json.dll" "$OUT/"
 
+# shellcheck source=harness.sh
+. "$SCRIPT_DIR/harness.sh"
+
+if ! bash "$SCRIPT_DIR/HarnessTests.sh" "$VBC"; then
+    echo "测试脚本自身的回归检查失败，停止后续测试。" >&2
+    exit 1
+fi
+
+# 工作流事件样例验证：分支/PR 覆盖、正式/预览/未知标签发布边界。
+if command -v pwsh >/dev/null 2>&1; then
+    WorkflowTestWin="$(cygpath -w "$SCRIPT_DIR/WorkflowTests.ps1")"
+    if ! pwsh -NoProfile -File "$WorkflowTestWin"; then
+        exit 1
+    fi
+fi
+
 # 每个测试程序单独编译：它们的入口各自是一个 Module 的 Main，
 # 混在一个 exe 里会撞入口点。加一个就跑一组，互不影响。
 run_tests() {
     local Name="$1"
     shift
-    if ! "$VBC" /nologo /target:exe /out:"$OUT/$Name.exe" \
-        /r:System.dll /r:System.Core.dll \
-        /imports:System,System.IO,System.IO.Compression,System.Text,System.Text.RegularExpressions,System.Collections.Generic \
-        "$@" 2>&1 | grep -E "error|warning"; then
-        :
-    fi
-    if [ "${PIPESTATUS[0]}" != "0" ]; then
-        echo "测试代码编译失败：$Name" >&2
-        exit 1
-    fi
-    "$OUT/$Name.exe" || return 1
+    run_compiled_test "$VBC" "$OUT" "$Name" "$@"
 }
 
 FAILED=0
@@ -135,6 +142,26 @@ run_tests NbtTests \
     "$SRC/Modules/DstNbt.vb" \
     "$SRC/Modules/DstNbtPath.vb" \
     tests/NbtTests.vb || FAILED=1
+
+run_tests NbtDocumentTests \
+    "$SRC/Modules/DstNbt.vb" \
+    "$SRC/Modules/DstNbtPath.vb" \
+    "$SRC/Modules/DstAtomicFile.vb" \
+    "$SRC/Modules/DstNbtDocument.vb" \
+    tests/NbtDocumentTests.vb || FAILED=1
+
+run_tests IniTextTests \
+    "$SRC/Modules/DstIniText.vb" \
+    tests/IniTextTests.vb || FAILED=1
+
+run_tests MigrationPolicyTests \
+    "$SRC/Modules/Base/DstMigrationPolicy.vb" \
+    tests/MigrationPolicyTests.vb || FAILED=1
+
+run_tests FavoriteDataTests \
+    "$SRC/Modules/DstFavoriteData.vb" \
+    tests/FavoriteDataTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
 
 run_tests InviteCodeTests \
     "$SRC/Modules/Config/ModInviteCode.vb" \
@@ -164,6 +191,74 @@ run_tests OverlayMetricsTests \
     "$SRC/Modules/Minecraft/DstMemoryCore.vb" \
     "$SRC/Modules/DstOverlayMetrics.vb" \
     tests/OverlayMetricsTests.vb || FAILED=1
+
+run_tests PlayTimeCloudTests \
+    "$SRC/Modules/Minecraft/ModPlayTimeCloud.vb" \
+    tests/PlayTimeCloudTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests CmsBlueprintTests \
+    "$SRC/Modules/Resource/ModCmsBlueprint.vb" \
+    tests/CmsBlueprintTests.vb \
+    /r:System.Net.Http.dll \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests DownloadTaskTests \
+    "$SRC/Modules/DstDownloadTask.vb" \
+    tests/DownloadTaskTests.vb || FAILED=1
+
+run_tests DownloadAssemblerTests \
+    "$SRC/Modules/DstDownloadFileAssembler.vb" \
+    tests/DownloadAssemblerTests.vb || FAILED=1
+
+run_tests ResourcePackContentTests \
+    "$SRC/Modules/Resource/ModResourcePackContent.vb" \
+    tests/ResourcePackContentTests.vb \
+    /r:System.IO.Compression.dll \
+    /r:System.IO.Compression.FileSystem.dll \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests MapArchiveInstallTests \
+    "$SRC/Modules/DstNbt.vb" \
+    "$SRC/Modules/DstNbtPath.vb" \
+    "$SRC/Modules/Resource/DstMapArchiveInstall.vb" \
+    tests/MapArchiveInstallTests.vb \
+    /r:System.IO.Compression.dll \
+    /r:System.IO.Compression.FileSystem.dll || FAILED=1
+
+run_tests PackUpdateRecoveryTests \
+    "$SRC/Modules/Minecraft/DstPackUpdateRecovery.vb" \
+    tests/PackUpdateRecoveryTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests PlayTimeMigrationTests \
+    "$SRC/Modules/DstAtomicFile.vb" \
+    "$SRC/Modules/Minecraft/DstPlayTimeMigration.vb" \
+    tests/PlayTimeMigrationTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests PlayTimeRestoreTests \
+    "$SRC/Modules/Minecraft/ModPlayTimeCloud.vb" \
+    "$SRC/Modules/Minecraft/DstPlayTimeCloudRestore.vb" \
+    tests/PlayTimeRestoreTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests PlayTimeSyncSchedulerTests \
+    "$SRC/Modules/Minecraft/DstPlayTimeSyncScheduler.vb" \
+    tests/PlayTimeSyncSchedulerTests.vb || FAILED=1
+
+run_tests PlayTimeCacheGateTests \
+    "$SRC/Modules/Minecraft/DstPlayTimeEntryCache.vb" \
+    tests/PlayTimeCacheGateTests.vb || FAILED=1
+
+run_tests IdentityIsolationTests \
+    "$SRC/Modules/DstIdentityCore.vb" \
+    tests/IdentityIsolationTests.vb || FAILED=1
+
+run_tests ReleasePolicyTests \
+    "$SRC/Modules/Config/DstReleasePolicy.vb" \
+    tests/ReleasePolicyTests.vb \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
 
 run_tests GtnhProfileTests \
     "$SRC/Modules/Minecraft/ModGtnh.vb" \

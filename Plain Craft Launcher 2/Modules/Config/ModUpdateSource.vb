@@ -46,11 +46,10 @@ Friend Module ModUpdateSource
         End Try
     End Sub
 
-    ''' <summary>查询最新 Release（取 .exe 附件）。必须在工作线程调用。</summary>
-    Public Function FetchLatest() As ReleaseInfo
+    ''' <summary>查询最新 Release（取 .exe 附件）；IncludePreview 为真时同时接受预发布版。必须在工作线程调用。</summary>
+    Public Function FetchLatest(Optional IncludePreview As Boolean = False) As ReleaseInfo
         CleanupLegacyCache()
-        '启动器本体只跟稳定通道；预览版由维护者单独分发，不参与自动更新。
-        Return Feed.FetchLatest(".exe", SkipPrerelease:=True)
+        Return Feed.FetchLatest(".exe", SkipPrerelease:=Not IncludePreview)
     End Function
 
     ''' <summary>

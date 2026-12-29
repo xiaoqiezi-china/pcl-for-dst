@@ -41,6 +41,8 @@
                                              Text="光影包" x:Name="BtnFilterShader" />
                         <local:MyRadioButton Tag="64" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0"
                                              Text="地图" x:Name="BtnFilterMap" />
+                        <local:MyRadioButton Tag="256" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0"
+                                             Text="蓝图" x:Name="BtnFilterBlueprint" />
                     </StackPanel>
                     <StackPanel x:Name="PanList" Margin="20,48,18,22" VerticalAlignment="Top" />
                 </local:MyCard>

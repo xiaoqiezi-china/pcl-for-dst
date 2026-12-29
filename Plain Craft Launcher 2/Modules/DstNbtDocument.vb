@@ -38,51 +38,39 @@ Public Class DstNbtDocument
             LastError = "没有可写入的数据"
             Return False
         End If
-        Dim Temp As String = FilePath & ".dsttmp"
-        Dim Backup As String = FilePath & ".bak"
-        Try
-            DstNbt.WriteFile(Temp, Root, True)
-        Catch ex As Exception
-            LastError = "写入临时文件失败：" & ex.Message
-            Logger.Error(ex, "写入临时 NBT 失败")
+        Dim Result As DstAtomicSaveResult = DstAtomicFile.SaveWithBackup(
+            FilePath,
+            FilePath & ".bak",
+            Sub(TempPath As String) DstNbt.WriteFile(TempPath, Root, True),
+            AddressOf ValidateSavedDocument)
+        If Not Result.Success Then
+            LastError = DescribeSaveFailure(Result)
+            Logger.Error(New Exception(Result.ErrorMessage), "保存 NBT 失败：" & FilePath)
             Return False
-        End Try
-        '写出来的东西必须还能读回来，且结构没有崩
-        Try
-            Dim Check As NbtTag = DstNbt.ReadFile(Temp)
-            If Check Is Nothing OrElse DstNbt.Children(Check).Count = 0 Then Throw New Exception("回读结果为空白")
-        Catch ex As Exception
-            LastError = "回读校验失败：" & ex.Message
-            Logger.Error(ex, "NBT 回读校验失败")
-            SafeDelete(Temp)
-            Return False
-        End Try
-        Try
-            SafeDelete(Backup)
-            FileUtils.Copy(FilePath, Backup)
-        Catch ex As Exception
-            '备份失败不阻断裂写入，但记一笔
-            Logger.Warn(ex, "备份 NBT 失败：" & FilePath)
-        End Try
-        Try
-            FileUtils.Delete(FilePath)
-            FileUtils.Move(Temp, FilePath)
-        Catch ex As Exception
-            LastError = "替换原文件失败：" & ex.Message
-            Logger.Error(ex, "替换 NBT 文件失败")
-            SafeDelete(Temp)
-            Return False
-        End Try
+        End If
         Return True
     End Function
 
-    Private Shared Sub SafeDelete(Target As String)
-        Try
-            If File.Exists(Target) Then File.Delete(Target)
-        Catch ex As Exception
-            Logger.Warn(ex, $"删除目标文件失败：{Target}")
-        End Try
-    End Sub
+    Private Shared Function ValidateSavedDocument(Target As String) As Boolean
+        Dim Check As NbtTag = DstNbt.ReadFile(Target)
+        Return Check IsNot Nothing AndAlso Check.TagType = DstNbt.TypeCompound AndAlso
+               DstNbt.Children(Check).Count > 0
+    End Function
+
+    Private Shared Function DescribeSaveFailure(Result As DstAtomicSaveResult) As String
+        Select Case Result.Stage
+            Case DstAtomicSaveStage.Write
+                Return "写入临时文件失败：" & Result.ErrorMessage
+            Case DstAtomicSaveStage.Validate
+                Return "回读校验失败：" & Result.ErrorMessage
+            Case DstAtomicSaveStage.Backup
+                Return "备份原文件失败：" & Result.ErrorMessage
+            Case DstAtomicSaveStage.Replace
+                Return "替换原文件失败：" & Result.ErrorMessage
+            Case Else
+                Return Result.ErrorMessage
+        End Select
+    End Function
 
     ''' <summary>按路径取标签。</summary>
     Public Function Find(Steps As List(Of NbtPathStep)) As NbtTag
@@ -116,6 +104,60 @@ Public Class DstNbtDocument
     End Sub
 
 End Class
+
+''' <summary>
+''' level.dat 的安全保存。时间、天气、游戏规则等页面修改都走这里，
+''' 并继续校验 Data.LevelName，避免写出结构异常的关卡文件。
+''' </summary>
+Public Module DstLevelDatFile
+
+    Public Function Save(SaveDir As String, Root As NbtTag, ByRef ErrorMessage As String) As Boolean
+        ErrorMessage = ""
+        If String.IsNullOrWhiteSpace(SaveDir) Then
+            ErrorMessage = "存档目录为空"
+            Return False
+        End If
+        If Root Is Nothing Then
+            ErrorMessage = "没有可写入的 level.dat 数据"
+            Return False
+        End If
+
+        Dim LevelDat As String = IO.Path.Combine(SaveDir, "level.dat")
+        Dim ExpectedName As String = ReadLevelName(Root)
+        If ExpectedName Is Nothing Then
+            ErrorMessage = "缺少 Data.LevelName"
+            Return False
+        End If
+
+        Dim Result As DstAtomicSaveResult = DstAtomicFile.SaveWithBackup(
+            LevelDat,
+            LevelDat & ".bak",
+            Sub(TempPath As String) DstNbt.WriteFile(TempPath, Root, True),
+            Function(TempPath As String) As Boolean
+                Dim Check As NbtTag = DstNbt.ReadFile(TempPath)
+                Dim NewName As String = ReadLevelName(Check)
+                Return NewName IsNot Nothing AndAlso NewName = ExpectedName
+            End Function,
+            Function(TempPath As String) As Boolean
+                Dim Check As NbtTag = DstNbt.ReadFile(TempPath)
+                Return Check IsNot Nothing AndAlso ReadLevelName(Check) IsNot Nothing
+            End Function)
+
+        If Not Result.Success Then
+            ErrorMessage = Result.ErrorMessage
+            Return False
+        End If
+        Return True
+    End Function
+
+    Private Function ReadLevelName(Tag As NbtTag) As String
+        If Tag Is Nothing Then Return Nothing
+        Dim NameTag As NbtTag = DstNbt.GetByPath(Tag, "Data.LevelName")
+        If NameTag Is Nothing OrElse NameTag.TagType <> DstNbt.TypeString Then Return Nothing
+        Return TryCast(NameTag.TagValue, String)
+    End Function
+
+End Module
 
 ''' <summary>物品 ID 的输入校验；支持现代命名空间 ID 与 1.7.10 的 #数值 ID。</summary>
 Public Module DstItemValidate

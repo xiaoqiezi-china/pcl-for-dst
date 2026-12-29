@@ -41,16 +41,13 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="26" />
                             <RowDefinition Height="26" />
-                            <RowDefinition Height="26" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock VerticalAlignment="Center" Text="延迟" Margin="0,0,25,0" />
-                        <TextBlock x:Name="LabCloudLatency" Grid.Column="1" VerticalAlignment="Center" Text="—" />
-                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="QQ 群" Margin="0,0,25,0" />
-                        <TextBlock x:Name="LabDstGroup" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Text="—" />
-                        <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="服务状态" Margin="0,0,25,0" />
-                        <TextBlock x:Name="LabDstStatus" Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Text="未检测" />
-                        <TextBlock x:Name="LabDstQq" Grid.Row="3" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,6,0,0" Opacity="0.8"
+                        <TextBlock VerticalAlignment="Center" Text="QQ 群" Margin="0,0,25,0" />
+                        <TextBlock x:Name="LabDstGroup" Grid.Column="1" VerticalAlignment="Center" Text="—" />
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="服务状态" Margin="0,0,25,0" />
+                        <TextBlock x:Name="LabDstStatus" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Text="未检测" />
+                        <TextBlock x:Name="LabDstQq" Grid.Row="2" Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,6,0,0" Opacity="0.8"
                                    Text="未绑定" />
                     </Grid>
                 </StackPanel>
@@ -135,6 +132,30 @@
                 </StackPanel>
             </local:MyCard>
 
+            <!-- 云端数据 -->
+            <local:MyCard Margin="0,0,0,15" Title="云端数据">
+                <StackPanel Margin="25,40,25,20">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="自动同步游戏时长" FontSize="13.5" />
+                            <TextBlock x:Name="LabCloudDataTip" FontSize="11.5" Opacity="0.6" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="开启后会把本地游戏时长上传到个人云变量 mcPlayTime；关闭后仅保存在本地。" />
+                        </StackPanel>
+                        <local:MySwitch x:Name="SwitchPlayTimeCloud" Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0" />
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" Margin="0,14,0,0">
+                        <local:MyButton x:Name="BtnPlayTimeClear" Text="清空游戏时长数据" Height="30" MinWidth="134" Margin="0,0,8,8" />
+                        <local:MyButton x:Name="BtnFavoriteClear" Text="清空收藏夹数据" Height="30" MinWidth="128" Margin="0,0,8,8" />
+                        <local:MyButton x:Name="BtnPlayTimePull" Text="从云端同步时长数据" Height="30" MinWidth="148" Margin="0,0,0,8"
+                                        ToolTipService.ShowOnDisabled="True" />
+                    </WrapPanel>
+                </StackPanel>
+            </local:MyCard>
+
             <!-- 本地数据 -->
             <local:MyCard Margin="0,0,0,15" Title="本地数据">
                 <StackPanel Margin="25,40,25,20">
@@ -142,8 +163,7 @@
                     <WrapPanel Orientation="Horizontal" Margin="0,12,0,0">
                         <local:MyButton x:Name="BtnCacheFolder" Text="打开缓存目录" Height="28" MinWidth="104" Margin="0,0,8,8" />
                         <local:MyButton x:Name="BtnAppDataFolder" Text="打开 AppData" Height="28" MinWidth="104" Margin="0,0,8,8" ToolTip="打开 %APPDATA%\PCL，游戏时长统计保存在这里" />
-                        <local:MyButton x:Name="BtnCacheClear" Text="清理缓存" Height="28" MinWidth="104" Margin="0,0,8,8" />
-                        <local:MyButton x:Name="BtnPlayTimeClear" Text="删除时长统计" Height="28" MinWidth="104" Margin="0,0,0,8" />
+                        <local:MyButton x:Name="BtnCacheClear" Text="清理缓存" Height="28" MinWidth="104" Margin="0,0,0,8" />
                     </WrapPanel>
                 </StackPanel>
             </local:MyCard>

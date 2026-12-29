@@ -28,6 +28,7 @@ Public Class PageSetupDst
         Try
             RadioDstCustom.Checked = DstBot.UseCustom
             RadioDstPreset.Checked = Not DstBot.UseCustom
+            SwitchPlayTimeCloud.SetOn(ModPlayTime.PlayTimeCloudSyncEnabled, False)
         Finally
             AniControlEnabled -= 1
         End Try
@@ -39,6 +40,7 @@ Public Class PageSetupDst
         RefreshState()
         RefreshGroupList()
         RefreshCacheInfo()
+        RefreshCloudDataState()
         '群列表拉完要顺带刷一次状态：StatusLast 是异步更新的，
         '只在页面加载时读一次的话，界面会一直停在加载那一刻的「未配置」
         DstBot.FetchGroups(OnDone:=AddressOf OnGroupsFetched)
@@ -81,7 +83,6 @@ Public Class PageSetupDst
         BtnDstTest.Visibility = Visibility.Visible
         BtnDstJoinGroup.Visibility = Visibility.Visible
         BtnDstQq.Visibility = Visibility.Visible
-        LabCloudLatency.Text = DstBot.LatencyText
         LabDstGroup.Text = DstBot.GroupDisplay
         LabDstStatus.Text = DstBot.StatusText & If(DstBot.ErrLast = "", "", "（" & DstBot.ErrLast & "）")
         If DstBot.IsQqBound Then
@@ -90,6 +91,7 @@ Public Class PageSetupDst
             LabDstQq.Text = "未绑定 QQ"
         End If
         BtnDstQq.Text = If(DstBot.IsQqBound, "解除绑定", "绑定 QQ")
+        RefreshCloudDataState()
     End Sub
 
     '==== 服务器设置：预设 ====
@@ -205,6 +207,7 @@ Public Class PageSetupDst
                 AniControlEnabled -= 1
             End Try
             Settings.Set("DstBotUseCustom", True)
+            DstBot.NotifyServiceChanged()
             RefreshState()
             RefreshGroupList()
             Hint("已停用预设，请自行填写服务器地址", HintType.Blue)
@@ -278,6 +281,8 @@ Public Class PageSetupDst
         If Picked IsNot Nothing Then
             ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiBase", Picked.Api)
             DstBot.ApplyPreset(Picked.Api, Picked.ApiKey)
+        Else
+            DstBot.NotifyServiceChanged()
         End If
         RefreshState()
     End Sub
@@ -287,6 +292,8 @@ Public Class PageSetupDst
         PanDstPreset.Visibility = Visibility.Collapsed
         PanDstCustomInput.Visibility = Visibility.Visible
         Settings.Set("DstBotUseCustom", True)
+        DstBot.NotifyServiceChanged()
+        RefreshGroupList()
         RefreshState()
     End Sub
 
@@ -301,15 +308,7 @@ Public Class PageSetupDst
             Hint("API 地址要以 http:// 或 https:// 开头", HintType.Red)
             Return
         End If
-        Settings.Set("DstBotApiUrl", Api.TrimEnd("/"c))
-        Settings.Set("DstBotToken", ApiToken)
-        ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiBase", Api.TrimEnd("/"c))
-        ModConfigFile.Write(ModConfigFile.SectionCloud, "ApiKey", ApiToken)
-        '切换服务后清空缓存，避免显示上一个服务的数据
-        SyncLock DstBot.ServerList
-            DstBot.ServerList.Clear()
-        End SyncLock
-        DstBot.UpdatedAt = Date.MinValue
+        DstBot.ApplyCustomService(Api, ApiToken)
         LabDstSaveTip.Text = "已保存，正在重新连接……"
         RefreshState()
         DstBot.FetchGroups(Force:=True, OnDone:=AddressOf RefreshGroupList)
@@ -453,17 +452,105 @@ Public Class PageSetupDst
                     End Sub)
     End Sub
 
+    '==== 云端数据 ====
+
+    Private Sub RefreshCloudDataState()
+        If LabCloudDataTip Is Nothing OrElse SwitchPlayTimeCloud Is Nothing OrElse BtnPlayTimePull Is Nothing Then Return
+        Dim Enabled As Boolean = ModPlayTime.PlayTimeCloudSyncEnabled
+        If Not Enabled Then
+            LabCloudDataTip.Text = "自动同步已关闭：游戏时长只会保存在本地。"
+        ElseIf DstBot.IsOffline Then
+            LabCloudDataTip.Text = "当前处于常规模式，自动同步已暂停；退出常规模式后会继续。"
+        ElseIf Not DstBot.IsQqBound Then
+            LabCloudDataTip.Text = "已开启自动同步，绑定 QQ 后才会把游戏时长上传到个人云端。"
+        Else
+            LabCloudDataTip.Text = "自动同步已开启；上传状态可在「我的 → 统计」查看，最近同步情况会自动刷新。"
+        End If
+        Dim CanPull As Boolean = Not DstBot.IsOffline AndAlso DstBot.HasService AndAlso DstBot.IsQqBound
+        BtnPlayTimePull.IsEnabled = CanPull
+        BtnPlayTimePull.ToolTip = If(CanPull, "从云端 mcPlayTime 拉取并覆盖本地游戏时长统计",
+                                              "需要在线、配置服务器并绑定 QQ 后才能拉取")
+    End Sub
+
+    Private Sub SwitchPlayTimeCloud_Changed(sender As Object, user As Boolean) Handles SwitchPlayTimeCloud.Changed
+        If Not user Then Return
+        ModPlayTime.PlayTimeCloudSyncEnabled = SwitchPlayTimeCloud.IsOn
+        If SwitchPlayTimeCloud.IsOn Then
+            ModPlayTime.PlayTimeRequestCloudSync()
+            Hint("已开启游戏时长云同步", HintType.Green, False)
+        Else
+            Hint("已关闭游戏时长云同步，仅保存在本地", HintType.Blue, False)
+        End If
+        RefreshCloudDataState()
+        If FrmMy IsNot Nothing Then FrmMy.RefreshPlayTimeCloudStatus()
+    End Sub
+
     Private Sub BtnPlayTimeClear_Click(sender As Object, e As EventArgs) Handles BtnPlayTimeClear.Click
-        If ModPlayTime.PlayTimeDataSize() = 0 Then
-            Hint("没有可删除的游戏时长统计", HintType.Blue)
+        Dim CanClearCloud As Boolean = ModPlayTime.PlayTimeCloudSyncEnabled AndAlso
+                                       Not DstBot.IsOffline AndAlso DstBot.HasService AndAlso DstBot.IsQqBound
+        If ModPlayTime.PlayTimeDataSize() = 0 AndAlso Not CanClearCloud Then
+            Hint("没有可清空的游戏时长统计", HintType.Blue)
             Return
         End If
-        If MyMsgBox("确定删除全部游戏时长统计吗？删除后无法恢复。" & vbCrLf &
+        Dim CloudHint As String = If(CanClearCloud,
+                                     vbCrLf & "同步已开启：云端 mcPlayTime 也会被强制清空。",
+                                     vbCrLf & "当前不会改动云端数据。")
+        If MyMsgBox("确定清空全部游戏时长统计吗？清空后无法恢复。" & CloudHint & vbCrLf &
                     "正在游玩的这一局不会中断，退出后仍会照常记录。",
-                    "删除时长统计", "删除", "取消", IsWarn:=True) <> 1 Then Return
-        ModPlayTime.PlayTimeClearAll()
+                    "清空游戏时长", "清空", "取消", IsWarn:=True) <> 1 Then Return
+        ModPlayTime.PlayTimeClearAll(ClearCloud:=CanClearCloud)
         RefreshCacheInfo()
-        Hint("已删除游戏时长统计", HintType.Green)
+        RefreshCloudDataState()
+        If FrmMy IsNot Nothing Then FrmMy.RefreshStatisticsAfterCloudChange()
+        Hint("已清空游戏时长统计", HintType.Green)
+    End Sub
+
+    Private Sub BtnFavoriteClear_Click(sender As Object, e As EventArgs) Handles BtnFavoriteClear.Click
+        Dim Count As Integer = ModFavorite.TotalCount()
+        If ModFavorite.LoadErrorMessage <> "" Then
+            Hint("读取本地收藏失败：" & ModFavorite.LoadErrorMessage, HintType.Red)
+            Return
+        End If
+        Dim ClearCloud As Boolean = ModFavorite.SyncToCloud AndAlso Not DstBot.IsOffline AndAlso
+                                    DstBot.HasService AndAlso DstBot.IsQqBound
+        If Count = 0 AndAlso Not ClearCloud Then
+            Hint("没有可清空的收藏夹数据", HintType.Blue)
+            Return
+        End If
+        Dim CloudHint As String = If(ClearCloud,
+                                     vbCrLf & "收藏夹云同步已开启：云端收藏夹也会被清空。",
+                                     vbCrLf & "当前只清空本地收藏夹。")
+        If MyMsgBox($"确定清空全部 {Count} 条收藏夹数据吗？清空后无法恢复。{CloudHint}",
+                    "清空收藏夹", "清空", "取消", IsWarn:=True) <> 1 Then Return
+        If Not ModFavorite.TryClearAll(PushCloud:=ClearCloud) Then
+            Hint("清空收藏夹失败，本地原有数据已保留", HintType.Red)
+            Return
+        End If
+        Hint(If(ClearCloud, "已清空本地收藏夹，正在同步清空云端", "已清空本地收藏夹"), HintType.Green)
+    End Sub
+
+    Private Sub BtnPlayTimePull_Click(sender As Object, e As EventArgs) Handles BtnPlayTimePull.Click
+        If Not BtnPlayTimePull.IsEnabled Then Return
+        If MyMsgBox("确定从云端同步游戏时长数据吗？" & vbCrLf & vbCrLf &
+                    "将用云端 mcPlayTime 覆盖本地各版本的时长统计；若云端尚无数据则不会修改本地。",
+                    "从云端同步", "拉取", "取消", IsWarn:=True) <> 1 Then Return
+        BtnPlayTimePull.IsEnabled = False
+        LabCloudDataTip.Text = "正在从云端读取游戏时长数据……"
+        RunInThread(
+        Sub()
+            Dim Err As String = ModPlayTime.PlayTimePullFromCloud()
+            RunInUi(
+            Sub()
+                RefreshCacheInfo()
+                RefreshCloudDataState()
+                If FrmMy IsNot Nothing Then FrmMy.RefreshStatisticsAfterCloudChange()
+                If Err Is Nothing Then
+                    Hint("已从云端恢复累计时长；每日历史保留本地可确认的部分", HintType.Green)
+                Else
+                    Hint("同步失败：" & Err, HintType.Red)
+                End If
+            End Sub)
+        End Sub)
     End Sub
 
     Private Sub BtnCacheFolder_Click(sender As Object, e As EventArgs) Handles BtnCacheFolder.Click

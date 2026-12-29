@@ -40,8 +40,14 @@ Public Module ModModpackUpdate
         Public ReadOnly BackedUpOverrides As New Dictionary(Of String, Boolean)(StringComparer.OrdinalIgnoreCase)
         ''' <summary>已开始覆盖的配置相对路径；失败时这些目标都要恢复旧内容或删除新建文件。</summary>
         Public ReadOnly AppliedOverrides As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
-        ''' <summary>本次任务专用的配置备份目录，位于任务临时目录内。</summary>
+        ''' <summary>本次任务专用的配置备份目录，位于版本目录的持久恢复区内。</summary>
         Public BackupRoot As String = ""
+    End Class
+
+    ''' <summary>当前更新任务给状态回调与日志看的最终结果，不参与持久化。</summary>
+    Private Class PackUpdateTaskStatus
+        Public Outcome As String = ""
+        Public RecoveryDirectory As String = ""
     End Class
 
     ''' <summary>把目录规范成完整路径并保留且仅保留一个结尾分隔符。</summary>
@@ -74,6 +80,32 @@ Public Module ModModpackUpdate
         End If
         Return Full.Substring(Root.Length).Replace(IO.Path.DirectorySeparatorChar, "/"c)
     End Function
+
+    ''' <summary>更新真正开始前处理上次遗留事务；若刚完成回滚则刷新实例缓存。</summary>
+    Private Function PrepareRecoveryForUpdate(Instance As McInstance, VersionFolder As String) As DstPackUpdateRecoveryResult
+        Dim Result As DstPackUpdateRecoveryResult = DstPackUpdateRecovery.PrepareForNewUpdate(VersionFolder)
+        If Result.DidRollback Then RefreshAfterRecovery(Instance, VersionFolder)
+        Return Result
+    End Function
+
+    ''' <summary>恢复落盘后清掉配置、来源与版本设置的旧缓存。</summary>
+    Private Sub RefreshAfterRecovery(Instance As McInstance, VersionFolder As String)
+        Try
+            GetProvider(VersionFolder).DiscardCache()
+        Catch ex As Exception
+            Logger.Warn(ex, "恢复更新后丢弃配置缓存失败")
+        End Try
+        Try
+            Instance.InvalidateModpackSource()
+        Catch ex As Exception
+            Logger.Warn(ex, "恢复更新后丢弃整合包来源缓存失败")
+        End Try
+        Try
+            Instance.ResetSettingsCache()
+        Catch ex As Exception
+            Logger.Warn(ex, "恢复更新后重置实例设置缓存失败")
+        End Try
+    End Sub
 
 #Region "来源记录"
 
@@ -410,18 +442,24 @@ Public Module ModModpackUpdate
         End If
 
         Dim VersionFolder As String = Instance.PathVersion
+        Dim Recovery = PrepareRecoveryForUpdate(Instance, VersionFolder)
+        If Not Recovery.Success Then
+            Hint("无法开始更新：" & Recovery.ErrorMessage, HintType.Red)
+            Return False
+        End If
+        If Recovery.DidRollback Then Hint("已恢复上次未完成的整合包更新", HintType.Blue, False)
         Dim OldSource As ModpackSource = Instance.ModpackSource
         '解压后的清单会给出游戏版本；先用当前版本顶替，准备阶段再按清单校正
         Dim GameVersion As String = If(OldSource IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(OldSource.GameVersion),
                                        OldSource.GameVersion, Instance.Version.VanillaName)
+        Dim TaskStatus As New PackUpdateTaskStatus
 
         Dim WorkFolder As String = NormalizeModpackFolder(RequestTaskTempFolder())
         Dim LocalPack As String = WorkFolder & "manual." & If(PathUtils.GetExtension(PackFile) = "mrpack", "mrpack", "zip")
         Dim ExtractFolder As String = WorkFolder & "extract\"
         Dim StagingRoot As String = WorkFolder & "staging\"
         Dim OverrideStage As String = WorkFolder & "overrides\"
-        '配置原内容备份与待覆盖清单，提交失败时恢复，不进入游戏版本目录。
-        Dim Plan As New PackUpdateStagingPlan With {.BackupRoot = WorkFolder & "rollback-overrides\"}
+        Dim Plan As New PackUpdateStagingPlan
         '记录本次实际用到的来源：清单里没写工程信息就留 Nothing，不臆造
         Dim NewSource As ModpackSource = Nothing
 
@@ -453,17 +491,8 @@ Public Module ModModpackUpdate
                 '清单里带了工程信息才记录来源：这样更新完就能认回自己是从哪下的
                 NewSource = ReadSourceFromPack(ExtractFolder, GameVersion)
                 CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder,
-                             GameVersion, NewSource, OldSource, Plan)
+                             GameVersion, NewSource, Plan, TaskStatus)
             End Sub) With {.ProgressWeight = 8, .Block = True})
-        '6. 收尾：清理临时目录
-        Loaders.Add(New LoaderTask(Of Integer, Integer)("整理整合包更新",
-            Sub(Task)
-                Try
-                    DirectoryUtils.Delete(WorkFolder)
-                Catch ex As Exception
-                    Logger.Warn(ex, "清理整合包更新临时文件失败")
-                End Try
-            End Sub) With {.ProgressWeight = 0.1, .Show = False})
 
         Dim LoaderName As String = $"整合包更新：{Instance.Name} "
         If LoaderTaskbar.Any(Function(L) L.Name = LoaderName) Then
@@ -472,7 +501,7 @@ Public Module ModModpackUpdate
         End If
 
         Dim Combo As New LoaderCombo(Of String)(LoaderName, Loaders) With
-            {.OnStateChanged = Sub(L) UpdateState(L, WorkFolder)}
+            {.OnStateChanged = Sub(L) UpdateState(L, TaskStatus)}
         Dim Worker As New RedoableWorker(Sub() Combo.WaitForExit(VersionFolder))
         If Not McInstanceLock.TryAcquire(Worker, VersionFolder) Then
             Hint("该版本正在被修改，请稍后再更新！", HintType.Red)
@@ -484,6 +513,12 @@ Public Module ModModpackUpdate
         End If
         AddHandler Worker.Stopped,
             Sub()
+                ' WaitForExit 返回时工作线程上的所有加载器都已结束，再清理不会再撞到占用中的临时文件。
+                Try
+                    DirectoryUtils.Delete(WorkFolder)
+                Catch ex As Exception
+                    Logger.Warn(ex, "清理整合包更新临时目录失败")
+                End Try
                 RunInUi(
                 Sub()
                     LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions")
@@ -561,8 +596,19 @@ Public Module ModModpackUpdate
         If MyMsgBox(ConfirmText, "切换整合包版本", "切换", "取消", IsWarn:=True) <> 1 Then Return False
 
         Dim VersionFolder As String = Instance.PathVersion
+        Dim Recovery = PrepareRecoveryForUpdate(Instance, VersionFolder)
+        If Not Recovery.Success Then
+            Hint("无法开始切换：" & Recovery.ErrorMessage, HintType.Red)
+            Return False
+        End If
+        If Recovery.DidRollback Then
+            Hint("已恢复上次未完成的整合包更新", HintType.Blue, False)
+            Dim RefreshedSource As ModpackSource = Instance.ModpackSource
+            If RefreshedSource IsNot Nothing Then Source = RefreshedSource
+        End If
         Dim GameVersion As String = Source.GameVersion
         If String.IsNullOrWhiteSpace(GameVersion) Then GameVersion = Instance.Version.VanillaName
+        Dim TaskStatus As New PackUpdateTaskStatus
 
         '安装包、解压目录、模组暂存区、配置暂存区全在任务临时目录，流程结束时清掉
         Dim WorkFolder As String = NormalizeModpackFolder(RequestTaskTempFolder())
@@ -570,7 +616,7 @@ Public Module ModModpackUpdate
         Dim ExtractFolder As String = WorkFolder & "extract\"
         Dim StagingRoot As String = WorkFolder & "staging\"
         Dim OverrideStage As String = WorkFolder & "overrides\"
-        Dim Plan As New PackUpdateStagingPlan With {.BackupRoot = WorkFolder & "rollback-overrides\"}
+        Dim Plan As New PackUpdateStagingPlan
 
         Dim NewSource As New ModpackSource With {
             .Platform = Source.Platform,
@@ -605,17 +651,9 @@ Public Module ModModpackUpdate
         '5. 全部就绪后才提交：换模组、覆盖配置、换加载器、写来源
         Loaders.Add(New LoaderTask(Of Integer, Integer)("切换到新版本",
             Sub(Task)
-                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder, GameVersion, NewSource, Source, Plan)
+                CommitSwitch(Task, Instance, VersionFolder, StagingRoot & "mods\", OverrideStage, ExtractFolder,
+                             GameVersion, NewSource, Plan, TaskStatus)
             End Sub) With {.ProgressWeight = 8, .Block = True})
-        '6. 收尾：清理临时目录
-        Loaders.Add(New LoaderTask(Of Integer, Integer)("整理整合包切换",
-            Sub(Task)
-                Try
-                    DirectoryUtils.Delete(WorkFolder)
-                Catch ex As Exception
-                    Logger.Warn(ex, "清理整合包切换临时文件失败")
-                End Try
-            End Sub) With {.ProgressWeight = 0.1, .Show = False})
 
         Dim LoaderName As String = $"整合包切换：{Instance.Name} "
         If LoaderTaskbar.Any(Function(L) L.Name = LoaderName) Then
@@ -626,7 +664,7 @@ Public Module ModModpackUpdate
         '不能用 McInstallState：它在失败时会删掉 Loader.Input，而这里 Input 就是版本文件夹本身，
         '一旦失败就会连存档一起清掉。这里只允许清理自己的临时目录。
         Dim Combo As New LoaderCombo(Of String)(LoaderName, Loaders) With
-            {.OnStateChanged = Sub(L) UpdateState(L, WorkFolder)}
+            {.OnStateChanged = Sub(L) UpdateState(L, TaskStatus)}
         Dim Worker As New RedoableWorker(Sub() Combo.WaitForExit(VersionFolder))
         If Not McInstanceLock.TryAcquire(Worker, VersionFolder) Then
             Hint("该版本正在被修改，请稍后再切换！", HintType.Red)
@@ -638,6 +676,12 @@ Public Module ModModpackUpdate
         End If
         AddHandler Worker.Stopped,
             Sub()
+                '位置必须等 Combo.WaitForExit 真正返回之后再删，固定延时无法证明加载线程已经结束。
+                Try
+                    DirectoryUtils.Delete(WorkFolder)
+                Catch ex As Exception
+                    Logger.Warn(ex, "清理整合包切换临时目录失败")
+                End Try
                 RunInUi(
                 Sub()
                     '来源刚被改写，但内存里有两层旧值必须一起作废：
@@ -670,10 +714,10 @@ Public Module ModModpackUpdate
     ''' <para>
     ''' 刻意不复用 McInstallState：那套逻辑失败时会删除 Loader.Input，
     ''' 对整合包更新来说 Input 是版本文件夹，删掉就连存档一起没了。
-    ''' 这里只清理本次更新自己的临时目录。
+    ''' 这里只展示状态；临时目录由 Worker.Stopped 在工作线程真正结束后清理。
     ''' </para>
     ''' </summary>
-    Private Sub UpdateState(Loader As LoaderBase, WorkFolder As String)
+    Private Sub UpdateState(Loader As LoaderBase, Status As PackUpdateTaskStatus)
         RunInUi(
         Sub()
             Try
@@ -681,24 +725,16 @@ Public Module ModModpackUpdate
                     Case LoadState.Finished
                         Hint($"{Loader.Name}成功！", HintType.Green)
                     Case LoadState.Failed
-                        Hint($"{Loader.Name}失败：{Loader.Error.GetDisplay(False)}", HintType.Red)
+                        Dim Message As String = If(Status IsNot Nothing AndAlso Status.Outcome <> "",
+                                                   Status.Outcome, Loader.Error.GetDisplay(False))
+                        Hint($"{Loader.Name}失败：{Message}", HintType.Red)
                     Case LoadState.Canceled
-                        Hint($"{Loader.Name}已取消，游戏文件未改动", HintType.Blue)
+                        Dim Message As String = If(Status IsNot Nothing AndAlso Status.Outcome <> "",
+                                                   Status.Outcome, "游戏文件未改动")
+                        Hint($"{Loader.Name}已取消：{Message}", HintType.Blue)
                     Case Else
                         Return
                 End Select
-                '只在没成功时清理临时目录；成功时由收尾步骤自己清
-                If Loader.State <> LoadState.Finished Then
-                    RunInThread(
-                    Sub()
-                        Try
-                            Thread.Sleep(1000) '等文件句柄释放
-                            DirectoryUtils.Delete(WorkFolder)
-                        Catch ex As Exception
-                            Logger.Warn(ex, "清理整合包更新临时目录失败")
-                        End Try
-                    End Sub)
-                End If
                 LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\")
             Catch ex As Exception
                 Logger.Warn(ex, "处理整合包更新状态失败")
@@ -854,47 +890,59 @@ Public Module ModModpackUpdate
     ''' 提交一次整合包版本切换。全部危险操作都在这里，任何一步失败都回滚本次已做的改动。
     ''' <para>
     ''' 提交前先核对全部已下载文件并备份待覆盖的旧配置。模组靠目录改名替换，
-    ''' 旧模组留在同盘的 mods.old 供退回；版本 JSON 与安装清单用内存快照恢复，
-    ''' 配置备份则只保存在本次任务的临时目录。存档目录（saves）与来源记录不参与覆盖。
+    ''' 旧模组留在同盘的 mods.old 供退回；版本 JSON、PCL 配置和配置备份写入持久恢复目录，
+    ''' 回滚不完整时跨重启保留。存档目录（saves）与来源记录不参与覆盖。
     ''' </para>
     ''' </summary>
     Private Sub CommitSwitch(Task As LoaderTask(Of Integer, Integer), Instance As McInstance, VersionFolder As String,
                              StagingMods As String, OverrideStage As String, ExtractFolder As String,
-                             GameVersion As String, NewSource As ModpackSource, OldSource As ModpackSource, Plan As PackUpdateStagingPlan)
+                             GameVersion As String, NewSource As ModpackSource, Plan As PackUpdateStagingPlan,
+                             Status As PackUpdateTaskStatus)
         VersionFolder = NormalizeModpackFolder(VersionFolder)
         StagingMods = NormalizeModpackFolder(StagingMods)
         OverrideStage = NormalizeModpackFolder(OverrideStage)
         Dim StagingRoot As String = NormalizeModpackFolder(IO.Path.GetDirectoryName(StagingMods.TrimEnd(IO.Path.DirectorySeparatorChar)))
-        If String.IsNullOrWhiteSpace(Plan.BackupRoot) Then Throw New InvalidOperationException("缺少本次更新专用的配置备份目录")
-        Plan.BackupRoot = NormalizeModpackFolder(Plan.BackupRoot)
         Plan.BackedUpOverrides.Clear()
         Plan.AppliedOverrides.Clear()
         Dim C As CancellationToken = Task.CreateCancellationToken()
         Dim ModsFolder As String = VersionFolder & "mods\"
         Dim NewMods As String = VersionFolder & "mods.new\"
         Dim OldMods As String = VersionFolder & "mods.old\"
+
+        Dim Recovery = PrepareRecoveryForUpdate(Instance, VersionFolder)
+        If Not Recovery.Success Then
+            Status.Outcome = Recovery.ErrorMessage
+            Throw New Exception("无法启动整合包更新：" & Recovery.ErrorMessage)
+        End If
+        If Recovery.DidRollback Then Logger.Info("整合包更新：已先恢复上次未完成的回滚")
+
         '游戏正在跑的时候换 mods，轻则文件占用失败，重则把正在读的 jar 抽走导致崩溃
         For Each File In DirectoryUtils.EnumerateFiles(GetNativesFolder(Instance), includeSubDirectories:=True, searchPattern:="*.dll")
             If Not FileUtils.IsAvailable(File) Then Throw New Exception($"Natives 文件正在被占用，请关闭游戏后再次尝试：{File}")
         Next
 
-        '回滚用的两个内存快照：版本 JSON 原文与安装清单对象。
-        '它们只活在这一次切换里，不落盘、不占空间，也就谈不上「备份整合包」。
         Dim MainJsonPath As String = Instance.GetJsonPath()
-        Dim OldJsonText As String = Nothing
-        '回滚快照不能以降级方式继续：若当前版本资料读不出来，就先不要改动它。
-        If FileUtils.Exists(MainJsonPath) Then OldJsonText = FileUtils.ReadAsString(MainJsonPath)
-        Dim OldManifest As McInstallManifest = Nothing
+        Dim JsonRelative As String = GetModpackRelativePath(VersionFolder, MainJsonPath)
         Try
-            OldManifest = Configs.McInstallManifest.Get(Instance.Config)
+            Dim UnusedManifest = Configs.McInstallManifest.Get(Instance.Config)
         Catch ex As Exception
             Throw New Exception("读取当前版本的安装清单失败，为避免更新失败后无法回滚，已中止。", ex)
         End Try
+        Try
+            Instance.Config.Save()
+        Catch ex As Exception
+            Throw New Exception("保存当前版本配置失败，无法创建恢复快照，已中止更新。", ex)
+        End Try
+
+        Dim Journal As DstPackUpdateJournalState = DstPackUpdateRecovery.Begin(VersionFolder, JsonRelative)
+        Plan.BackupRoot = NormalizeModpackFolder(DstPackUpdateRecovery.GetOverridesBackupDirectory(VersionFolder))
+        Dim OverlaySources As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
 
         '提交前只动任务临时目录：逐个确认下载齐全、归并 mods 覆盖文件、备份即将改写的旧配置。
         '任何一步出错都在这里停下，此时游戏目录还完全没被碰过。
-        DirectoryUtils.Delete(Plan.BackupRoot)
-        DirectoryUtils.Create(Plan.BackupRoot)
+        Try
+            DirectoryUtils.Delete(Plan.BackupRoot)
+            DirectoryUtils.Create(Plan.BackupRoot)
         Dim MissingDownloads = Plan.ExpectedDownloads.Where(Function(FilePath) Not FileUtils.Exists(FilePath)).ToList()
         If MissingDownloads.Any() Then
             Dim Sample As String = MissingDownloads.Take(5).Select(Function(FilePath) GetModpackRelativePath(StagingRoot, FilePath)).Join("、")
@@ -921,7 +969,6 @@ Public Module ModModpackUpdate
             End Try
         Next
         '最终应用清单 = 清单直接声明的非 mods 文件，再用 overrides 的同名文件覆盖。
-        Dim OverlaySources As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
         For Each SourceFile In DirectoryUtils.EnumerateFiles(StagingRoot, includeSubDirectories:=True)
             Dim Relative As String = GetModpackRelativePath(StagingRoot, SourceFile)
             If Relative.StartsWith("mods/", StringComparison.OrdinalIgnoreCase) OrElse IsProtectedPath(Relative) Then Continue For
@@ -944,10 +991,26 @@ Public Module ModModpackUpdate
             End If
             Plan.BackedUpOverrides(Relative) = Existed
         Next
+            For Each Pair In Plan.BackedUpOverrides
+                Journal.BackedUpOverrides(Pair.Key) = Pair.Value
+            Next
+            DstPackUpdateRecovery.Save(VersionFolder, Journal)
+        Catch ex As Exception
+            Try
+                DstPackUpdateRecovery.AbandonUncommitted(VersionFolder, Journal)
+            Catch cleanupEx As Exception
+                Logger.Warn(cleanupEx, "清理未提交的恢复快照失败")
+            End Try
+            Status.Outcome = "启动更新失败，游戏文件未改动"
+            Throw New Exception(Status.Outcome & "：" & ex.Message, ex)
+        End Try
 
-        Dim ModsSwapped As Boolean = False
-        Dim SourceWritten As Boolean = False
         Try
+            '从这里开始可能修改游戏文件：先把日志推进到提交中并标出将被改写的核心文件。
+            Journal.VersionJsonTouched = True
+            Journal.ConfigTouched = True
+            DstPackUpdateRecovery.MarkCommitting(VersionFolder, Journal)
+
             '1. 换加载器（新版整合包可能换了 Fabric 版本）
             UpdateModLoader(Instance, ExtractFolder, GameVersion, Task, ThrowOnUnsupported:=True)
             C.ThrowIfCancellationRequested()
@@ -960,7 +1023,6 @@ Public Module ModModpackUpdate
             End If
             Logger.Info($"整合包切换：暂存区实有 {StagedModsCount} 个模组文件")
             DirectoryUtils.Delete(NewMods)
-            DirectoryUtils.Delete(OldMods)
             If DirectoryUtils.Exists(StagingMods) Then DirectoryUtils.Copy(StagingMods, NewMods)
             Dim CopiedModsCount As Integer = If(DirectoryUtils.Exists(NewMods), DirectoryUtils.EnumerateFiles(NewMods, includeSubDirectories:=True).Count(), 0)
             If CopiedModsCount <> StagedModsCount Then
@@ -970,7 +1032,8 @@ Public Module ModModpackUpdate
             Task.Progress = 0.55
             '这一步先备份待被替换的旧目录。哪怕新目录改名失败，也已经在回滚范围内。
             If DirectoryUtils.Exists(ModsFolder) Then DirectoryUtils.Move(ModsFolder, OldMods)
-            ModsSwapped = True
+            Journal.NewModsApplied = True
+            DstPackUpdateRecovery.Save(VersionFolder, Journal)
             If DirectoryUtils.Exists(NewMods) Then DirectoryUtils.Move(NewMods, ModsFolder)
             C.ThrowIfCancellationRequested()
             Task.Progress = 0.7
@@ -982,11 +1045,15 @@ Public Module ModModpackUpdate
                 DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
                 '先登记再复制：即使中途抛出，已经产生或半写的目标也会进入回滚恢复。
                 Plan.AppliedOverrides.Add(Pair.Key)
+                Journal.AppliedOverrides.Add(Pair.Key)
+                DstPackUpdateRecovery.Save(VersionFolder, Journal)
                 FileUtils.Copy(Pair.Value, TargetFile)
             Next
             Dim Applied As Integer = Plan.AppliedOverrides.Count
             '4. 恢复版本隔离，避免整合包自带的 Setup.ini 把它关掉导致存档跑到公共目录
             Dim VersionIni As String = VersionFolder & "PCL\Setup.ini"
+            Journal.SetupIniTouched = True
+            DstPackUpdateRecovery.Save(VersionFolder, Journal)
             Try
                 WriteIni(VersionIni, "VersionArgumentIndie", 1)
                 WriteIni(VersionIni, "VersionArgumentIndieV2", True)
@@ -1000,7 +1067,6 @@ Public Module ModModpackUpdate
             '手动更新包可能根本没有工程信息，那时保持「未识别」原样，不写空来源
             If NewSource IsNot Nothing Then
                 WriteSource(VersionFolder, NewSource)
-                SourceWritten = True
                 'Provider 里缓存的仍是切换前的 config.json：不清掉的话，
                 '后续任何新建的 McInstance 读到的都还是旧来源
                 Try
@@ -1013,17 +1079,19 @@ Public Module ModModpackUpdate
             End If
             Task.Progress = 0.95
 
-            '6. 旧模组彻底清掉（不回收到回收站：它就是被替换下来的那一份，没有保留价值）
-            Try
-                If DirectoryUtils.Exists(OldMods) Then DirectoryUtils.Delete(OldMods)
-            Catch ex As Exception
-                Logger.Warn(ex, $"清理旧模组失败，请手动删除：{OldMods}")
-            End Try
+            '6. 先把“提交成功”原子落盘，再清理旧模组；清理失败会留下可续做记录。
+            Dim CommittedResult = DstPackUpdateRecovery.MarkCommitted(VersionFolder, Journal)
+            If Not CommittedResult.Success Then
+                Dim Persisted = DstPackUpdateRecovery.TryReadJournal(VersionFolder)
+                If Persisted Is Nothing OrElse Persisted.Phase <> DstPackUpdatePhase.Committed Then
+                    Throw New Exception("提交成功状态未能安全落盘，将按未完成事务回滚：" & CommittedResult.ErrorMessage)
+                End If
+                Logger.Warn($"整合包更新已完成，但旧文件暂未清理，将在下次更新前续做：{CommittedResult.ErrorMessage}")
+            End If
             Logger.Info($"整合包切换：已覆盖 {Applied} 个配置文件，模组已替换为 {If(NewSource?.VersionName, "手动更新包")}")
         Catch ex As Exception
             Logger.Warn(ex, $"整合包切换失败，开始回滚（{Instance.Name}）")
-            RollbackSwitch(Instance, VersionFolder, ModsFolder, OldMods, ModsSwapped, MainJsonPath, OldJsonText,
-                           OldManifest, OldSource, SourceWritten, ex, Plan)
+            RollbackSwitch(Instance, VersionFolder, ex, Journal, Status)
         Finally
             Try
                 DirectoryUtils.Delete(NewMods)
@@ -1034,86 +1102,29 @@ Public Module ModModpackUpdate
     End Sub
 
     ''' <summary>
-    ''' 把切换失败时已改动的部分退回切换前的状态，异常继续向上抛。
-    ''' <para>
-    ''' 模组靠改名退回（旧目录还留着），加载器与安装清单靠内存快照退回；
-    ''' 已经覆盖或新建的配置文件按提交前的逐文件备份恢复。存档全程不参与。
-    ''' </para>
+    ''' 按持久化日志把已改动的游戏文件退回切换前状态。
+    ''' 回滚完整时刷新实例缓存并保留原来的失败/取消语义；不完整时明确提示恢复目录，
+    ''' 绝不把“未能回滚”伪装成“游戏文件未改动”。
     ''' </summary>
-    Private Sub RollbackSwitch(Instance As McInstance, VersionFolder As String, ModsFolder As String, OldMods As String,
-                               ModsSwapped As Boolean, MainJsonPath As String, OldJsonText As String,
-                               OldManifest As McInstallManifest, OldSource As ModpackSource,
-                               SourceWritten As Boolean, Original As Exception, Plan As PackUpdateStagingPlan)
-        Dim Failures As New List(Of String)
-        '1. 模组退回：删掉已经落位的新模组，把 mods.old 改回 mods
-        If ModsSwapped Then
-            Try
-                If DirectoryUtils.Exists(ModsFolder) Then DirectoryUtils.Delete(ModsFolder)
-                If DirectoryUtils.Exists(OldMods) Then DirectoryUtils.Move(OldMods, ModsFolder)
-            Catch ex As Exception
-                Logger.Warn(ex, $"回滚模组失败（{VersionFolder}）")
-                Failures.Add("模组")
-            End Try
+    Private Sub RollbackSwitch(Instance As McInstance, VersionFolder As String, Original As Exception,
+                               Journal As DstPackUpdateJournalState, Status As PackUpdateTaskStatus)
+        Dim Result As DstPackUpdateRecoveryResult = DstPackUpdateRecovery.Rollback(VersionFolder, Journal)
+        If Result.Success Then RefreshAfterRecovery(Instance, VersionFolder)
+
+        If Not Result.Success Then
+            Status.Outcome = "回滚不完整，恢复材料已保留在：" & Result.RecoveryDirectory &
+                             "（" & Result.ErrorMessage & "）"
+            Status.RecoveryDirectory = Result.RecoveryDirectory
+            Logger.Warn(Original, Status.Outcome)
+            Throw New Exception(Status.Outcome & "。原始错误：" & Original.Message, Original)
         End If
-        '2. 配置退回：已开始覆盖的目标恢复旧内容，原来不存在的删除新建文件。
-        For Each Relative In Plan.AppliedOverrides
-            Try
-                Dim TargetFile As String = Nothing
-                If Not TryResolveModpackChild(VersionFolder, Relative, TargetFile) Then Throw New InvalidOperationException("回滚目标越出版本目录")
-                Dim Existed As Boolean
-                If Not Plan.BackedUpOverrides.TryGetValue(Relative, Existed) Then Throw New InvalidOperationException("缺少该文件的提交前备份状态")
-                If Existed Then
-                    Dim BackupFile As String = Plan.BackupRoot & Relative.Replace("/"c, IO.Path.DirectorySeparatorChar)
-                    If Not FileUtils.Exists(BackupFile) Then Throw New IO.FileNotFoundException("找不到提交前备份", BackupFile)
-                    DirectoryUtils.Create(PathUtils.RemoveLastPart(TargetFile))
-                    FileUtils.Copy(BackupFile, TargetFile)
-                ElseIf FileUtils.Exists(TargetFile) Then
-                    FileUtils.SetReadOnly(TargetFile, False)
-                    FileUtils.Delete(TargetFile)
-                End If
-            Catch ex As Exception
-                Logger.Warn(ex, $"回滚配置文件失败：{Relative}")
-                Failures.Add($"配置（{Relative}）")
-            End Try
-        Next
-        '3. 加载器退回：版本 JSON 写回切换前的原文
-        If OldJsonText IsNot Nothing Then
-            Try
-                FileUtils.WriteAtomic(MainJsonPath, OldJsonText)
-            Catch ex As Exception
-                Logger.Warn(ex, $"回滚版本 JSON 失败（{MainJsonPath}）")
-                Failures.Add("加载器")
-            End Try
+
+        If TypeOf Original Is OperationCanceledException Then
+            Status.Outcome = "已取消，并已回滚到更新前状态"
+            Throw New OperationCanceledException(Status.Outcome & "。", Original)
         End If
-        '3. 安装清单退回：只回 JSON 不回清单的话，下次「修改」页会把加载器认成新的
-        If OldManifest IsNot Nothing Then
-            Try
-                Configs.McInstallManifest.Set(OldManifest, Instance.Config)
-                Instance.Config.Save()
-            Catch ex As Exception
-                Logger.Warn(ex, "回滚安装清单失败")
-                Failures.Add("安装清单")
-            End Try
-        End If
-        '4. 来源退回：不写回的话下次打开会以为已经是新版本
-        If SourceWritten Then
-            Try
-                WriteSource(VersionFolder, OldSource)
-                GetProvider(VersionFolder).DiscardCache()
-            Catch ex As Exception
-                Logger.Warn(ex, "回滚整合包来源失败")
-                Failures.Add("来源记录")
-            End Try
-        End If
-        Try
-            Instance.ResetSettingsCache()
-        Catch ex As Exception
-            Logger.Warn(ex, "回滚后清理实例缓存失败")
-        End Try
-        If Failures.Any() Then
-            Throw New Exception($"切换到新版本失败，且{Failures.Join("、")}回滚失败，请到版本设置里检查。原始错误：{Original.Message}", Original)
-        End If
-        Throw New Exception($"切换到新版本失败，已回滚到原来的版本。原始错误：{Original.Message}", Original)
+        Status.Outcome = "更新失败，已回滚到更新前状态"
+        Throw New Exception(Status.Outcome & "。原始错误：" & Original.Message, Original)
     End Sub
 
     ''' <summary>

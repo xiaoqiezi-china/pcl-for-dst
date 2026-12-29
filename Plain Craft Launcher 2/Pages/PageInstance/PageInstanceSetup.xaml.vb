@@ -59,9 +59,13 @@ Public Class PageInstanceSetup
 
             '高级设置
             If Settings.Get(Of Integer)("VersionAdvanceAssets", Instance:=PageInstanceLeft.Instance) = 2 Then
-                Logger.Info("已迁移老版本的关闭文件校验设置")
-                Settings.Reset("VersionAdvanceAssets", Instance:=PageInstanceLeft.Instance)
-                Settings.Set("VersionAdvanceAssetsV2", True, Instance:=PageInstanceLeft.Instance)
+                '先确保新版字段落盘，再删除旧值；写入失败时旧设置仍完整保留供下次重试。
+                If Settings.TrySet("VersionAdvanceAssetsV2", True, Instance:=PageInstanceLeft.Instance) Then
+                    Settings.Reset("VersionAdvanceAssets", Instance:=PageInstanceLeft.Instance)
+                    Logger.Info("已迁移老版本的关闭文件校验设置")
+                Else
+                    Logger.Warn("迁移老版本的关闭文件校验设置失败，保留旧值以便下次重试")
+                End If
             End If
 
             SettingService.RefreshSettings(Me)
