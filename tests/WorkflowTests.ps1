@@ -90,6 +90,7 @@ Assert-True ($text -match 'VersionBaseName') '发布前校验标签与源码版�
 Assert-True ($text -match "startsWith\(github\.ref,\s*'refs/tags/'\)") '只有标签事件才进入发布步骤'
 Assert-True ($text -match '--latest=false\s+--prerelease') '更新已有/创建预览 Release 时强制非 Latest'
 Assert-True ($text -match '--latest\s+--prerelease=false') '正式 Release 明确设为 Latest 且非预览'
+Assert-True ($text -match '\$env:RELEASE_KIND') '发布步骤正确读取 PowerShell 环境变量'
 
 Write-Host "=== 工作流事件覆盖 ==="
 Write-Host "通过 $passed，失败 $failed"

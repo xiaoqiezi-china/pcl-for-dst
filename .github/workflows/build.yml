@@ -179,14 +179,15 @@ jobs:
         $exists = $false
         gh release view $tag *> $null
         if ($LASTEXITCODE -eq 0) { $exists = $true }
-        if ($RELEASE_KIND -eq 'formal') {
+        $releaseKind = $env:RELEASE_KIND
+        if ($releaseKind -eq 'formal') {
           if (-not $exists) {
             gh release create $tag $asset --title $title --generate-notes --latest --prerelease=false
           } else {
             gh release upload $tag $asset --clobber
             gh release edit $tag --title $title --latest --prerelease=false
           }
-        } elseif ($RELEASE_KIND -eq 'preview') {
+        } elseif ($releaseKind -eq 'preview') {
           if (-not $exists) {
             gh release create $tag $asset --title $title --generate-notes --latest=false --prerelease
           } else {
@@ -194,5 +195,5 @@ jobs:
             gh release edit $tag --title $title --latest=false --prerelease
           }
         } else {
-          throw "未知发布类型，拒绝发布：$RELEASE_KIND"
+          throw "未知发布类型，拒绝发布：$releaseKind"
         }
