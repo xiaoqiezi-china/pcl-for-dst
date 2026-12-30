@@ -10,6 +10,17 @@ Public Module DstDownloadTask
     Public Const MaxThreadCount As Integer = 256
     Public Const MaxSpeedKb As Long = 10 * 1024 * 1024 '10 TB/s，仅作为输入上限防止溢出
 
+    ''' <summary>
+    ''' 是否为 GitHub 下载地址（含 githubusercontent 与把 GitHub 完整地址拼在后面的加速镜像）。
+    ''' 这类地址允许立即启用分片线程，不再等待全局低速阈值。
+    ''' </summary>
+    Public Function IsGitHubDownloadUrl(Url As String) As Boolean
+        If String.IsNullOrWhiteSpace(Url) Then Return False
+        Dim Value As String = Url.Trim()
+        Return Value.IndexOf("github.com", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+               Value.IndexOf("githubusercontent.com", StringComparison.OrdinalIgnoreCase) >= 0
+    End Function
+
     Private ReadOnly ProtectedHeaders As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
         "Range", "If-Range", "Content-Range", "Host", "Content-Length",
         "Transfer-Encoding", "Accept-Encoding", "Connection"

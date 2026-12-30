@@ -26,6 +26,7 @@ Module DownloadTaskTests
         TestHeaders()
         TestSpeedLimit()
         TestThreadCount()
+        TestGitHubDownloadDetection()
         Console.WriteLine()
         Console.WriteLine($"通过 {Passed}，失败 {Failed}")
         Environment.ExitCode = If(Failed = 0, 0, 1)
@@ -105,6 +106,18 @@ Module DownloadTaskTests
         Check(Not DstDownloadTask.ParseThreadCount("0", Count, ErrText), "零线程被拒绝")
         Check(Not DstDownloadTask.ParseThreadCount("257", Count, ErrText), "超过上限的线程数被拒绝")
         Check(Not DstDownloadTask.ParseThreadCount("8.5", Count, ErrText), "小数线程数被拒绝")
+    End Sub
+
+    Private Sub TestGitHubDownloadDetection()
+        Check(DstDownloadTask.IsGitHubDownloadUrl("https://github.com/owner/repo/releases/download/v1/app.exe"),
+              "GitHub Release 下载识别为可多线程")
+        Check(DstDownloadTask.IsGitHubDownloadUrl("https://ghfast.top/https://github.com/owner/repo/releases/download/v1/app.exe"),
+              "前置 GitHub 地址的加速镜像同样识别为可多线程")
+        Check(DstDownloadTask.IsGitHubDownloadUrl("https://raw.githubusercontent.com/owner/repo/main/file.txt"),
+              "githubusercontent 下载识别为可多线程")
+        Check(Not DstDownloadTask.IsGitHubDownloadUrl("https://example.com/files/app.exe"),
+              "普通下载源不误判为 GitHub")
+        Check(Not DstDownloadTask.IsGitHubDownloadUrl(""), "空地址不识别为 GitHub")
     End Sub
 
 End Module

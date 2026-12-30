@@ -431,7 +431,9 @@ Friend Module DstUpdate
                 DirectoryUtils.Create(PathUtils.RemoveLastPart(LocalFile))
 
                 '先测各源速度，从快到慢排；慢的源仍然保留作兜底
-                Dim Ranked As String() = ModUpdateSource.RankSourcesBySpeed(ModUpdateSource.BuildSources(Release.AssetUrl))
+                '探测段缩短到 64 KB / 3 秒即可分辨镜像快慢，避免更新还没开始就多等数秒。
+                Dim Ranked As String() = ModUpdateSource.RankSourcesBySpeed(
+                    ModUpdateSource.BuildSources(Release.AssetUrl), ProbeBytes:=64 * 1024, TimeoutMs:=3000)
                 Dim Download As New LoaderDownload("下载启动器更新",
                     New List(Of NetFile) From {
                         New NetFile(Ranked, LocalFile,

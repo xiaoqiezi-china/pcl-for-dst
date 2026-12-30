@@ -760,6 +760,16 @@ Retry:
         ''' 当前文件任务的线程数上限；0 表示沿用全局最大线程数。
         ''' </summary>
         Public MaxThreadCount As Integer = 0
+        ''' <summary>
+        ''' GitHub 下载（含镜像与 raw）单连接容易受跨境限速，允许不等待全局速度阈值直接补充分片。
+        ''' 最终线程数仍受 MaxThreadCount 或全局设置约束，不支持 Range 时仍会自动退回单线程。
+        ''' </summary>
+        Public ReadOnly Property PreferMultiThread As Boolean
+            Get
+                If Sources Is Nothing Then Return False
+                Return Sources.Any(Function(S) S IsNot Nothing AndAlso DstDownloadTask.IsGitHubDownloadUrl(S.Url))
+            End Get
+        End Property
         Private ActiveThreadCount As Integer = 0
         ''' <summary>限速令牌桶当前可用字节数。</summary>
         Private SpeedLimitLeft As Long = 0
@@ -996,7 +1006,7 @@ StartSingleThreadDownload:
                     Dim Source As NetSource = GetSource()
                     If Source Is Nothing Then Return Nothing
                     Dim TargetUrl As String = Source.Url
-                    If TargetUrl.Contains("pcl2-server") OrElse TargetUrl.Contains("meloong.com") OrElse TargetUrl.Contains("bmclapi") OrElse TargetUrl.Contains("github.com") OrElse
+                    If TargetUrl.Contains("pcl2-server") OrElse TargetUrl.Contains("meloong.com") OrElse TargetUrl.Contains("bmclapi") OrElse
                        TargetUrl.Contains("optifine.net") OrElse TargetUrl.Contains("momot.rs") Then Return Nothing
                     '寻找最大碎片
                     'FUTURE: 下载引擎重做，计算下载源平均链接时间和线程下载速度，按最高时间节省来开启多线程
@@ -1955,7 +1965,7 @@ FinishExCatch:
                         For Each File As NetFile In OngoingFiles
                             If Not File.CanTryBeginThread() Then Continue For
                             '指定了线程数的任务按设定值补齐线程；普通任务仍按全局速度阈值动态扩线程
-                            If File.MaxThreadCount <= 0 AndAlso Speed >= NetTaskSpeedLimitLow Then Continue For
+                            If File.MaxThreadCount <= 0 AndAlso Not File.PreferMultiThread AndAlso Speed >= NetTaskSpeedLimitLow Then Continue For
                             '线程种类计数
                             Dim PreparingCount = 0, DownloadingCount = 0
                             If File.Threads IsNot Nothing Then
