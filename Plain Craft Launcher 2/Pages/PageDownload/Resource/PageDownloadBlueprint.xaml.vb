@@ -291,7 +291,6 @@ Public Class PageDownloadBlueprint
     Private Function BuildBlueprintItem(Post As ModCmsBlueprint.BlueprintSummary) As MyResourceItem
         Dim Item As New MyResourceItem With {
             .Tag = Post,
-            .Height = 64,
             .CustomClick = Sub(Source) OpenBlueprintDetail(CType(Source.Tag, ModCmsBlueprint.BlueprintSummary))
         }
         Item.PanStar.Visibility = Visibility.Visible
@@ -306,13 +305,12 @@ Public Class PageDownloadBlueprint
         Item.PathLogo.FallbackSource = NoIconSource
         Item.PathLogo.Source = If(Post.CoverUrl <> "", Post.CoverUrl, NoIconSource)
         Item.Title = If(Post.Title = "", "未命名蓝图", Post.Title)
-        Item.Tags = BuildListTags(Post)
-        TuneBlueprintTags(Item)
+        Item.LabTags.Text = BuildListTags(Post).Append("CMS蓝图站").Join("  ")
         Item.Description = BuildListDescription(Post)
         Item.LabVersion.Text = BuildListVersionText(Post)
         Item.LabDownload.Text = FormatCount(Post.Downloads)
         Item.LabTime.Text = FormatDate(Post.CreatedAt)
-        Item.LabSource.Text = "CMS蓝图站"
+        Item.Setup(Nothing)
         Return Item
     End Function
 
@@ -323,26 +321,6 @@ Public Class PageDownloadBlueprint
             .Page = FormMain.PageType.BlueprintDetail,
             .Additional = Post
         })
-    End Sub
-
-    ''' <summary>蓝图列表标签稍微下移并压缩上下内边距，避免与标题行像素重叠。</summary>
-    Private Sub TuneBlueprintTags(Item As MyResourceItem)
-        '蓝图卡片沿用单独调好的标题位置，不受通用资源卡片的上移影响
-        Dim TitlePanel As StackPanel = TryCast(Item.LabTitle.Parent, StackPanel)
-        If TitlePanel IsNot Nothing Then TitlePanel.RenderTransform = Nothing
-        Item.PanTags.VerticalAlignment = VerticalAlignment.Top
-        Item.PanTags.Margin = New Thickness(-1, 3, 6, 0)
-        '标签 + 描述行与底部信息行保持原始垂直位置
-        Item.PanTags.RenderTransform = Nothing
-        Item.LabInfo.RenderTransform = Nothing
-        Dim BottomGrid As Grid = TryCast(Item.LabVersion.Parent, Grid)
-        If BottomGrid IsNot Nothing Then BottomGrid.RenderTransform = Nothing
-        For Each Child As UIElement In Item.PanTags.Children
-            Dim TagBorder As Border = TryCast(Child, Border)
-            If TagBorder Is Nothing Then Continue For
-            TagBorder.Padding = New Thickness(3, 0, 3, 0)
-            TagBorder.Margin = New Thickness(0, 0, 4, 0)
-        Next
     End Sub
 
     Private Function BuildListTags(Post As ModCmsBlueprint.BlueprintSummary) As List(Of String)

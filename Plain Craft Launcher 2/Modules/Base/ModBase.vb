@@ -607,17 +607,25 @@ Public Module ModBase
     ''' <param name="Key">键。</param>
     ''' <param name="Value">值。</param>
     Public Function WriteIni(FileName As String, Key As String, Value As String) As Boolean
+        Return WriteIni(FileName, {New KeyValuePair(Of String, String)(Key, Value)})
+    End Function
+
+    'Mod 哈希缓存批量更新与普通配置使用相同的路径锁、原子写入和缓存提交顺序。
+    Friend Function WriteIni(FileName As String, Values As IReadOnlyCollection(Of KeyValuePair(Of String, String))) As Boolean
+        If Values.Count = 0 Then Return True
         Dim FullPath As String = NormalizeIniPath(FileName)
         Dim CacheKey As String = PathUtils.ForCompare(FullPath)
         SyncLock GetIniLock(FullPath)
             Try
-                '预处理
-                If Key.Contains(":") Then Throw New Exception($"尝试写入 ini 文件 {FileName} 的键名中包含了冒号：{Key}")
-                Key = Key.ReplaceLineEndings("")
-                If Value IsNot Nothing Then Value = Value.ReplaceLineEndings("")
+                Dim Changes As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+                For Each Pair In Values
+                    Dim Key = Pair.Key.ReplaceLineEndings("")
+                    If Key.Contains(":") Then Throw New Exception($"尝试写入 ini 文件 {FileName} 的键名中包含了冒号：{Key}")
+                    Changes(Key) = Pair.Value?.ReplaceLineEndings("")
+                Next
                 ' 文件存在但读取失败时直接失败，绝不按空文件覆盖。编辑文本保留注释与未知键。
                 Dim OriginalText As String = If(FileUtils.Exists(FullPath), FileUtils.ReadAsString(FullPath), "")
-                Dim NewText As String = DstIniText.SetFlatValue(OriginalText, Key, Value)
+                Dim NewText As String = DstIniText.SetFlatValues(OriginalText, Changes)
                 If NewText <> OriginalText Then FileUtils.WriteAtomic(FullPath, NewText)
 
                 Dim Updated As New ConcurrentDictionary(Of String, String)
@@ -628,7 +636,7 @@ Public Module ModBase
                 IniCache(CacheKey) = Updated
                 Return True
             Catch ex As Exception
-                Logger.Error(ex, $"写入文件失败（{FullPath} → {Key}:{Value}）", LogBehavior.Toast)
+                Logger.Error(ex, $"写入文件失败（{FullPath}，{Values.Count} 项）", LogBehavior.Toast)
                 Return False
             End Try
         End SyncLock
@@ -1153,6 +1161,7 @@ Public Module ModBase
 #Region "UI"
 
     'DPI 转换
+    'TODO: 它不会监听 DPI 变化
     Public ReadOnly DPI As Integer = System.Drawing.Graphics.FromHwnd(IntPtr.Zero).DpiX
     ''' <summary>
     ''' 将经过 DPI 缩放的 WPF 尺寸转化为实际的像素尺寸。

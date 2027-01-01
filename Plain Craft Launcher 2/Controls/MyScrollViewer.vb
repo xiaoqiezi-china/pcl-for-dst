@@ -25,13 +25,12 @@ Public Class MyScrollViewer
         '鼠标在内层可滚动区域上时，把滚轮让给内层，否则页面会先把滚动事件吃掉
         Dim Inner As ScrollViewer = FindNearestScrollViewer(e.OriginalSource)
         If Inner IsNot Nothing AndAlso Inner IsNot Me AndAlso Inner.ScrollableHeight > 0 Then Return
+        If TypeOf e.OriginalSource Is Visual AndAlso PresentationSource.FromVisual(e.OriginalSource) IsNot PresentationSource.FromVisual(Me) Then Return  '只处理同一窗口内的滚轮事件，让右键菜单中的滚动条自行处理
         Dim SourceType = e.Source.GetType
         If Content.TemplatedParent Is Nothing AndAlso (
                 (GetType(ComboBox).IsAssignableFrom(SourceType) AndAlso CType(e.Source, ComboBox).IsDropDownOpen) OrElse
                 (GetType(TextBox).IsAssignableFrom(SourceType) AndAlso CType(e.Source, TextBox).AcceptsReturn) OrElse
-                GetType(ComboBoxItem).IsAssignableFrom(SourceType) OrElse
-                (TypeOf e.Source Is Visual AndAlso
-                    PresentationSource.FromVisual(e.Source)?.RootVisual?.GetType().FullName = "System.Windows.Controls.Primitives.PopupRoot")) Then
+                GetType(ComboBoxItem).IsAssignableFrom(SourceType)) Then
             '如果当前是在对有滚动条的下拉框或文本框执行，则不接管操作
             Return
         End If
@@ -108,9 +107,5 @@ Public Class MyScrollViewer
     Public ScrollBar As MyScrollBar
     Private Sub Load() Handles Me.Loaded
         ScrollBar = GetTemplateChild("PART_VerticalScrollBar")
-    End Sub
-
-    Private Sub MyScrollViewer_PreviewGotKeyboardFocus(sender As Object, e As KeyboardFocusChangedEventArgs) Handles Me.PreviewGotKeyboardFocus
-        If e.NewFocus IsNot Nothing AndAlso TypeOf e.NewFocus Is MySlider Then e.Handled = True '#3854，阻止获得焦点时自动滚动
     End Sub
 End Class

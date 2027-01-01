@@ -2,27 +2,38 @@ Public Class MyResourceItem
 
 #Region "基础属性"
     Public Uuid As Integer = GetUuid()
+    Friend Request As ResourceSearcher.SearchRequest
+
+    Private Sub MyResourceItem_Loaded() Handles Me.Loaded
+        LogoOutline.BorderThickness = New Thickness(1 / VisualTreeHelper.GetDpi(Me).DpiScaleX)
+    End Sub
+    Protected Overrides Sub OnDpiChanged(oldDpi As DpiScale, newDpi As DpiScale)
+        MyBase.OnDpiChanged(oldDpi, newDpi)
+        LogoOutline.BorderThickness = New Thickness(1 / newDpi.DpiScaleX)
+    End Sub
+
+    Public Sub Setup(Page As PageResource)
+        For Each Label In {LabVersion, LabDownload, LabTime}
+            If Label.Text.StartsWithF("1") Then Label.RenderTransform = New TranslateTransform(-1, 0)
+        Next
+        If LabTags.Text = "" Then PathTags.Visibility = Visibility.Collapsed
+        For Each Label In {LabVersion, LabTags, LabTitle}
+            AddHandler Label.MouseEnter, Sub() Label.ToolTip = If(IsTextTrimmed(Label), If(Label Is LabTitle, Title, Label.Text), Nothing)
+        Next
+        If Page Is Nothing Then Return
+        PanAction.Visibility = Visibility.Visible
+        AddHandler BtnAction.Click, Sub() Page.InstallResource(Me)
+        Page.RefreshAction(Me)
+    End Sub
 
     '标题
     Public Property Title As String
         Get
-            Return LabTitle.Text
+            Return New TextRange(LabTitle.ContentStart, LabTitle.ContentEnd).Text '包含通过 Inlines 添加的副标题
         End Get
         Set(value As String)
             If LabTitle.Text = value Then Return
             LabTitle.Text = value
-        End Set
-    End Property
-
-    '副标题
-    Public Property SubTitle As String
-        Get
-            Return If(LabTitleRaw?.Text, "")
-        End Get
-        Set(value As String)
-            If LabTitleRaw.Text = value Then Return
-            LabTitleRaw.Text = value
-            LabTitleRaw.Visibility = If(value = "", Visibility.Collapsed, Visibility.Visible)
         End Set
     End Property
 
@@ -57,23 +68,6 @@ Public Class MyResourceItem
         End If
     End Sub
 
-    'Tag
-    Public WriteOnly Property Tags As List(Of String)
-        Set(Tags As List(Of String))
-            PanTags.Children.Clear()
-            PanTags.Visibility = If(Tags.Any(), Visibility.Visible, Visibility.Collapsed)
-            For Each TagText In Tags
-                Dim BorderTag As New Border With {
-                    .Background = New MyColor("#11000000"), .Padding = New Thickness(3, 1, 3, 1), .CornerRadius = New CornerRadius(3),
-                    .Margin = New Thickness(0, 0, 3, 0), .SnapsToDevicePixels = True, .UseLayoutRounding = False}
-                Dim LabTag As New TextBlock With {
-                    .Text = TagText, .Foreground = New MyColor("#868686"), .FontSize = 11}
-                BorderTag.Child = LabTag
-                PanTags.Children.Add(BorderTag)
-            Next
-        End Set
-    End Property
-
 #End Region
 
 #Region "点击"
@@ -83,14 +77,13 @@ Public Class MyResourceItem
     ''' <summary>自定义条目点击处理；设置后不再按 ResourceProject 打开内置资源详情页。</summary>
     Public Property CustomClick As Action(Of MyResourceItem) = Nothing
     Private Sub Button_MouseUp(sender As Object, e As MouseButtonEventArgs) Handles Me.PreviewMouseLeftButtonUp
-        If PanStar IsNot Nothing AndAlso PanStar.IsMouseOver Then Return '点的是收藏星，不跳详情
-        If IsMouseDown Then
+        If IsMouseDown AndAlso Not PanAction.IsMouseOver AndAlso Not PanStar.IsMouseOver Then
             RaiseEvent Click(sender, e)
             If e.Handled Then Return
             Logger.Info($"按下资源工程列表项：{LabTitle.Text}")
         End If
     End Sub
-    Private Sub MyResourceItem_Click(sender As MyResourceItem, e As EventArgs) Handles Me.Click
+    Public Sub OpenDetail() Handles Me.Click
         If CustomClick IsNot Nothing Then
             CustomClick.Invoke(Me)
             Return
@@ -107,29 +100,11 @@ Public Class MyResourceItem
         Dim TargetType As ResourceTypes
         Dim TargetInstance As String = Nothing
         Dim TargetLoader As ModLoaders = ModLoaders.None
-        If FrmMain.PageCurrent.Page = FormMain.PageType.Download Then
-            '从下载页进入
-            Select Case FrmMain.PageCurrentSub
-                Case FormMain.PageSubType.DownloadMod
-                    TargetType = ResourceTypes.Mod
-                    TargetInstance = FrmDownloadMod.Content.Loader.Input.GameVersion
-                    TargetLoader = FrmDownloadMod.Content.Loader.Input.ModLoaders
-                Case FormMain.PageSubType.DownloadPack
-                    TargetType = ResourceTypes.ModPack
-                    TargetInstance = FrmDownloadPack.Content.Loader.Input.GameVersion
-                Case FormMain.PageSubType.DownloadDataPack
-                    TargetType = ResourceTypes.DataPack
-                    TargetInstance = FrmDownloadDataPack.Content.Loader.Input.GameVersion
-                Case FormMain.PageSubType.DownloadResourcePack
-                    TargetType = ResourceTypes.ResourcePack
-                    TargetInstance = FrmDownloadResourcePack.Content.Loader.Input.GameVersion
-                Case FormMain.PageSubType.DownloadShader
-                    TargetType = ResourceTypes.Shader
-                    TargetInstance = FrmDownloadShader.Content.Loader.Input.GameVersion
-                Case FormMain.PageSubType.DownloadMap
-                    TargetType = ResourceTypes.Map
-                    TargetInstance = FrmDownloadMap.Content.Loader.Input.GameVersion
-            End Select
+        If Request IsNot Nothing Then
+            '详情页只能定位到单个版本和加载器
+            TargetType = Request.Type
+            TargetInstance = Request.GameVersion
+            If Request.ModLoaders.Flags.IsSingle Then TargetLoader = Request.ModLoaders
         Else
             '从详情页进入（查看前置）
             TargetType = ResourceTypes.Any '允许任意类别
@@ -137,7 +112,7 @@ Public Class MyResourceItem
             TargetLoader = FrmMain.PageCurrent.Additional(3)
         End If
         FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.ResourceDetail,
-                           .Additional = {sender.Tag, Titles, TargetInstance, TargetLoader, TargetType}})
+                           .Additional = {Tag, Titles, TargetInstance, TargetLoader, TargetType}})
     End Sub
 
     '收藏
@@ -177,7 +152,7 @@ Public Class MyResourceItem
             Else
                 PathStar.Fill = Yellow
             End If
-            ToolTip = "已收藏"
+            PanStar.ToolTip = "取消收藏"
         Else
             '未收藏的灰星同理：#A6A6A6 在白底上对比度只有 2.4，浅色下深一档才看得清轮廓
             Dim GrayName As String = If(DstDarkMode, "ColorBrushGray4", "ColorBrushGray3")
@@ -186,7 +161,7 @@ Public Class MyResourceItem
             Else
                 PathStar.SetResourceReference(Shapes.Shape.FillProperty, GrayName)
             End If
-            ToolTip = "收藏"
+            PanStar.ToolTip = "收藏"
         End If
     End Sub
 
@@ -198,7 +173,7 @@ Public Class MyResourceItem
     '鼠标点击判定
     Private IsMouseDown As Boolean = False
     Private Sub Button_MouseDown(sender As Object, e As MouseButtonEventArgs) Handles Me.PreviewMouseLeftButtonDown
-        If IsMouseOver AndAlso CanInteraction Then IsMouseDown = True
+        If IsMouseOver AndAlso CanInteraction AndAlso Not PanAction.IsMouseOver AndAlso Not PanStar.IsMouseOver Then IsMouseDown = True
     End Sub
     Private Sub Button_MouseLeave(sender As Object, e As Object) Handles Me.MouseLeave, Me.PreviewMouseLeftButtonUp
         IsMouseDown = False
@@ -214,7 +189,7 @@ Public Class MyResourceItem
             If _RectBack Is Nothing Then
                 Dim Rect As New Border With {
                     .Name = "RectBack",
-                    .CornerRadius = New CornerRadius(3),
+                    .CornerRadius = New CornerRadius(6),
                     .RenderTransform = New ScaleTransform(0.8, 0.8),
                     .RenderTransformOrigin = New Point(0.5, 0.5),
                     .BorderThickness = New Thickness(GetWPFSize(1)),
@@ -228,7 +203,7 @@ Public Class MyResourceItem
                 SetRowSpan(Rect, 999)
                 Children.Insert(0, Rect)
                 _RectBack = Rect
-                '<!--<Border x:Name = "RectBack" CornerRadius="3" RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True" 
+                '<!--<Border x:Name = "RectBack" CornerRadius="6" RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True"
                 'IsHitTestVisible = "False" Opacity="0" BorderThickness="1" 
                 'Grid.ColumnSpan = "4" Background="{DynamicResource ColorBrush7}" BorderBrush="{DynamicResource ColorBrush6}"/>-->
             End If

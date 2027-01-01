@@ -459,8 +459,8 @@ Public Class MyListItem
                             .Source = _Logo,
                             .RenderTransformOrigin = New Point(0.5, 0.5),
                             .RenderTransform = New ScaleTransform With {.ScaleX = LogoScale, .ScaleY = LogoScale},
-                            .SnapsToDevicePixels = True, .UseLayoutRounding = False}
-                    RenderOptions.SetBitmapScalingMode(PathLogo, BitmapScalingMode.Linear)
+                            .SnapsToDevicePixels = True, .UseLayoutRounding = True}
+                    RenderOptions.SetBitmapScalingMode(PathLogo, BitmapScalingMode.HighQuality)
                 ElseIf _Logo.EndsWithF(".png", True) OrElse _Logo.EndsWithF(".jpg", True) OrElse _Logo.EndsWithF(".webp", True) Then
                     '位图
                     '等比例完整显示，避免像 GTNH 这种 370×220 的宽图标被 ImageBrush 默认的 Fill 压扁/拉长
@@ -613,7 +613,7 @@ Public Class MyListItem
         ColumnCheck.Width = New GridLength(If(_Type = CheckType.None OrElse _Type = CheckType.Clickable, If(Height < 40, 4, 2), 6))
         ColumnLogo.Width = New GridLength(If(_Logo = "" AndAlso _AvatarFrame Is Nothing, 0, 34) + If(Height < 40, 0, 4))
         If PathLogo IsNot Nothing Then
-            If _Logo.EndsWithF(".png", True) OrElse _Logo.EndsWithF(".jpg", True) OrElse _Logo.EndsWithF(".webp", True) Then
+            If TypeOf PathLogo IsNot Shapes.Path Then
                 PathLogo.Margin = New Thickness(4, 5, 3, 5)
             Else
                 PathLogo.Margin = New Thickness(If(Height < 40, 6, 8), 8, If(Height < 40, 4, 6), 8)

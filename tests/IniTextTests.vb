@@ -139,6 +139,13 @@ Module IniTextTests
         Check(Not Removed.Contains("WindowHeight:550"), "无分区 INI 可删除键")
         Check(Removed.Contains("; 用户注释") AndAlso Removed.Contains("UnknownKey:keep=this"),
               "无分区 INI 删除键仍保留注释和未知键")
+        Dim Changes As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
+            {"windowwidth", "1440"}, {"WindowHeight", Nothing}, {"HashKey", "12345"}}
+        Dim Batch = DstIniText.SetFlatValues(Source, Changes)
+        Check(Batch = "; 用户注释" & vbCrLf & "WindowWidth:1440" & vbCrLf & "UnknownKey:keep=this" & vbCrLf & "HashKey:12345" & vbCrLf,
+              "批量写入保留注释、顺序和键名，同时更新、删除和新增")
+        Check(DstIniText.SetFlatValues(Batch, Changes) = Batch, "重复写入同批哈希不改变内容")
+        Check(DstIniText.SetFlatValues("", Changes, OnlyIfKeyExists:=True) = "", "只更新已有键时不会新增哈希")
     End Sub
 
 End Module

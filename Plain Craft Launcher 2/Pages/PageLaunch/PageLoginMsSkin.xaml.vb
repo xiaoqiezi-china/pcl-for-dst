@@ -45,7 +45,7 @@ Public Class PageLoginMsSkin
 
     '修改账号信息
     Private Sub BtnEdit_Click(sender As Object, e As EventArgs) Handles BtnEdit.Click
-        BtnEdit.ContextMenu.IsOpen = True
+        BtnEdit.ContextMenu.Open(BtnEdit)
     End Sub
 
     '退出登录
@@ -66,7 +66,7 @@ Public Class PageLoginMsSkin
 
     '展开
     Private Sub BtnSkin_Click(sender As Object, e As RoutedEventArgs) Handles BtnSkin.Click
-        BtnSkin.ContextMenu.IsOpen = True
+        BtnSkin.ContextMenu.Open(BtnSkin)
     End Sub
 
     '修改皮肤

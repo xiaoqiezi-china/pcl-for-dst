@@ -138,6 +138,12 @@ Public Module DstIniText
     ''' </summary>
     Public Function SetFlatValue(Text As String, Key As String, Value As String,
                                  Optional OnlyIfKeyExists As Boolean = False) As String
+        Return SetFlatValues(Text, New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {{Key, Value}}, OnlyIfKeyExists)
+    End Function
+
+    ''' <summary>单次扫描更新一组键；保留原有大小写、注释和重复键处理方式。</summary>
+    Friend Function SetFlatValues(Text As String, Changes As Dictionary(Of String, String),
+                                  Optional OnlyIfKeyExists As Boolean = False) As String
         Dim Source As String = If(Text, "")
         Dim NewLineToken As String = If(Source.Contains(vbCrLf), vbCrLf,
                                       If(Source.Contains(vbCr), vbCr, vbCrLf))
@@ -148,29 +154,32 @@ Public Module DstIniText
         Dim Lines As New List(Of String)()
         If Normalized.Length > 0 Then Lines.AddRange(Normalized.Split(CChar(vbLf)))
 
-        Dim Found As Boolean = False
-        Dim Sanitized As String = If(Value Is Nothing, Nothing, Sanitize(Value))
+        Dim Found As New HashSet(Of String)(Changes.Comparer)
         For i = 0 To Lines.Count - 1
             Dim Trimmed As String = Lines(i).Trim()
             If Trimmed.Length = 0 OrElse Trimmed.StartsWith(";", StringComparison.Ordinal) OrElse
                Trimmed.StartsWith("#", StringComparison.Ordinal) Then Continue For
             Dim Pos As Integer = Trimmed.IndexOf(":"c)
-            If Pos <= 0 OrElse Not Trimmed.Substring(0, Pos).Trim().Equals(Key, StringComparison.OrdinalIgnoreCase) Then Continue For
-            Found = True
+            If Pos <= 0 Then Continue For
+            Dim Key As String = Trimmed.Substring(0, Pos).Trim()
+            Dim Value As String = Nothing
+            If Not Changes.TryGetValue(Key, Value) Then Continue For
+            Found.Add(Key)
             If Value Is Nothing Then
                 Lines(i) = Nothing
             Else
                 Dim OriginalPos As Integer = Lines(i).IndexOf(":"c)
-                Lines(i) = Lines(i).Substring(0, OriginalPos + 1) & Sanitized
+                Lines(i) = Lines(i).Substring(0, OriginalPos + 1) & Sanitize(Value)
             End If
         Next
         Lines.RemoveAll(Function(Line) Line Is Nothing)
 
-        If Value Is Nothing OrElse OnlyIfKeyExists Then
-            If Not Found Then Return Source
-            Return JoinLines(Lines, NewLineToken, HadTrailingNewLine)
+        If Not OnlyIfKeyExists Then
+            For Each Pair In Changes
+                If Pair.Value IsNot Nothing AndAlso Found.Add(Pair.Key) Then Lines.Add(Pair.Key & ":" & Sanitize(Pair.Value))
+            Next
         End If
-        If Not Found Then Lines.Add(Key & ":" & Sanitized)
+        If Found.Count = 0 Then Return Source
         Return JoinLines(Lines, NewLineToken, HadTrailingNewLine)
     End Function
 
