@@ -2,28 +2,30 @@ Imports System.Windows.Media.Imaging
 Imports System.Windows.Threading
 
 ''' <summary>
-''' 群聊 → 查看消息。渲染最近消息，按 10 秒轮询增量同步，历史只在内存里累加。
+''' 群聊 → 查看消息。缓存最近 300 条消息，按 10 秒轮询增量同步。
 ''' </summary>
 Public Class PageGroupInfo
 
     '已经收到的消息（跨多次刷新累加，不丢历史）
-    Private ReadOnly AllMessages As New ObjectModel.ObservableCollection(Of DstBot.DstMessage)
-    '真正绑定到界面的窗口：只保留最近几十条，渲染量与总条数无关
-    Private ReadOnly Visible As New ObjectModel.ObservableCollection(Of DstBot.DstMessage)
-    Private Const VisibleMax As Integer = 60
-    '窗口起点在 AllMessages 里的下标
-    Private ViewStart As Integer
+    Private ReadOnly AllMessages As New List(Of DstBot.DstMessage)
+    '多选时保持绑定的列表不变。控件由虚拟化面板按视口创建。
+    Private Visible As New ObjectModel.ObservableCollection(Of DstBot.DstMessage)
     Private ReadOnly SeenKeys As New HashSet(Of String)
     Private SyncTimer As DispatcherTimer
-    Private LastError As String = ""
+    Private GroupRevision As Integer
+    Private LoadingHistory As Boolean
+
+    Private ReadOnly Property PanChatScroll As MyScrollViewer
+        Get
+            Return TryCast(PanChat.Template?.FindName("PanChatScroll", PanChat), MyScrollViewer)
+        End Get
+    End Property
 
     Private Sub PageGroupInfo_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         '交给虚拟化面板：只有滚到可见范围的行才会真正渲染
         BtnSelectCancelChat.Logo = Logo.IconButtonCross
         PanChat.ItemsSource = Visible
-        '先把本地缓存铺出来，再联网增量同步
-        LoadCache()
-        Refresh(False)
+        LoadAndRefresh()
         '每 10 秒同步一次
         If SyncTimer Is Nothing Then
             SyncTimer = New DispatcherTimer With {.Interval = TimeSpan.FromSeconds(10)}
@@ -32,34 +34,43 @@ Public Class PageGroupInfo
         If Not SyncTimer.IsEnabled Then SyncTimer.Start()
     End Sub
 
-    ''' <summary>从本地缓存恢复历史（跨启动保留）。</summary>
-    Private Sub LoadCache()
+    ''' <summary>先恢复历史再同步，避免首次响应比缓存先到，导致已有历史被覆盖。</summary>
+    Private Async Sub LoadAndRefresh()
+        If Not IsLoaded Then Return
+        Dim Revision = GroupRevision
         Dim G As DstGroup = DstBot.SelectedGroup
-        If G Is Nothing Then Return
-        If AllMessages.Count > 0 Then Return
-        Dim CacheGroupId As String = G.GroupId
-        '读文件 + 解析 JSON 都不该占 UI 线程
-        RunInThread(
-        Sub()
-            Dim Cached As List(Of DstBot.DstMessage) = DstBot.LoadChatCache(CacheGroupId)
-            RunInUi(
-            Sub()
-                '读盘期间可能已经切群了，这份缓存直接作废
-                If DstBot.GroupNo <> CacheGroupId Then Return
-                If AllMessages.Count > 0 Then Return
-                For Each Item In Cached
-                    If SeenKeys.Add(Item.Key) Then AllMessages.Add(Item)
-                Next
-                If AllMessages.Count > 0 Then
+        If G IsNot Nothing AndAlso AllMessages.Count = 0 Then
+            Dim Id = G.GroupId
+            LoadingHistory = True
+            Try
+                Dim Cached = Await Task.Run(
+                    Function()
+                        Dim Keys As New HashSet(Of String)
+                        Dim Items = DstBot.LoadChatCache(Id).Where(Function(M) Keys.Add(M.Key)).ToList()
+                        Return (Items, Keys)
+                    End Function)
+                '让正在进行的页面布局和输入先执行。
+                Await Dispatcher.Yield(DispatcherPriority.Background)
+                If Not IsLoaded OrElse Revision <> GroupRevision OrElse Id <> DstBot.GroupNo Then Return
+                If AllMessages.Count = 0 AndAlso Cached.Items.Count > 0 Then
+                    SeenKeys.UnionWith(Cached.Keys)
+                    AllMessages.AddRange(Cached.Items)
                     TrimHistory()
                     AppendMessages(True)
                 End If
-            End Sub)
-        End Sub)
+            Catch ex As Exception
+                Logger.Warn(ex, "恢复群消息缓存失败")
+            Finally
+                If Revision = GroupRevision Then LoadingHistory = False
+            End Try
+        End If
+        If Revision = GroupRevision Then Refresh(False)
     End Sub
 
     Private Sub PageGroupInfo_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
         If SyncTimer IsNot Nothing Then SyncTimer.Stop()
+        GroupRevision += 1
+        LoadingHistory = False
         ExitSelectMode(False)
     End Sub
 
@@ -98,18 +109,14 @@ Public Class PageGroupInfo
     Public Sub ReloadForGroupChange()
         Try
             ExitSelectMode(False)
-            '把上一个群留下的所有状态清空：消息、可见窗口、去重集合、渲染计数、请求令牌
-            IsFetching = False
+            GroupRevision += 1
+            LoadingHistory = False
             AllMessages.Clear()
             Visible.Clear()
             SeenKeys.Clear()
-            ViewStart = 0
-            RestoringOlderPage = False
-            LastError = ""
             '绑定 ItemsSource 后只清空 Visible，不能再直接操作 PanChat.Items。
             UpdateHeader()
-            LoadCache()
-            Refresh(Silent:=False)
+            LoadAndRefresh()
         Catch ex As Exception
             Logger.Warn(ex, "换群后重载聊天失败")
         End Try
@@ -120,30 +127,24 @@ Public Class PageGroupInfo
 
     '聊天记录同时最多保留这么多条（内存与控件都算），超出的从最旧的开始丢
     Private Const MaxMessages As Integer = 300
-    '是否有一个请求在路上，避免定时器和手动刷新叠在一起
-    Private IsFetching As Boolean
 
     ''' <summary>拉一次消息。Silent 为 True 时用于自动轮询，不打断界面。</summary>
     Private Sub Refresh(Silent As Boolean)
-        '注意：这里不能因为上一个请求还没回来就 return。
-        '否则切群时旧请求占着 IsFetching，新群的第一次请求会被直接吞掉，
-        '然后旧请求带着上一个群的消息回填——正是“串群残留”的来源。
+        If LoadingHistory Then Return
         Dim G As DstGroup = DstBot.SelectedGroup
         If G Is Nothing Then
             LabChatTitle.Text = "还没有选择群，去 设置 → 机器人 里选一个"
             Return
         End If
-        If Not DstBot.IsQqBound Then
-            LabChatTitle.Text = "绑定 QQ 后才能查看群消息"
-            Return
-        End If
-        If Not Silent Then LabChatTitle.Text = "正在获取群消息……"
-        IsFetching = True
+        If Not Silent AndAlso AllMessages.Count = 0 Then LabChatTitle.Text = "正在获取群消息……"
+        Dim Revision = GroupRevision
         '群号必须跟着这次请求一起传下去。用共享字段的话，
         '切群后新一轮请求会把字段改成新群号，旧请求回来照样能通过校验，于是串群。
         Dim ReqGroup As String = G.GroupId
         DstBot.FetchMessages(ReqGroup,
-            Sub(List_, Err) OnMessages(ReqGroup, List_, Err))
+            Sub(List_, Err)
+                If Revision = GroupRevision Then OnMessages(ReqGroup, List_, Err)
+            End Sub)
     End Sub
 
     ''' <summary>
@@ -151,13 +152,10 @@ Public Class PageGroupInfo
     ''' </summary>
     Private Sub OnMessages(GroupId As String, List_ As List(Of DstBot.DstMessage), Err As String)
         If GroupId <> DstBot.GroupNo Then Return
-        IsFetching = False
         If Err <> "" Then
-            LastError = Err
             LabChatTitle.Text = "获取失败：" & Err
             Return
         End If
-        LastError = ""
         Dim Added As Integer = 0
         If List_ IsNot Nothing Then
             For Each Item In List_
@@ -188,9 +186,7 @@ Public Class PageGroupInfo
     Private Sub TrimHistory()
         If AllMessages.Count <= MaxMessages Then Return
         Dim RemoveCount As Integer = AllMessages.Count - MaxMessages
-        For i = 1 To RemoveCount
-            AllMessages.RemoveAt(0)
-        Next
+        AllMessages.RemoveRange(0, RemoveCount)
         '去重集合也跟着瘦身，避免长期运行越来越大
         If SeenKeys.Count > MaxMessages * 2 Then
             SeenKeys.Clear()
@@ -200,63 +196,29 @@ Public Class PageGroupInfo
         End If
     End Sub
 
-    ''' <summary>把 AllMessages 末尾同步进可见窗口，界面只渲染最近的 VisibleMax 条。</summary>
+    ''' <summary>首次一次性绑定，轮询只更新发生变化的首尾，多选期间延后同步。</summary>
     Private Sub AppendMessages(Optional Force As Boolean = False)
-        Dim Follow As Boolean = Force OrElse IsNearBottom()
-        '以消息本身对齐，避免历史满 300 条后总数不变却继续显示旧窗口。
-        Dim First = If(Visible.Count = 0, -1, AllMessages.IndexOf(Visible(0)))
-        If Force OrElse First < 0 Then
-            Visible.Clear()
-            ViewStart = If(Follow, Math.Max(0, AllMessages.Count - VisibleMax), 0)
+        Dim Follow As Boolean = Force OrElse Visible.Count = 0 OrElse IsNearBottom()
+        Dim Trimmed = If(Visible.Count = 0 OrElse AllMessages.Count = 0, -1, Visible.IndexOf(AllMessages(0)))
+        If Trimmed < 0 Then
+            Visible = New ObjectModel.ObservableCollection(Of DstBot.DstMessage)(AllMessages)
+            PanChat.ItemsSource = Visible
         Else
-            ViewStart = First
-            If Follow Then
-                While Visible.Count > 0 AndAlso AllMessages.Count - ViewStart > VisibleMax
-                    Visible.RemoveAt(0)
-                    ViewStart += 1
-                End While
-                ViewStart = Math.Max(ViewStart, AllMessages.Count - VisibleMax)
-            End If
+            For i = 1 To Trimmed
+                Visible.RemoveAt(0)
+            Next
+            For i = Visible.Count To AllMessages.Count - 1
+                Visible.Add(AllMessages(i))
+            Next
         End If
-        For i = ViewStart + Visible.Count To AllMessages.Count - 1
-            Visible.Add(AllMessages(i))
-        Next
         UpdateHeader()
-        If Follow Then
-            Dispatcher.BeginInvoke(Sub()
-                                       If Not IsSelecting Then PanChatScroll.ScrollToEnd()
-                                   End Sub, DispatcherPriority.Loaded)
-        End If
+        '在下次布局前就定位到底部，避免先生成最旧的一屏，再全部回收。
+        If Follow AndAlso Not IsSelecting Then PanChatScroll?.ScrollToEnd()
     End Sub
 
-    ''' <summary>往上翻到头时再多加载一页更早的消息。</summary>
-    Private Sub LoadOlderPage()
-        If ViewStart <= 0 Then
-            Hint("没有更早的消息了", HintType.Blue)
-            Return
-        End If
-        Dim History As IList(Of DstBot.DstMessage) = If(IsSelecting, SelectionSnapshot, DirectCast(AllMessages, IList(Of DstBot.DstMessage)))
-        Dim NewStart As Integer = Math.Max(0, ViewStart - VisibleMax)
-        Dim Prepended As Integer = ViewStart - NewStart
-        ViewStart = NewStart
-        RestoringOlderPage = True
-        For i = 1 To Prepended
-            Visible.Insert(0, History(NewStart + Prepended - i))
-        Next
-    End Sub
-
-    Private RestoringOlderPage As Boolean
-    ''' <summary>滚到最顶部时自动往前补一页，历史仍旧可翻。</summary>
-    Private Sub PanChatScroll_ScrollChanged(sender As Object, e As ScrollChangedEventArgs)
-        If RestoringOlderPage AndAlso e.ExtentHeightChange <> 0 Then
-            RestoringOlderPage = False
-            If e.ExtentHeightChange > 0 AndAlso e.VerticalOffset <= 2 Then PanChatScroll.ScrollToVerticalOffset(e.VerticalOffset + e.ExtentHeightChange)
-        ElseIf e.VerticalChange < 0 AndAlso e.VerticalOffset <= 2 AndAlso ViewStart > 0 Then
-            LoadOlderPage()
-        End If
-    End Sub
     Private Function IsNearBottom() As Boolean
-        Return PanChatScroll.VerticalOffset + PanChatScroll.ViewportHeight >= PanChatScroll.ExtentHeight - 60
+        Dim Viewer = PanChatScroll
+        Return Viewer Is Nothing OrElse Viewer.ScrollableHeight - Viewer.VerticalOffset <= 60
     End Function
 
     Private Sub UpdateHeader()
@@ -268,96 +230,88 @@ Public Class PageGroupInfo
     End Sub
 
 
-    '头像缓存：内存 + 磁盘（磁盘里是压好的 96px JPEG，几 KB 而已）
-    Private Shared ReadOnly AvatarCache As New Dictionary(Of String, BitmapImage)
-    Private Shared ReadOnly AvatarLoading As New HashSet(Of String)
+    '字典只在 UI 线程访问。同一头像或缩略图的所有可见消息共用一次读取。
+    Private ReadOnly ImageLoads As New Dictionary(Of String, Task(Of BitmapImage))
+    Private ReadOnly ImageSlots As New Threading.SemaphoreSlim(4)
+    Private ReadOnly ImageCache As New Dictionary(Of String, BitmapImage)
+    Private ReadOnly ImageOrder As New Queue(Of String)
+    Private CachedPixels As Long
 
-    ''' <summary>把头像挂到指定 Border 上。缓存命中立即显示，否则后台下载后回填。</summary>
-    Private Sub ApplyAvatar(Target As Border, Qq As String)
-        If Target Is Nothing OrElse Qq = "" Then Return
-        Target.Tag = Qq '标记当前属于谁，虚拟化回收后防止错位
-        '1. 内存缓存
-        SyncLock AvatarCache
-            Dim Cached As BitmapImage = Nothing
-            If AvatarCache.TryGetValue(Qq, Cached) Then
-                Target.Background = New ImageBrush(Cached) With {.Stretch = Stretch.UniformToFill}
-                Return
-            End If
-        End SyncLock
-        '2. 磁盘缓存：本地小文件，解码很快，可以直接在 UI 线程做
-        Dim FilePath As String = DstBot.AvatarCacheFile(Qq)
-        If FilePath <> "" AndAlso FileUtils.Exists(FilePath) Then
-            Dim Bmp As BitmapImage = LoadAvatarFile(FilePath)
-            If Bmp IsNot Nothing Then
-                CacheAvatar(Qq, Bmp)
-                Target.Background = New ImageBrush(Bmp) With {.Stretch = Stretch.UniformToFill}
-                Return
-            End If
-        End If
-        '3. 都没有：后台抓取，避免卡住界面
-        SyncLock AvatarLoading
-            If Not AvatarLoading.Add(Qq) Then Return '已经在下了
-        End SyncLock
-        RunInThread(
-        Sub()
-            Try
-                Dim Saved As String = DstBot.EnsureAvatarFile(Qq)
-                If Saved = "" Then Return
-                Dim Bmp As BitmapImage = LoadAvatarFile(Saved)
-                If Bmp Is Nothing Then Return
-                CacheAvatar(Qq, Bmp)
-                RunInUi(
-                Sub()
-                    '控件可能已被虚拟化回收给别人了，比对一下
-                    If Target.Tag IsNot Nothing AndAlso Target.Tag.ToString() = Qq Then
-                        Target.Background = New ImageBrush(Bmp) With {.Stretch = Stretch.UniformToFill}
-                    End If
-                End Sub)
-            Catch ex As Exception
-                Logger.Info($"加载头像失败：{Qq}，{ex.Message}")
-            Finally
-                SyncLock AvatarLoading
-                    AvatarLoading.Remove(Qq)
-                End SyncLock
-            End Try
-        End Sub)
-    End Sub
-
-    Private Function LoadAvatarFile(FilePath As String) As BitmapImage
+    Private Async Function GetChatImage(Source As String, Width As Integer, Optional Avatar As Boolean = False) As Task(Of BitmapImage)
+        Dim Key = Width & ":" & Source
+        Dim Cached As BitmapImage = Nothing
+        If ImageCache.TryGetValue(Key, Cached) Then Return Cached
+        Dim Pending As Task(Of BitmapImage) = Nothing
+        If ImageLoads.TryGetValue(Key, Pending) Then Return Await Pending
+        Pending = ReadChatImage(Source, Width, Avatar)
+        ImageLoads.Add(Key, Pending)
         Try
-            Dim Bmp As New BitmapImage()
-            Bmp.BeginInit()
-            Bmp.UriSource = New Uri(FilePath, UriKind.Absolute)
-            Bmp.CacheOption = BitmapCacheOption.OnLoad
-            Bmp.DecodePixelWidth = 68 '34px 显示，2 倍屏按 68 解码足够
-            Bmp.EndInit()
-            Bmp.Freeze()
+            Dim Bmp = Await Pending
+            If Bmp Is Nothing Then Return Nothing
+            '限制解码后的总像素数，而不是把大图和头像按同样的条数缓存。
+            CachedPixels += CLng(Bmp.PixelWidth) * Bmp.PixelHeight
+            ImageCache.Add(Key, Bmp)
+            ImageOrder.Enqueue(Key)
+            While CachedPixels > 4 * 1024 * 1024 OrElse ImageOrder.Count > 200
+                Dim OldKey = ImageOrder.Dequeue()
+                Dim Old = ImageCache(OldKey)
+                CachedPixels -= CLng(Old.PixelWidth) * Old.PixelHeight
+                ImageCache.Remove(OldKey)
+            End While
             Return Bmp
-        Catch ex As Exception
-            Return Nothing
+        Finally
+            ImageLoads.Remove(Key)
         End Try
     End Function
 
-    ''' <summary>头像缓存上限，超过后按最早写入的顺序淘汰，避免整体清空导致整屏重载。</summary>
-    Private Const AvatarCacheMax As Integer = 200
-    Private Shared ReadOnly AvatarCacheOrder As New Queue(Of String)
+    Private Async Function ReadChatImage(Source As String, Width As Integer, Avatar As Boolean) As Task(Of BitmapImage)
+        Await ImageSlots.WaitAsync().ConfigureAwait(False)
+        Try
+            Return Await Task.Run(
+                Function() As BitmapImage
+                    Dim Stream As IO.Stream
+                    If Avatar Then
+                        Dim Saved = DstBot.EnsureAvatarFile(Source)
+                        If Saved = "" Then Return Nothing
+                        Stream = IO.File.OpenRead(Saved)
+                    Else
+                        'BitmapImage 会持有 StreamSource，关闭包装流后及时释放原图字节。
+                        Stream = New IO.BufferedStream(New IO.MemoryStream(NetGetImageBytes(Source, 16 * 1024 * 1024), False))
+                    End If
+                    Using Stream
+                        Dim Bmp As New BitmapImage()
+                        Bmp.BeginInit()
+                        Bmp.StreamSource = Stream
+                        Bmp.CacheOption = BitmapCacheOption.OnLoad
+                        Bmp.DecodePixelWidth = Width
+                        Bmp.EndInit()
+                        Bmp.Freeze()
+                        Return Bmp
+                    End Using
+                End Function).ConfigureAwait(False)
+        Catch ex As Exception
+            Logger.Info($"加载群消息图片失败：{ex.GetType().Name}")
+            Return Nothing
+        Finally
+            ImageSlots.Release()
+        End Try
+    End Function
 
-    Private Sub CacheAvatar(Qq As String, Bmp As BitmapImage)
-        SyncLock AvatarCache
-            If Not AvatarCache.ContainsKey(Qq) Then
-                '已满：从最早的开始淘汰，一次腾出 1/4 的量，减少淘汰频率
-                If AvatarCacheOrder.Count >= AvatarCacheMax Then
-                    Dim DropCount As Integer = Math.Max(1, AvatarCacheMax \ 4)
-                    For i = 1 To DropCount
-                        If AvatarCacheOrder.Count = 0 Then Exit For
-                        AvatarCache.Remove(AvatarCacheOrder.Dequeue())
-                    Next
-                End If
-                AvatarCacheOrder.Enqueue(Qq)
-            End If
-            AvatarCache(Qq) = Bmp
-        End SyncLock
+    Private Async Sub ApplyAvatar(Target As Border, Qq As String)
+        If String.IsNullOrEmpty(Qq) OrElse Qq.Any(Function(c) Not Char.IsDigit(c)) Then Return
+        Target.Tag = Qq
+        Dim Bmp = Await GetChatImage(Qq, 68, Avatar:=True)
+        If Bmp IsNot Nothing AndAlso Equals(Target.Tag, Qq) Then
+            Target.Background = New ImageBrush(Bmp) With {.Stretch = Stretch.UniformToFill}
+        End If
     End Sub
+
+    Private Shared Function IsImageUrl(Url As String) As Boolean
+        Dim Address As Uri = Nothing
+        Return Uri.TryCreate(Url, UriKind.Absolute, Address) AndAlso
+            (Address.Scheme = Uri.UriSchemeHttps OrElse Address.Scheme = Uri.UriSchemeHttp)
+    End Function
+
     Friend Function BuildMessageRow(Item As DstBot.DstMessage, IsMine As Boolean) As FrameworkElement
         Dim Row As New Grid
         Row.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
@@ -410,8 +364,14 @@ Public Class PageGroupInfo
         Dim Card As FrameworkElement = TryBuildCard(Content)
         If Card IsNot Nothing Then Return Card
         Dim Segments = DstBot.ParseCq(Content)
-        Dim Panel As New WrapPanel With {.MaxWidth = 400}
         Dim TextBrush As New SolidColorBrush(If(IsMine, BubbleMineText, BubbleOtherText))
+        If Segments.Count = 1 AndAlso Segments(0).Kind = "text" Then
+            Return New TextBlock With {
+                .Text = Segments(0).Text, .FontSize = 13, .LineHeight = 20, .Foreground = TextBrush,
+                .MaxWidth = 398, .TextWrapping = TextWrapping.Wrap, .Margin = New Thickness(0, 0, 2, 2)
+            }
+        End If
+        Dim Panel As New WrapPanel With {.MaxWidth = 400}
         If Segments.Count = 0 Then
             Panel.Children.Add(New TextBlock With {.Text = "", .FontSize = 13})
             Return Panel
@@ -458,35 +418,38 @@ Public Class PageGroupInfo
     End Function
 
     Private Function BuildImageBlock(Url As String) As FrameworkElement
-        If String.IsNullOrWhiteSpace(Url) Then Return BuildPlaceholder("[图片]", BackColorSub)
-        Dim Img As New Image With {
-            .MaxWidth = 220, .MaxHeight = 240, .Stretch = Stretch.Uniform,
-            .Margin = New Thickness(0, 2, 3, 3), .Cursor = Cursors.Hand,
-            .ToolTip = "点击放大预览"
-        }
-        Try
-            Dim Bmp As New BitmapImage()
-            Bmp.BeginInit()
-            Bmp.UriSource = New Uri(Url, UriKind.Absolute)
-            Bmp.CacheOption = BitmapCacheOption.OnLoad
-            Bmp.DecodePixelWidth = 440
-            Bmp.EndInit()
-            Img.Source = Bmp
-        Catch ex As Exception
-            Return BuildPlaceholder("[图片]", BackColorSub)
-        End Try
+        If Not IsImageUrl(Url) Then Return BuildPlaceholder("[图片]", BackColorSub)
         Dim Wrap As New Border With {
             .CornerRadius = New CornerRadius(6), .ClipToBounds = True,
-            .Margin = New Thickness(0, 2, 3, 3), .Child = Img
+            .Margin = New Thickness(0, 2, 3, 3), .Child = BuildPlaceholder("[图片]", BackColorSub),
+            .Cursor = Cursors.Hand, .ToolTip = "点击放大预览"
         }
-        '点击放大
-        AddHandler Img.MouseLeftButtonUp, Sub(s As Object, e As MouseButtonEventArgs)
-                                              e.Handled = True
-                                              OpenPreview(Url)
-                                          End Sub
+        AddHandler Wrap.MouseLeftButtonUp, Sub(s As Object, e As MouseButtonEventArgs)
+                                               e.Handled = True
+                                               OpenPreview(Url)
+                                           End Sub
         AttachImageMenu(Wrap, Url)
+        ApplyPreview(Wrap, Url, False)
         Return Wrap
     End Function
+
+    Private Async Sub ApplyPreview(Target As Border, Url As String, IsCard As Boolean)
+        '每个气泡都有独立的 Border，回收后的新消息不会收到旧图。
+        Dim Bmp = Await GetChatImage(Url, If(IsCard, 96, 440))
+        If Bmp Is Nothing Then Return
+        If IsCard Then
+            Target.Child = Nothing
+            Target.Background = New ImageBrush(Bmp) With {.Stretch = Stretch.UniformToFill}
+            Return
+        End If
+        Dim Follow = Target.IsLoaded AndAlso Not IsSelecting AndAlso IsNearBottom()
+        Dim Img As New Image With {
+            .MaxWidth = 220, .MaxHeight = 240, .Stretch = Stretch.Uniform,
+            .Margin = New Thickness(0, 2, 3, 3), .Source = Bmp
+        }
+        Target.Child = Img
+        If Follow Then PanChatScroll?.ScrollToEnd()
+    End Sub
 
     ''' <summary>给消息里的图片挂右键菜单：另存为 / 设置为背景 / 发送给 AI。</summary>
     Private Sub AttachImageMenu(Target As FrameworkElement, Url As String)
@@ -824,27 +787,11 @@ Public Class PageGroupInfo
             .Margin = New Thickness(0, 0, 10, 0), .ClipToBounds = True,
             .Background = New SolidColorBrush(Color2)
         }
-        If Preview <> "" Then
-            Try
-                Dim Bmp As New BitmapImage()
-                Bmp.BeginInit()
-                Bmp.UriSource = New Uri(Preview, UriKind.Absolute)
-                Bmp.CacheOption = BitmapCacheOption.OnLoad
-                Bmp.DecodePixelWidth = 96
-                Bmp.EndInit()
-                Thumb.Background = New ImageBrush(Bmp) With {.Stretch = Stretch.UniformToFill}
-            Catch ex As Exception
-                Thumb.Child = New TextBlock With {
-                    .Text = If(AppName = "", "卡", AppName.Substring(0, 1)), .FontSize = 20, .Foreground = Brushes.White,
-                    .HorizontalAlignment = HorizontalAlignment.Center, .VerticalAlignment = VerticalAlignment.Center
-                }
-            End Try
-        Else
-            Thumb.Child = New TextBlock With {
-                .Text = If(AppName = "", "卡", AppName.Substring(0, 1)), .FontSize = 20, .Foreground = Brushes.White,
-                .HorizontalAlignment = HorizontalAlignment.Center, .VerticalAlignment = VerticalAlignment.Center
-            }
-        End If
+        Thumb.Child = New TextBlock With {
+            .Text = If(AppName = "", "卡", AppName.Substring(0, 1)), .FontSize = 20, .Foreground = Brushes.White,
+            .HorizontalAlignment = HorizontalAlignment.Center, .VerticalAlignment = VerticalAlignment.Center
+        }
+        If IsImageUrl(Preview) Then ApplyPreview(Thumb, Preview, True)
         Grid.Children.Add(Thumb)
 
         '标题 + 描述

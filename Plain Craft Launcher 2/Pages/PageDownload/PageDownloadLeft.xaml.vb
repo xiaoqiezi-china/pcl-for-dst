@@ -134,7 +134,8 @@ Public Class PageDownloadLeft
                 FrmDownloadDataPack?.Content.RefreshResults()
                 ItemDataPack.Checked = True
             Case FormMain.PageSubType.DownloadBlueprint
-                If FrmDownloadBlueprint IsNot Nothing Then FrmDownloadBlueprint.RefreshPage()
+                ModCmsBlueprint.ClearCache()
+                FrmDownloadBlueprint?.Content.RefreshResults()
                 ItemBlueprint.Checked = True
             Case FormMain.PageSubType.DownloadStar
                 If FrmGroupStar IsNot Nothing Then FrmGroupStar.RefreshList()

@@ -14,6 +14,9 @@
         <StackPanel x:Name="PanAlways">
             <local:MySearchBox x:Name="TextSearchName" />
             <DockPanel Name="PanFilters" Margin="0,10,0,13">
+                <local:MyIconButton x:Name="BtnBlueprintSite" DockPanel.Dock="Right" Visibility="Collapsed"
+                                    Width="27" Height="27" Margin="6,0,0,10" VerticalAlignment="Top" ToolTip="打开 CMS 蓝图站"
+                                    Logo="M8,2H3Q1,2 1,4V17Q1,19 3,19H16Q18,19 18,17V12H16V17H3V4H8Z M11,1H19V9H17V4.4L8.7,12.7L7.3,11.3L15.6,3H11Z" />
                 <Grid x:Name="PanPack" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Top" Margin="8,0,0,0">
                     <local:MyDropShadow CornerRadius="6" ShadowRadius="3.5" Margin="-1.5,0,-1.5,-3"
                                         Color="{DynamicResource ColorObject1}" Opacity="0.033" IsHitTestVisible="False" />
@@ -26,6 +29,10 @@
                     </Border>
                 </Grid>
                 <Grid HorizontalAlignment="Left" ClipToBounds="True">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -43,7 +50,7 @@
                     <TextBlock Text="目标" Visibility="{Binding Visibility, ElementName=FilterTarget}" Margin="3,0,9,10"
                                Foreground="{DynamicResource ColorBrushGray4}" FontSize="12" VerticalAlignment="Center" />
                     <local:ResourceFilter x:Name="FilterTarget" Grid.Column="1" Title="安装到" Margin="0,0,9,10" />
-                    <TextBlock Grid.Column="2" Text="筛选" Visibility="{Binding Visibility, ElementName=FilterTarget}" Margin="20,0,9,10"
+                    <TextBlock x:Name="LabFilters" Grid.Column="2" Text="筛选" Visibility="{Binding Visibility, ElementName=FilterTarget}" Margin="20,0,9,10"
                                Foreground="{DynamicResource ColorBrushGray4}" FontSize="12" VerticalAlignment="Center" />
                     <local:ResourceFilter x:Name="FilterVersion" Grid.Column="3" Title="MC 版本">
                         <local:MyMenuItem Header="26.4.1" />
@@ -69,6 +76,11 @@
                     <local:ResourceFilter x:Name="FilterSource" Grid.Column="6" Title="来源" Margin="0,0,0,10" AllMeansAny="True">
                         <local:MyMenuItem Header="CurseForge" />
                         <local:MyMenuItem Header="Modrinth" />
+                    </local:ResourceFilter>
+                    <local:ResourceFilter x:Name="FilterSort" Grid.Column="6" Title="排序" Margin="0,0,0,10" Visibility="Collapsed" ToolTip="默认按下载量排序">
+                        <local:MyMenuItem Header="下载量优先" Tag="download" />
+                        <local:MyMenuItem Header="最新发布" Tag="time" />
+                        <local:MyMenuItem Header="产量优先" Tag="speed" />
                     </local:ResourceFilter>
                 </Grid>
             </DockPanel>

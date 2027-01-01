@@ -19,8 +19,8 @@ Public Module ModCmsBlueprint
 
     Public Class BlueprintQuery
         Public Keyword As String = ""
-        Public McVersionId As String = ""
-        Public LoaderId As String = ""
+        Public McVersionIds As String() = {}
+        Public LoaderIds As String() = {}
         Public FunctionId As String = ""
         Public Sort As String = "download"
         Public Order As String = "down"
@@ -159,6 +159,7 @@ Public Module ModCmsBlueprint
         End If
         Dim Obj As JObject = RequestJson(SiteBase & ApiPosts & PostId & "/")
         Dim Detail As BlueprintDetail = ParseDetail(Obj)
+        If Detail.Summary.Id <> PostId Then Throw New FormatException("蓝图详情与所选项目不符")
         SyncLock CacheLock
             DetailCache(PostId) = Detail
         End SyncLock
@@ -294,8 +295,13 @@ Public Module ModCmsBlueprint
         If Query Is Nothing Then Query = New BlueprintQuery
         Dim Params As New List(Of String)
         AddQueryParam(Params, "q", Query.Keyword)
-        AddQueryParam(Params, "mc_ver", Query.McVersionId)
-        AddQueryParam(Params, "loader", Query.LoaderId)
+        'CMS 的多选使用重复键，各维度内取并集，版本和加载器须在同一组合中匹配。
+        For Each Id In Query.McVersionIds
+            AddQueryParam(Params, "mc_ver", Id)
+        Next
+        For Each Id In Query.LoaderIds
+            AddQueryParam(Params, "loader", Id)
+        Next
         AddQueryParam(Params, "function", Query.FunctionId)
         AddQueryParam(Params, "sort", If(String.IsNullOrWhiteSpace(Query.Sort), "time", Query.Sort))
         AddQueryParam(Params, "order", If(String.IsNullOrWhiteSpace(Query.Order), "down", Query.Order))

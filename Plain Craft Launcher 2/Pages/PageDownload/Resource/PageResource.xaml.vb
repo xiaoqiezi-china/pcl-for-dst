@@ -43,8 +43,10 @@ Public Class PageResource
             _Type = Value
             PanPack.Visibility = (Value = ResourceTypes.ModPack).ToVisibility
             FilterTarget.Visibility = (Value <> ResourceTypes.ModPack).ToVisibility
-            FilterLoader.Visibility = (Value = ResourceTypes.Mod).ToVisibility
-            FilterSource.Visibility = (Value <> ResourceTypes.Map).ToVisibility
+            FilterLoader.Visibility = (Value = ResourceTypes.Mod OrElse Value = ResourceTypes.Blueprint).ToVisibility
+            FilterSource.Visibility = (Value <> ResourceTypes.Map AndAlso Value <> ResourceTypes.Blueprint).ToVisibility
+            FilterSort.Visibility = (Value = ResourceTypes.Blueprint).ToVisibility
+            BtnBlueprintSite.Visibility = FilterSort.Visibility
         End Set
     End Property
     Private _Type As ResourceTypes = -1
@@ -74,7 +76,9 @@ Public Class PageResource
         Static Initialized As Boolean
         Static LastSelected As McInstance
         If Not Initialized Then
-            If AllDrops IsNot Nothing AndAlso AllDrops.First > McVersion.VersionToDrop(CStr(FilterVersion.Options.First.Header)) Then
+            If PageType = ResourceTypes.Blueprint Then
+                PageDownloadBlueprint.InitFilters(Me)
+            ElseIf AllDrops IsNot Nothing AndAlso AllDrops.First > McVersion.VersionToDrop(CStr(FilterVersion.Options.First.Header)) Then
                 FilterVersion.Options.Insert(0, New MyMenuItem With {.Header = McVersion.DropToVersion(AllDrops.First)})
             End If
             DefaultVersions = FilterVersion.Options.ToArray()
@@ -112,6 +116,10 @@ Public Class PageResource
     End Sub
 
     Private Function LoaderInput() As ResourceSearcher.SearchRequest
+        If PageType = ResourceTypes.Blueprint Then
+            Return New ResourceSearcher.SearchRequest(PageType, Storage, (Page + 1) * PAGE_SIZE) With {
+                .Blueprint = PageDownloadBlueprint.GetQuery(Me, Page + 1)}
+        End If
         If Target IsNot Nothing AndAlso Mods Is Nothing AndAlso Scan?.State >= LoadState.Failed Then RefreshMods()
         Dim Sources = FilterSource.Selected.Join(",")
         Return New ResourceSearcher.SearchRequest(PageType, Storage, (Page + 1) * PAGE_SIZE) With {
@@ -141,8 +149,11 @@ Public Class PageResource
                 Logger.Warn(ex, "加载版本图标失败")
                 FilterTarget.Icon = New MyBitmap(PathImage & "Blocks/RedstoneBlock.png")
             End Try
-            PinVersion(Instance.Version.VanillaName)
-            If PageType = ResourceTypes.Mod Then
+            '蓝图站只接受已有版本的数字 ID。目标不受支持时仍允许浏览、手动筛选。
+            If PageType <> ResourceTypes.Blueprint OrElse DefaultVersions.Any(Function(o) CStr(o.Header) = Instance.Version.VanillaName) Then
+                PinVersion(Instance.Version.VanillaName)
+            End If
+            If PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.Blueprint Then
                 Dim Loaders = Instance.Version.ModLoaders.Flags.Select(Function(l) l.ToString)
                 For Each Item In FilterLoader.Options
                     Item.IsChecked = Loaders.Contains(CStr(Item.Header))
@@ -212,6 +223,7 @@ Public Class PageResource
     Private Const PAGE_SIZE = ResourceSearcher.RESULT_PAGE_SIZE
 
     Public Sub RefreshResults()
+        SearchTimer.Stop()
         Storage = New ResourceSearcher.SearchResult
         Page = 0
         CType(Parent, MyPageRight).PageLoaderRestart()
@@ -220,10 +232,10 @@ Public Class PageResource
     '结果 UI 化
     Private Sub Load_OnFinish()
         Try
-            Logger.Info($"开始可视化{TypeNameSpaced}列表，已储藏 {Storage.Results.Count} 个结果，当前在第 {Page + 1} 页")
+            Dim Blueprints = Storage.Blueprints
             '列表项
             PanProjects.Children.Clear()
-            Dim HasResults = Storage.Results.Any
+            Dim HasResults = If(Blueprints Is Nothing, Storage.Results.Any, Blueprints.Results.Any)
             PanResults.Visibility = HasResults.ToVisibility
             CardEmpty.Visibility = (Not HasResults).ToVisibility
             If Not HasResults Then
@@ -232,39 +244,54 @@ Public Class PageResource
                 ScrollToTop()
                 Return
             End If
-            '下一批结果可能在筛选和去重后全部被排除，留在最后一个有内容的页面
-            Page = Math.Min(Page, Math.Max(0, Storage.Results.Count - 1) \ PAGE_SIZE)
-            Dim Rows = Storage.Results.Select(Function(p) (Project:=p, Titles:=p.GetControlTitle(True))).ToList
-            Dim Sources = Rows.ToLookup(Function(r) r.Titles.Title.Trim, Function(r) r.Project.Platform, StringComparer.OrdinalIgnoreCase)
-            For Each Row In Rows.Skip(Page * PAGE_SIZE).Take(PAGE_SIZE)
-                Dim Result = Row.Project
-                Dim DisplayTags = If(Sources(Row.Titles.Title.Trim).Any(Function(s) s <> Result.Platform),
-                                     Result.Tags.Append(Result.Platform.ToString), Result.Tags)
-                PanProjects.Children.Add(Result.ToResourceItem(
-                    ShowMcVersionDesc:=Loader.Input.GameVersion Is Nothing,
-                    ShowLoaderDesc:=Not Loader.Input.ModLoaders.Flags.IsSingle AndAlso (PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.ModPack),
-                    ProjectModLoaders:=Storage.ProjectModLoaders.GetOrDefault(Result.Id, Result.ModLoaders), Page:=Me,
-                    Titles:=Row.Titles, DisplayTags:=DisplayTags))
-            Next
-            '页码
-            Dim HasMore = Storage.CurseForgeOffset < Storage.CurseForgeTotal OrElse Storage.ModrinthOffset < Storage.ModrinthTotal
-            CardPages.Visibility = (Storage.Results.Count > PAGE_SIZE OrElse HasMore).ToVisibility
-            LabPage.Text = Page + 1
-            BtnPageFirst.IsEnabled = Page > 1
-            BtnPageFirst.Opacity = If(Page > 1, 1, 0.2)
-            BtnPageLeft.IsEnabled = Page > 0
-            BtnPageLeft.Opacity = If(Page > 0, 1, 0.2)
-            Dim IsRightEnabled = Storage.Results.Count > PAGE_SIZE * (Page + 1) OrElse HasMore '直接读取 IsEnabled 可能不准确（#3319）
-            BtnPageRight.IsEnabled = IsRightEnabled
-            BtnPageRight.Opacity = If(IsRightEnabled, 1, 0.2)
-            '错误信息
+            If Blueprints IsNot Nothing Then
+                Page = Blueprints.Page - 1
+                Dim Query = Loader.Input.Blueprint
+                For Each Post In Blueprints.Results
+                    PanProjects.Children.Add(New MyVirtualizingElement(Of MyResourceItem)(
+                        Function() PageDownloadBlueprint.BuildItem(Post, Me, Query)) With {.Height = 68})
+                Next
+                ShowPagination(Blueprints.Page < Blueprints.Pages)
+            Else
+                ShowProjects()
+            End If
             HintError.Visibility = (Storage.ErrorMessage IsNot Nothing).ToVisibility
             If Storage.ErrorMessage IsNot Nothing Then HintError.Text = Storage.ErrorMessage
-            '强制返回顶部
             ScrollToTop()
         Catch ex As Exception
             Logger.Error(ex, $"可视化{TypeNameSpaced}列表出错")
         End Try
+    End Sub
+
+    Private Sub ShowProjects()
+        Logger.Info($"开始可视化{TypeNameSpaced}列表，已储藏 {Storage.Results.Count} 个结果，当前在第 {Page + 1} 页")
+        '下一批结果可能在筛选和去重后全部被排除，留在最后一个有内容的页面
+        Page = Math.Min(Page, Math.Max(0, Storage.Results.Count - 1) \ PAGE_SIZE)
+        Dim Rows = Storage.Results.Select(Function(p) (Project:=p, Titles:=p.GetControlTitle(True))).ToList
+        Dim Sources = Rows.ToLookup(Function(r) r.Titles.Title.Trim, Function(r) r.Project.Platform, StringComparer.OrdinalIgnoreCase)
+        For Each Row In Rows.Skip(Page * PAGE_SIZE).Take(PAGE_SIZE)
+            Dim Result = Row.Project
+            Dim DisplayTags = If(Sources(Row.Titles.Title.Trim).Any(Function(s) s <> Result.Platform),
+                                 Result.Tags.Append(Result.Platform.ToString), Result.Tags)
+            PanProjects.Children.Add(Result.ToResourceItem(
+                ShowMcVersionDesc:=Loader.Input.GameVersion Is Nothing,
+                ShowLoaderDesc:=Not Loader.Input.ModLoaders.Flags.IsSingle AndAlso (PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.ModPack),
+                ProjectModLoaders:=Storage.ProjectModLoaders.GetOrDefault(Result.Id, Result.ModLoaders), Page:=Me,
+                Titles:=Row.Titles, DisplayTags:=DisplayTags))
+        Next
+        Dim HasMore = Storage.CurseForgeOffset < Storage.CurseForgeTotal OrElse Storage.ModrinthOffset < Storage.ModrinthTotal
+        ShowPagination(Storage.Results.Count > PAGE_SIZE * (Page + 1) OrElse HasMore)
+    End Sub
+
+    Private Sub ShowPagination(IsRightEnabled As Boolean)
+        CardPages.Visibility = (Page > 0 OrElse IsRightEnabled).ToVisibility
+        LabPage.Text = Page + 1
+        BtnPageFirst.IsEnabled = Page > 1
+        BtnPageFirst.Opacity = If(Page > 1, 1, 0.2)
+        BtnPageLeft.IsEnabled = Page > 0
+        BtnPageLeft.Opacity = If(Page > 0, 1, 0.2)
+        BtnPageRight.IsEnabled = IsRightEnabled
+        BtnPageRight.Opacity = If(IsRightEnabled, 1, 0.2)
     End Sub
 
     '自动重试
@@ -305,7 +332,7 @@ Public Class PageResource
         e.Handled = True
         Search()
     End Sub
-    Private Sub ClearFilter(Group As ResourceFilter) Handles FilterVersion.ClearRequested, FilterLoader.ClearRequested, FilterTag.ClearRequested, FilterSource.ClearRequested
+    Private Sub ClearFilter(Group As ResourceFilter) Handles FilterVersion.ClearRequested, FilterLoader.ClearRequested, FilterTag.ClearRequested, FilterSource.ClearRequested, FilterSort.ClearRequested
         Group.ClearSelection()
         StartNewSearch(Group)
     End Sub
@@ -339,10 +366,11 @@ Public Class PageResource
         FilterLoader.Refresh()
         FilterTag.Refresh()
         FilterSource.Refresh()
+        If PageType = ResourceTypes.Blueprint Then FilterSort.Refresh()
     End Sub
 
-    Private Sub OpenFilter(Group As ResourceFilter) Handles FilterVersion.Click, FilterLoader.Click, FilterTag.Click, FilterSource.Click
-        PanVersionInput.Visibility = (Group Is FilterVersion).ToVisibility
+    Private Sub OpenFilter(Group As ResourceFilter) Handles FilterVersion.Click, FilterLoader.Click, FilterTag.Click, FilterSource.Click, FilterSort.Click
+        PanVersionInput.Visibility = (Group Is FilterVersion AndAlso PageType <> ResourceTypes.Blueprint).ToVisibility
         PanFilterMenu.Width = If(Group Is FilterVersion, 187, If(Group Is FilterTag, 166, 142))
         TextVersion.Text = ""
         PanOptions.DataContext = Group
@@ -355,7 +383,14 @@ Public Class PageResource
         Group.SetMenuOpen(True)
     End Sub
     Private Sub OptionClick(sender As Object, e As RoutedEventArgs)
-        StartNewSearch(DirectCast(PanOptions.DataContext, ResourceFilter))
+        Dim Group = DirectCast(PanOptions.DataContext, ResourceFilter)
+        If PageType = ResourceTypes.Blueprint AndAlso (Group Is FilterTag OrElse Group Is FilterSort) Then
+            For Each OptionItem In Group.Options
+                If OptionItem IsNot e.OriginalSource Then OptionItem.IsChecked = False
+            Next
+            PopupFilter.IsOpen = False
+        End If
+        StartNewSearch(Group)
     End Sub
     Private Sub FilterClosing() Handles PanFilterMenu.Closing
         Dim Group = DirectCast(PanOptions.DataContext, ResourceFilter)
@@ -411,6 +446,10 @@ Public Class PageResource
         ModpackInstall()
     End Sub
 
+    Private Sub OpenBlueprintSite() Handles BtnBlueprintSite.Click
+        OpenWebsite(ModCmsBlueprint.SiteTreeUrl)
+    End Sub
+
 #Region "资源安装"
 
     Private Mods As List(Of LocalResourceFile)
@@ -462,10 +501,10 @@ Public Class PageResource
     Public Sub RefreshAction(Row As MyResourceItem)
         Dim CanInstall = If(PageType = ResourceTypes.ModPack, CanDownloadMc, Target IsNot Nothing AndAlso PageType <> ResourceTypes.DataPack)
         Dim ActionName = If(CanInstall, "安装", "下载")
-        Dim Project = DirectCast(Row.Tag, ResourceProject)
-        Dim Local = ResourceInstall.FindLocal(Mods, Project)
+        Dim Project = TryCast(Row.Tag, ResourceProject)
+        Dim Local = If(Project Is Nothing, Nothing, ResourceInstall.FindLocal(Mods, Project))
         Dim Folder = Target?.PathIndie
-        Dim Key = Project.InstallKey
+        Dim Key = GetInstallKey(Row)
         Dim Preparing = Choosing.Contains((Folder, Key))
         Dim Busy = Preparing OrElse Running.Values.Any(Function(t) PathUtils.IsSame(t.Folder, Folder) AndAlso t.Projects.Contains(Key))
         Dim CanUpdate = Not Busy AndAlso Local IsNot Nothing AndAlso Local.IsEnabled AndAlso Local.HasUpdateFor(Target)
@@ -500,12 +539,18 @@ Public Class PageResource
         End If
     End Sub
 
+    Private Shared Function GetInstallKey(Row As MyResourceItem) As String
+        If TypeOf Row.Tag Is BlueprintSummary Then Return "cms:" & DirectCast(Row.Tag, BlueprintSummary).Id
+        Return DirectCast(Row.Tag, ResourceProject).InstallKey
+    End Function
+
     Private Async Function ChooseFiles(Row As MyResourceItem, Instance As McInstance, LocalMods As List(Of LocalResourceFile), Local As LocalResourceFile) As Task(Of ResourceInstall)
         Dim Request = Row.Request
         Dim Project = DirectCast(Row.Tag, ResourceProject)
         Dim PreferCurrent = Local IsNot Nothing AndAlso Not Local.HasUpdateFor(Instance)
         Dim IsModPack = Request.Type = ResourceTypes.ModPack
-        Dim Direct = IsModPack OrElse (Not PreferCurrent AndAlso Request.GameVersion IsNot Nothing AndAlso
+        '已安装的 Mod 即使有更新，也要允许从版本列表选择卸载。
+        Dim Direct = IsModPack OrElse (Local Is Nothing AndAlso Request.GameVersion IsNot Nothing AndAlso
             (Request.Type <> ResourceTypes.Mod OrElse Request.ModLoaders.Flags.IsSingle))
         Dim Prepare As New LoaderTask(Of Integer, (Main As ResourceChoice, Plan As ResourceInstall))("获取资源版本列表",
         Sub(Task)
@@ -538,6 +583,10 @@ Public Class PageResource
         End Sub)
         If Not Result.HasValue Then
             Prepare.Cancel()
+        ElseIf Result.Value = ResourcePicker.UninstallResult Then
+            If Request.Type = ResourceTypes.Mod AndAlso Instance IsNot Nothing AndAlso Local IsNot Nothing Then
+                Await UninstallMod(Instance, Project, Local)
+            End If
         ElseIf Result.Value = 0 Then
             If Prepare.State = LoadState.Failed Then Throw Prepare.Error
             Hint("没有符合当前筛选条件的文件，请在详情页手动选择。")
@@ -548,7 +597,53 @@ Public Class PageResource
         Return Nothing
     End Function
 
-    Private Shared Sub CheckTarget(Instance As McInstance, Folder As String)
+    Private Async Function UninstallMod(Instance As McInstance, Project As ResourceProject, Local As LocalResourceFile) As Task
+        Dim Folder = Instance.PathIndie
+        Dim ModsFolder = Folder & "mods\"
+        Dim FilePath = Local.File.FullName
+        Dim Key = Project.InstallKey
+        Dim Title = Project.GetControlTitle(True).Title
+        Dim Warning = $"确定从「{Instance.Name}」卸载 {Title} 吗？{vbCrLf}{vbCrLf}" &
+                      $"将移到回收站：{Local.File.Name}{vbCrLf}不会删除配置或其他 Mod。依赖此 Mod 的内容可能无法正常运行。"
+        If MyMsgBox(Warning, "卸载 Mod", "卸载", "取消", IsWarn:=True) <> 1 Then Return
+        Try
+            CheckTarget(Instance, Folder)
+            If Target IsNot Instance OrElse ResourceInstall.FindLocal(Mods, Project) IsNot Local OrElse
+               Not PathUtils.IsParentOf(ModsFolder, FilePath) Then
+                Throw New IOException("目标版本或本地 Mod 已变化，请刷新后重试。")
+            End If
+            If McInstanceLock.IsLocked(Instance) OrElse PageInstanceMod.UpdatingInstanceModFolders.Contains(ModsFolder) OrElse
+               Refreshing.Contains(Key) OrElse Running.Values.Any(Function(t) PathUtils.IsSame(t.Folder, Folder) AndAlso t.Projects.Contains(Key)) Then
+                Throw New IOException("该 Mod 或版本正在被其他任务修改，请稍后重试。")
+            End If
+            '外层 Choosing 在整个卸载期间保留。同名文件已被换掉时，不要删除新文件。
+            Await Task.Run(Sub() RecycleInstalledMod(Local))
+            If Target Is Instance AndAlso Mods IsNot Nothing Then Mods.Remove(Local)
+            Hint($"已卸载 {Title}", HintType.Green)
+        Catch ex As OperationCanceledException
+            Hint("已取消卸载", HintType.Blue)
+        Catch ex As Exception
+            Logger.Error(ex, $"卸载 {Title} 失败", LogBehavior.Toast)
+        Finally
+            RefreshInstalled(Folder, {Key}, True)
+        End Try
+    End Function
+
+    Private Shared Sub RecycleInstalledMod(Local As LocalResourceFile)
+        Dim FilePath = Local.File.FullName
+        If Not FileUtils.Exists(FilePath) Then Throw New FileNotFoundException("本地 Mod 已不存在，请刷新后重试。", FilePath)
+        If Not String.Equals(Local.ModrinthHash, CryptographyUtils.ComputeFileHash(FilePath, CryptographyUtils.HashMethod.Sha1),
+                             StringComparison.OrdinalIgnoreCase) Then
+            Throw New IOException("该文件已被替换，请刷新后重试。")
+        End If
+        'FileUtils.Delete 在回收失败时会改为永久删除，此处只请求系统回收，不做永久删除重试。
+        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(PathUtils.RemoveExtendedPrefix(FilePath),
+            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin,
+            Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException)
+        If FileUtils.Exists(FilePath) Then Throw New IOException("文件未移除，请关闭占用它的程序后重试。")
+    End Sub
+
+    Friend Shared Sub CheckTarget(Instance As McInstance, Folder As String)
         If Instance Is Nothing Then Return
         Try
             Instance.GetJsonPath() '找不到可用的版本 JSON 时会抛出异常
@@ -561,17 +656,28 @@ Public Class PageResource
 
     Public Async Sub InstallResource(Row As MyResourceItem)
         If Not Row.BtnAction.IsEnabled Then Return
-        Dim Project = DirectCast(Row.Tag, ResourceProject)
         Dim Instance = Target
         Dim LocalMods = Mods
-        Dim Local = ResourceInstall.FindLocal(LocalMods, Project)
+        Dim Project = TryCast(Row.Tag, ResourceProject)
+        Dim Local = If(Project Is Nothing, Nothing, ResourceInstall.FindLocal(LocalMods, Project))
         Dim Enabling = Local IsNot Nothing AndAlso Not Local.IsEnabled
         Dim Enabled As LocalResourceFile = Nothing
         Dim Folder = Instance?.PathIndie
-        Dim Key = (Folder, Project.InstallKey)
+        Dim Key = (Folder, ProjectKey:=GetInstallKey(Row))
         '同一目录的同一项目只允许同时选择一次
         If Not Choosing.Add(Key) Then Return
         Try
+            If PageType = ResourceTypes.Blueprint Then
+                RefreshAction(Row)
+                Dim Post = DirectCast(Row.Tag, BlueprintSummary)
+                Dim Detail = Await Task.Run(Function() FetchDetail(Post.Id))
+                If Not IsLoaded OrElse Target IsNot Instance OrElse Not Row.IsLoaded Then Return
+                Dim File = PageDownloadBlueprintDetail.ChooseAttachment(Detail)
+                If File Is Nothing OrElse Target IsNot Instance Then Return
+                Dim Download = PageDownloadBlueprintDetail.DownloadBlueprint(File, Instance, Folder)
+                If Download IsNot Nothing Then Track(Download, Folder, {Key.ProjectKey})
+                Return
+            End If
             If Enabling AndAlso MyMsgBox($"是否启用【{Project.GetControlTitle(True).Title}】Mod？", "启用确认", "启用", "取消") <> 1 Then
                 Enabling = False '取消时无需重新扫描 Mod
                 Return
@@ -700,17 +806,7 @@ Public Class PageResource
             End If
             Moves.Add(Entry)
         Next
-        Dim Files = Moves.Select(Function(m) m.Download).Where(Function(f) f IsNot Nothing).ToList
-        Dim Steps As New List(Of LoaderBase)
-        If Files.Any Then Steps.Add(New LoaderDownload("下载文件", Files) With {.ProgressWeight = 6})
-        Steps.Add(New LoaderTask(Of Integer, Integer)("安装文件",
-        Sub(l)
-            CheckTarget(Instance, Folder)
-            Dim Cancel = l.Parent.CreateCancellationToken()
-            SyncLock Moves
-                ResourceTransfer.Apply(Moves, Cancel)
-            End SyncLock
-        End Sub))
+        Dim Steps = TransferSteps(Moves, Instance, Folder)
         Dim Download As New LoaderCombo(Of Integer)($"{TypeNameSpaced}下载：{Main.Project.TranslatedName} ", Steps)
         AddHandler Download.OnStateChangedUi,
         Sub(l, State, Previous)
@@ -728,6 +824,21 @@ Public Class PageResource
         FrmMain.BtnExtraDownload.ShowRefresh()
         FrmMain.BtnExtraDownload.Ribble()
     End Sub
+
+    Friend Shared Function TransferSteps(Moves As List(Of ResourceTransfer), Instance As McInstance, Folder As String) As List(Of LoaderBase)
+        Dim Files = Moves.Select(Function(m) m.Download).Where(Function(f) f IsNot Nothing).ToList
+        Dim Steps As New List(Of LoaderBase)
+        If Files.Any Then Steps.Add(New LoaderDownload("下载文件", Files) With {.ProgressWeight = 6})
+        Steps.Add(New LoaderTask(Of Integer, Integer)("安装文件",
+        Sub(l)
+            CheckTarget(Instance, Folder)
+            Dim Cancel = l.Parent.CreateCancellationToken()
+            SyncLock Moves
+                ResourceTransfer.Apply(Moves, Cancel)
+            End SyncLock
+        End Sub))
+        Return Steps
+    End Function
 
 #End Region
 

@@ -69,6 +69,7 @@ Public Class ResourceSearcher
         ''' 允许的来源。
         ''' </summary>
         Public Sources As ResourcePlatforms = ResourcePlatforms.Any
+        Public Blueprint As BlueprintQuery
         Public Sub New(Type As ResourceTypes, Storage As SearchResult, TargetResultCount As Integer)
             Me.Type = Type
             Me.Storage = Storage
@@ -127,6 +128,10 @@ Public Class ResourceSearcher
         '相同判断
         Public Overrides Function Equals(obj As Object) As Boolean
             Dim request = TryCast(obj, SearchRequest)
+            If Type = ResourceTypes.Blueprint Then
+                Return request IsNot Nothing AndAlso request.Type = Type AndAlso
+                    BuildSearchUrl(Blueprint) = BuildSearchUrl(request.Blueprint)
+            End If
             Return request IsNot Nothing AndAlso
                 Type = request.Type AndAlso TargetResultCount = request.TargetResultCount AndAlso
                 Tags.SequenceEqual(request.Tags) AndAlso ModLoaders = request.ModLoaders AndAlso Sources = request.Sources AndAlso
@@ -139,6 +144,7 @@ Public Class ResourceSearcher
             Return Not left = right
         End Operator
         Public Overrides Function GetHashCode() As Integer
+            If Type = ResourceTypes.Blueprint Then Return BuildSearchUrl(Blueprint).GetHashCode()
             Return (Type, Tags.Join(","), ModLoaders, GameVersions.Join(","), SearchText, Sources, TargetResultCount).GetHashCode()
         End Function
 
@@ -162,6 +168,7 @@ Public Class ResourceSearcher
         ''' 可供展示的所有工程的列表。
         ''' </summary>
         Public Results As New List(Of ResourceProject)
+        Public Blueprints As BlueprintSearchResult
         ''' <summary>
         ''' 在本次搜索筛选后，各个 Project 实际支持的加载器。
         ''' <para/>键为 <see cref="ResourceProject.Id"/>。
@@ -183,6 +190,16 @@ Public Class ResourceSearcher
     Private Shared Sub Run(Task As LoaderTask(Of SearchRequest, Integer))
         Dim Request As SearchRequest = Task.Input
         If Task.IsCanceled Then Throw New OperationCanceledException '快速切换条件时，旧线程可能刚启动就读到了新请求
+        If Request.Type = ResourceTypes.Blueprint Then
+            'CMS 按页返回并自行缓存，不使用双平台的累计偏移量和本地去重。
+            Try
+                Dim Result = SearchPosts(Request.Blueprint, Task.IsForceRestarting)
+                If Not Task.IsCanceled Then Request.Storage.Blueprints = Result
+            Catch ex As Exception When Not ex.IsCanceled
+                Throw New IOException(ModCmsBlueprint.FormatError(ex), ex)
+            End Try
+            Return
+        End If
         Dim IsLegacyForge = Request.ModLoaders = ModLoaders.Forge AndAlso Request.GameVersion IsNot Nothing AndAlso
             McVersion.VersionToDrop(Request.GameVersion) < 140 '1.14 之前的 Forge 文件可能没有标注加载器，只放宽搜索条件，保留安装时所需的原始选择
         If IsLegacyForge Then Request = Request.WithoutLoaderFilter()

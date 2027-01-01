@@ -4,6 +4,10 @@ Public Class ResourcePicker
     Private ReadOnly ReviewTitle As String = "下载确认"
     Private ReadOnly Mods As List(Of LocalResourceFile)
     Private ReadOnly SkipButton As New MyButton With {.Text = "不下载", .UseLayoutRounding = True, .HorizontalAlignment = HorizontalAlignment.Left, .Margin = New Thickness(7, 0, 0, 0)}
+    Friend Const UninstallResult As Integer = 2
+    Private ReadOnly UninstallButton As New MyButton With {
+        .Text = "卸载", .ColorType = MyButton.ColorState.Red, .Visibility = Visibility.Collapsed,
+        .UseLayoutRounding = True, .Margin = New Thickness(12, 0, 0, 0)}
     Private Editing As ResourceChoice
     Private Returning As Boolean
     Private Revision As Integer
@@ -27,6 +31,15 @@ Public Class ResourcePicker
         SetRow(SkipButton, 4)
         Box.PanMain.Children.Add(SkipButton)
         AddHandler SkipButton.Click, Sub() Resolve(Skip:=True)
+        UninstallButton.Padding = Box.Btn2.Padding
+        UninstallButton.TextPadding = Box.Btn2.TextPadding
+        Box.PanBtn.Children.Insert(0, UninstallButton)
+        AddHandler UninstallButton.Click,
+            Sub()
+                If Not UninstallButton.IsVisible Then Return
+                Revision += 1 '丢弃仍在解析的版本和前置
+                Box.Finish(UninstallResult)
+            End Sub
         If Target IsNot Nothing Then ReviewTitle = "安装确认"
         AddHandler Box.Unloaded, Sub() Revision += 1
 
@@ -67,6 +80,8 @@ Public Class ResourcePicker
         PanPicker.Visibility = Visibility.Visible
         Box.LabTitle.Text = If(Dependency, "选择版本：" & Item.Project.GetControlTitle(True).Title, MainTitle)
         SkipButton.Visibility = Dependency.ToVisibility
+        UninstallButton.Visibility = (Not Dependency AndAlso Mods IsNot Nothing AndAlso Item.Local IsNot Nothing).ToVisibility
+        If UninstallButton.Visibility = Visibility.Visible Then UninstallButton.ToolTip = "卸载当前安装的 " & Item.Local.File.Name
         Box.Btn2.Text = If(Returning, "返回", "取消")
         Box.GoBack = If(Returning, Sub() ShowReview(), Nothing)
         If Returning Then Box.Confirm = Sub() Resolve()
@@ -211,6 +226,7 @@ Public Class ResourcePicker
         Box.Btn1.IsEnabled = Plan.Items.Any(Function(c) c.Changed)
         Box.Btn2.Text = "取消"
         SkipButton.Visibility = Visibility.Collapsed
+        UninstallButton.Visibility = Visibility.Collapsed
         PanPicker.Visibility = Visibility.Collapsed
         PanConfirm.Visibility = Visibility.Visible
         PanReview.Children.Clear()

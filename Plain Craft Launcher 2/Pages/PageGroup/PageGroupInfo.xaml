@@ -54,14 +54,21 @@
                     </Grid>
                 </Grid>
 
-                <!-- 卡片内部独立滚动区：用虚拟化面板，只有可见的消息才真正创建控件 -->
-                <local:MyScrollViewer x:Name="PanChatScroll" Grid.Row="1" Margin="0,0,0,0"
-                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                              CanContentScroll="True" ScrollChanged="PanChatScroll_ScrollChanged">
-                    <ItemsControl x:Name="PanChat" Margin="10,4,16,14"
+                <!-- ItemsPresenter 必须直接交给滚动容器，否则虚拟化面板会收到无限高度。 -->
+                    <ItemsControl x:Name="PanChat" Grid.Row="1"
                                   VirtualizingStackPanel.IsVirtualizing="True"
                                   VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.CacheLength="1,1" VirtualizingPanel.CacheLengthUnit="Item"
                                   VirtualizingPanel.ScrollUnit="Pixel">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <local:MyScrollViewer x:Name="PanChatScroll" Margin="0,4,0,14" Padding="10,0,16,0"
+                                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                      CanContentScroll="True">
+                                    <ItemsPresenter />
+                                </local:MyScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <VirtualizingStackPanel />
@@ -132,7 +139,6 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </local:MyScrollViewer>
 
             </Grid>
         </local:MyCard>

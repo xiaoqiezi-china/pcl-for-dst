@@ -49,8 +49,8 @@ Module CmsBlueprintTests
     Private Sub TestQueryUrl()
         Dim Url As String = ModCmsBlueprint.BuildSearchUrl(New ModCmsBlueprint.BlueprintQuery With {
             .Keyword = "刷铁机",
-            .McVersionId = "1",
-            .LoaderId = "9",
+            .McVersionIds = {"1", "78"},
+            .LoaderIds = {"9", "81"},
             .FunctionId = "8",
             .Sort = "download",
             .Order = "down",
@@ -59,7 +59,9 @@ Module CmsBlueprintTests
         })
         Check(Url.StartsWith(ModCmsBlueprint.SiteBase & "/api/v1/posts/?"), "搜索地址前缀正确")
         Check(Url.Contains("q=%E5%88%B7%E9%93%81%E6%9C%BA"), "关键词已 URL 编码")
-        Check(Url.Contains("mc_ver=1") AndAlso Url.Contains("loader=9") AndAlso Url.Contains("function=8"), "版本/加载器/分类参数正确")
+        Check(Url.Contains("mc_ver=1&mc_ver=78&loader=9&loader=81&function=8"), "多选版本和加载器使用重复键，分类单选")
+        Dim DefaultUrl = ModCmsBlueprint.BuildSearchUrl(New ModCmsBlueprint.BlueprintQuery)
+        Check(Not DefaultUrl.Contains("mc_ver=") AndAlso Not DefaultUrl.Contains("loader=") AndAlso Not DefaultUrl.Contains("function="), "清空筛选后不限版本、加载器和分类")
         Check(Url.Contains("sort=download") AndAlso Url.Contains("order=down"), "排序参数正确")
         Check(Url.Contains("page=2") AndAlso Url.Contains("page_size=20"), "分页参数正确")
     End Sub
@@ -113,6 +115,12 @@ Module CmsBlueprintTests
         Check(File.BlockCount = 26514 AndAlso File.Dimensions.Count = 3, "附件解析摘要正确")
         Check(File.Materials.Count = 2 AndAlso File.Materials(0).Id = "create:shaft" AndAlso File.Materials(0).Count = 64, "材料按数量降序")
         Check(File.DownloadUrl.EndsWith("/api/v1/blueprints/2240/download/"), "下载地址正确")
+        Try
+            ModCmsBlueprint.FetchDetail(1504, Force:=True)
+            Check(False, "拒绝与所选项目不符的附件")
+        Catch ex As FormatException
+            Check(True, "拒绝与所选项目不符的附件")
+        End Try
     End Sub
 
     Private Sub TestSummarySnapshot()

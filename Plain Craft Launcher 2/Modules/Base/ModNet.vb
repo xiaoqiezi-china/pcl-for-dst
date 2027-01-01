@@ -263,6 +263,11 @@ Retry:
 
 #Region "基础请求引擎"
 
+    ''' <summary>在工作线程读取有大小上限的图片，供内存解码使用。</summary>
+    Friend Function NetGetImageBytes(Url As String, MaxBytes As Integer) As Byte()
+        Return SendRequest(Url, HttpMethod.Get, SimulateBrowserHeaders:=True, Timeout:=12000, MaxBytes:=MaxBytes)
+    End Function
+
     '基础请求函数
     Private Function SendRequest(Url As String, Method As HttpMethod,
             Optional Content As Object = Nothing, Optional Headers As Dictionary(Of String, String) = Nothing,

@@ -10,20 +10,25 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="1*" />
             </Grid.RowDefinitions>
-            <local:MyCard x:Name="CardIntro" Margin="0,0,0,15" UseAnimation="False">
-                <StackPanel x:Name="PanIntro" Margin="22,18,22,19" />
+            <local:MyCard x:Name="CardIntro" Margin="0,0,0,25">
+                <StackPanel x:Name="PanIntro" Margin="22,18,22,19">
+                    <WrapPanel Margin="0,0,-20,-8">
+                        <local:MyButton x:Name="BtnIntroWeb" Text="转到 CMS 蓝图站" MinWidth="140" Height="35" Margin="0,0,20,8" Padding="13,0" ColorType="Highlight" />
+                        <local:MyButton x:Name="BtnIntroCopy" Text="复制名称" MinWidth="140" Height="35" Margin="0,0,20,8" Padding="13,0" />
+                        <local:MyButton x:Name="BtnRefresh" Text="刷新" MinWidth="140" Height="35" Margin="0,0,20,8" Padding="13,0" />
+                    </WrapPanel>
+                </StackPanel>
             </local:MyCard>
             <StackPanel Grid.Row="1" x:Name="PanMain">
-                <local:MyHint x:Name="HintError" HasBorder="True" Theme="Yellow" Margin="0,0,0,15" Visibility="Collapsed" />
-                <local:MyCard x:Name="CardInfo" Title="蓝图信息" Margin="0,0,0,15" UseAnimation="False" Visibility="Collapsed">
+                <local:MyCard x:Name="CardInfo" Title="蓝图信息" Margin="0,0,0,15" UseAnimation="False">
                     <StackPanel x:Name="PanInfo" Margin="25,40,25,20" />
                 </local:MyCard>
-                <local:MyCard x:Name="CardFiles" Title="蓝图文件" UseAnimation="False" Visibility="Collapsed">
-                    <StackPanel x:Name="PanFiles" Margin="25,40,25,20" />
+                <local:MyCard x:Name="CardFiles" Title="蓝图文件" Margin="0,0,0,15" UseAnimation="False">
+                    <StackPanel x:Name="PanFiles" Margin="11,36,11,11" />
                 </local:MyCard>
             </StackPanel>
             <local:MyCard Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" x:Name="PanLoad"
-                          UseAnimation="False" Margin="40,50">
+                          UseAnimation="False" Margin="0,0,0,8" SnapsToDevicePixels="True">
                 <local:MyLoading x:Name="Load" Text="正在获取蓝图详情" Margin="20,20,20,17"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
             </local:MyCard>
