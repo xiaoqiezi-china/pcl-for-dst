@@ -223,9 +223,10 @@ Public Class PageResource
     Private Const PAGE_SIZE = ResourceSearcher.RESULT_PAGE_SIZE
 
     Public Sub RefreshResults()
+        '蓝图站按页取数，刷新时保留页码；尚未提交的新搜索仍从首页开始。
+        If PageType <> ResourceTypes.Blueprint OrElse SearchTimer.IsEnabled OrElse Composing Then Page = 0
         SearchTimer.Stop()
         Storage = New ResourceSearcher.SearchResult
-        Page = 0
         CType(Parent, MyPageRight).PageLoaderRestart()
     End Sub
 

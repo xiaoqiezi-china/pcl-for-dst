@@ -554,7 +554,7 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ContextMenu">
-                            <Grid Opacity="{Binding MainWindow.Opacity, Source={x:Static Application.Current}, FallbackValue=1}">
+                            <Grid Opacity="{Binding MainWindow.PanBody.Opacity, Source={x:Static Application.Current}, FallbackValue=1}">
                                 <local:MyMenuPanel>
                                     <local:MyScrollViewer MaxHeight="324" Style="{StaticResource MenuScrollViewer}">
                                         <StackPanel IsItemsHost="True" Margin="0,0,2,0" KeyboardNavigation.DirectionalNavigation="Cycle" />

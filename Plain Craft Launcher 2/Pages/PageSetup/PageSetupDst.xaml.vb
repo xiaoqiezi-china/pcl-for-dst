@@ -587,7 +587,7 @@ Public Class PageSetupDst
                 Return
             End If
             If Not Info.HasNew Then
-                LabUpdateState.Text = $"已是最新（{VersionBaseName}）"
+                LabUpdateState.Text = $"已是最新（{VersionReleaseName}）"
                 Return
             End If
             LabUpdateState.Text = $"发现新版本 {Info.RemoteVersion}"

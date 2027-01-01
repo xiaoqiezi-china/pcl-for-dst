@@ -1421,7 +1421,7 @@ Public Class FormMain
     ''' </summary>
     Private Sub RefreshTitleVersion()
         If LabTitleChip Is Nothing Then Return
-        LabTitleChip.Text = "v" & VersionBaseName
+        LabTitleChip.Text = "v" & VersionReleaseName
         If PanTitleChip IsNot Nothing Then
             PanTitleChip.ToolTip = $"当前版本 {VersionDisplay}，点击检查更新"
         End If

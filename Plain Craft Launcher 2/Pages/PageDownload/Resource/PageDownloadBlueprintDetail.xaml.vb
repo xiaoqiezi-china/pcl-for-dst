@@ -27,6 +27,9 @@ Public Class PageDownloadBlueprintDetail
             PageLoaderRestart(Post.Id, IsForceRestart:=False)
         Else
             HeaderItem.IsFavorite = ModFavorite.IsBlueprintFavorite(CurrentSummary)
+            If DetailLoader.State = LoadState.Failed OrElse DetailLoader.State = LoadState.Canceled Then
+                PageLoaderRestart(Post.Id)
+            End If
         End If
     End Sub
 

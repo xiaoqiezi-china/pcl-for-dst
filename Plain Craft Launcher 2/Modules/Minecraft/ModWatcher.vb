@@ -83,10 +83,10 @@ Public Module ModWatcher
 
             '初始化进程与日志读取
             GameProcess = Loader.Input
-            GameProcess.BeginOutputReadLine()
-            GameProcess.BeginErrorReadLine()
             AddHandler GameProcess.OutputDataReceived, AddressOf LogReceived
             AddHandler GameProcess.ErrorDataReceived, AddressOf LogReceived
+            GameProcess.BeginOutputReadLine()
+            GameProcess.BeginErrorReadLine()
 
             '初始化时钟
             RunInNewThread(
@@ -143,18 +143,21 @@ Public Module ModWatcher
                 WaitingLog.Add(e.Data)
             End SyncLock
         End Sub
+        Private Sub DrainPendingLogs()
+            Dim Pending As List(Of String)
+            SyncLock WaitingLogLock
+                If WaitingLog.Count = 0 Then Return
+                Pending = WaitingLog
+                WaitingLog = New List(Of String)(1000)
+            End SyncLock
+            For Each Line In Pending
+                GameLog(Line)
+            Next
+        End Sub
         Private Sub TimerLog()
             Try
-                '输出文本
-                Dim Copyed As New List(Of String)
-                SyncLock WaitingLogLock
-                    If Not WaitingLog.Any() Then Return
-                    Copyed = WaitingLog
-                    WaitingLog = New List(Of String)(1000)
-                End SyncLock
-                For Each Str As String In Copyed
-                    GameLog(Str)
-                Next
+                '先处理本轮的崩溃、关闭日志。即使没有新日志，也要响应窗口出现和进程退出。
+                DrainPendingLogs()
                 If State = MinecraftState.Loading Then ProgressUpdate()
                 '游戏退出检查
                 If GameProcess.HasExited Then
@@ -285,7 +288,7 @@ Public Module ModWatcher
                 If MinecraftWindow Is Nothing Then Return
                 Dim MinecraftWindowName = MinecraftWindow.Value.Value, MinecraftWindowHandle = MinecraftWindow.Value.Key
                 '已找到窗口
-                If Not MinecraftWindowName.StartsWithF("FML") AndAlso Not MinecraftWindowName.StartsWithF("Quilt Loader") Then
+                If Not IsModLoaderWindow(MinecraftWindowName) Then
                     '已找到 Minecraft 窗口
                     GetWindowThreadProcessId(MinecraftWindowHandle, WindowProcessId)
                     WindowHandle = MinecraftWindowHandle
@@ -307,8 +310,8 @@ Public Module ModWatcher
                             End Try
                         End Sub, "MinecraftWindowMaximize")
                     End If
-                ElseIf Not IsWindowAppeared Then
-                    '已找到 Mod Loader 窗口
+                Else
+                    '加载窗口只结束启动等待，标题修改和最大化留给真正的游戏窗口。
                     WatcherLog("Mod Loader 窗口已加载：" & MinecraftWindowName & "（" & MinecraftWindowHandle.ToInt64 & "）")
                 End If
                 IsWindowAppeared = True
@@ -316,6 +319,10 @@ Public Module ModWatcher
                 Logger.Error(ex, "检查 Minecraft 窗口失败")
             End Try
         End Sub
+        Private Shared Function IsModLoaderWindow(Title As String) As Boolean
+            Return Title.StartsWithF("FML") OrElse Title.StartsWithF("Quilt Loader") OrElse
+                   Title.StartsWithF("Minecraft: NeoForge Loading")
+        End Function
         ''' <summary>
         ''' 获取可能是当前进程对应的 Minecraft 窗口的句柄和标题。
         ''' Nothing 代表未找到。
@@ -338,7 +345,9 @@ Public Module ModWatcher
                     '有的 Mod 可以修改窗口标题，所以不能检测是否为 Minecraft 打头，这并不准确
                     '部分版本会搞个 GLFW message window，高版本还有个 Hidden Utility Window，都要反选
                     If String.IsNullOrWhiteSpace(WindowText) OrElse WindowText = "SDL_app" OrElse WindowText = "PopupMessageWindow" OrElse
-                       WindowText.StartsWithF("Minecraft: NeoForge Loading") OrElse WindowText.StartsWithF("GLFW") OrElse WindowText.EndsWithF("Hidden Utility Window") Then Return True
+                       WindowText.StartsWithF("GLFW") OrElse WindowText.EndsWithF("Hidden Utility Window") Then Return True
+                    '启动画面可能与主窗口同时存在。首次可见后跳过它，继续枚举主窗口。
+                    If IsModLoaderWindow(WindowText) AndAlso (IsWindowAppeared OrElse Not IsWindowVisible(hwnd)) Then Return True
                     '获取窗口关联的进程
                     Dim ProcessId As Integer
                     GetWindowThreadProcessId(hwnd, ProcessId)

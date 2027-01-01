@@ -85,7 +85,7 @@
                 </Grid>
             </DockPanel>
             <Popup Name="PopupFilter" Placement="Bottom" PlacementTarget="{Binding ElementName=PanAlways}" AllowsTransparency="True" StaysOpen="False">
-                <Grid Opacity="{Binding MainWindow.Opacity, Source={x:Static Application.Current}, FallbackValue=1}">
+                <Grid Opacity="{Binding MainWindow.PanBody.Opacity, Source={x:Static Application.Current}, FallbackValue=1}">
                     <local:MyMenuPanel x:Name="PanFilterMenu" Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.DirectionalNavigation="None">
                         <DockPanel MaxHeight="336">
                             <StackPanel Name="PanVersionInput" DockPanel.Dock="Top" Margin="8,10,8,-8">

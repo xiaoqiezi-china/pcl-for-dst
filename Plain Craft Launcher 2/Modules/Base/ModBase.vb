@@ -6,7 +6,8 @@ Public Module ModBase
 #Region "声明"
 
     '下列版本信息由更新器自动修改
-    Public Const VersionBaseName As String = "1.3.3"
+    Public Const VersionBaseName As String = "1.3.4"
+    Public Const VersionReleaseName As String = VersionBaseName & "-rc.1"
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
     ''' <summary>配置迁移修订号；只有新增/修改迁移逻辑时才递增，与展示版本和更新比较版本无关。</summary>
     Public Const ConfigMigrationVersion As Integer = 1
@@ -21,12 +22,12 @@ Public Module ModBase
     Public Const LauncherShortName As String = "DPCL"
 
     '版本信息
-    Public Const VersionDisplay As String = LauncherShortName & " " & BuildTypeDisplay & " " & VersionBaseName
+    Public Const VersionDisplay As String = LauncherShortName & " " & BuildTypeDisplay & " " & VersionReleaseName
 #If DEBUG Then
     Public Const BuildTypeDisplay As String = "开发版"
     Public Const BuildType As BuildTypes = BuildTypes.Debug
 #ElseIf RELEASE Then
-    Public Const BuildTypeDisplay As String = "正式版"
+    Public Const BuildTypeDisplay As String = If(VersionReleaseName = VersionBaseName, "正式版", "候选版")
     Public Const BuildType As BuildTypes = BuildTypes.Release
 #Else
     Public Const BuildTypeDisplay As String = "快照版"

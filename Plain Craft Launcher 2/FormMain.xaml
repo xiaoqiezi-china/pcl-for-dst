@@ -92,7 +92,8 @@
                         <TextBlock SnapsToDevicePixels="False" IsHitTestVisible="False" Name="LabTitleInner" VerticalAlignment="Center" Margin="47,1,60,0" HorizontalAlignment="Left" Foreground="{DynamicResource ColorBrushTitleIcon}" FontSize="15" />
                     </Grid>
                 </Grid>
-                <Grid x:Name="PanBody" Grid.Row="1">
+                <!-- 独立的右键菜单和资源筛选弹层通过 WPF 绑定跟随控件层透明度。 -->
+                <Grid x:Name="PanBody" x:FieldModifier="public" Grid.Row="1">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition x:Name="ColRail" Width="68" />
                         <ColumnDefinition Width="1*" />

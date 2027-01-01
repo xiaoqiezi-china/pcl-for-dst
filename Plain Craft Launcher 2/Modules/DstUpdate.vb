@@ -203,10 +203,10 @@ Friend Module DstUpdate
     End Function
 
     ''' <summary>
-    ''' 自动更新后二进制常量仍只有核心版本号，无法区分同一核心的预览版。
-    ''' 保存的发布标签与当前核心一致时，以它作为本次版本比较基准。
+    ''' 候选版以编译时的完整标签为准，包括手动下载、没有安装记录的情况。
     ''' </summary>
     Private Function CurrentInstalledReleaseVersion() As String
+        If VersionReleaseName <> VersionBaseName Then Return VersionReleaseName
         Try
             Dim Saved As String = Settings.Get(Of String)("SystemInstalledReleaseVersion").Trim().TrimStart("v"c, "V"c)
             If Saved <> "" Then
