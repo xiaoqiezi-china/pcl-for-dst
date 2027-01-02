@@ -140,7 +140,6 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <local:MyCard x:Name="CardMusic" Grid.Row="0" Grid.Column="0" Margin="0,0,0,14" Title="音乐播放器" UseAnimation="False">
@@ -324,47 +323,6 @@
                 </Grid>
             </local:MyCard>
 
-            <!-- nokeys：用 Rust 写的全局轮盘 / 列表快捷启动器。
-                 装的是官方安装版（有卸载登记项），装没装、装的哪版都从注册表读。 -->
-            <local:MyCard Grid.Row="1" Grid.Column="2" Margin="0,0,0,14" Title="nokeys" x:Name="CardNk" UseAnimation="False">
-                <Grid Margin="18,34,18,16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Grid.Row="0" VerticalAlignment="Top" FontSize="12" Opacity="0.65"
-                               TextWrapping="Wrap"
-                               Text="用 Rust 编写的快捷启动器，可通过轮盘快速调用常用功能。" />
-
-                    <WrapPanel Grid.Row="1" Margin="0,12,0,0">
-                        <local:MyButton x:Name="BtnNkInstall" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
-                                        Text="安装" ColorType="Highlight" />
-                        <local:MyButton x:Name="BtnNkUpdate" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
-                                        Text="更新" ColorType="Highlight" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnNkUninstall" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
-                                        Text="卸载" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnNkOpen" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
-                                        Text="打开" Visibility="Collapsed" />
-                        <local:MyButton x:Name="BtnNkGuide" MinWidth="68" Height="30" Padding="10,0" Margin="0,0,8,8"
-                                        Text="教程" />
-                    </WrapPanel>
-
-                    <!-- 底部：状态说明 + 右下角常驻版本 -->
-                    <Grid Grid.Row="2" Margin="0,6,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LabNkState" FontSize="12" Opacity="0.7" TextWrapping="Wrap"
-                                   VerticalAlignment="Bottom" />
-                        <TextBlock x:Name="LabNkVersion" Grid.Column="1" Margin="8,0,0,0" FontSize="11"
-                                   VerticalAlignment="Bottom" TextAlignment="Right" />
-                    </Grid>
-                </Grid>
-            </local:MyCard>
-
             <!-- 内存优化：回收各进程工作集，并给出高占用进程让用户自己决定结束谁 -->
             <local:MyCard x:Name="CardMem" Grid.Row="2" Grid.Column="0" Margin="0,0,0,14" Title="内存优化" UseAnimation="False">
                 <StackPanel Margin="18,34,18,16">
@@ -428,8 +386,7 @@
                 </StackPanel>
             </local:MyCard>
 
-            <!-- 游戏悬浮窗：当前只有设置入口与界面状态，悬浮窗本体尚未实现。 -->
-            <local:MyCard x:Name="CardGameOverlay" Grid.Row="3" Grid.Column="0" Margin="0,0,0,14" Title="游戏悬浮窗">
+            <local:MyCard x:Name="CardGameOverlay" Grid.Row="1" Grid.Column="2" Margin="0,0,0,14" Title="游戏悬浮窗">
                 <Grid>
                     <StackPanel Margin="18,34,18,16">
                         <TextBlock x:Name="LabGameOverlayStage" Text="测试阶段功能" Foreground="{DynamicResource ColorBrushRedDark}"

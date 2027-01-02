@@ -8,6 +8,65 @@
     ScrollViewer.VerticalScrollBarVisibility="Disabled" Icon="/Plain Craft Launcher 2;component/Images/icon.ico" WindowStyle="None" 
     ResizeMode="CanMinimize" Background="{x:Null}" d:DesignWidth="870" d:DesignHeight="520" Width="850" Height="500" 
     RenderTransformOrigin="0.5,0.5">
+    <Window.Resources>
+        <LinearGradientBrush x:Key="NewYearTitleLight" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#991522" Offset="0" />
+            <GradientStop Color="#C52A20" Offset="0.48" />
+            <GradientStop Color="#A11623" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="NewYearTitleDark" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#57141D" Offset="0" />
+            <GradientStop Color="#89231F" Offset="0.48" />
+            <GradientStop Color="#60141E" Offset="1" />
+        </LinearGradientBrush>
+        <!-- 祥云按标题栏的逻辑高度平铺，窗口变宽时只增加云朵数量。 -->
+        <DrawingBrush x:Key="NewYearClouds" TileMode="Tile" ViewportUnits="Absolute" ViewboxUnits="Absolute"
+                      Viewport="0,0,218,52" Viewbox="0,0,218,52">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <DrawingGroup.OpacityMask>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="White" Offset="0.12" />
+                            <GradientStop Color="#80FFFFFF" Offset="0.38" />
+                            <GradientStop Color="#80FFFFFF" Offset="0.62" />
+                            <GradientStop Color="White" Offset="0.88" />
+                        </LinearGradientBrush>
+                    </DrawingGroup.OpacityMask>
+                    <GeometryDrawing Geometry="
+                        M 6,39 C 22,40 26,28 41,28 H 48
+                        C 40,28 39,16 48,15 C 51,14 54,15 56,17
+                        C 59,3 79,2 85,15 C 95,10 104,17 102,25
+                        C 114,23 119,34 130,32 C 119,40 108,31 98,33
+                        C 90,35 82,32 83,26 C 84,19 94,18 95,24 C 96,29 89,30 89,26
+                        M 102,25 Q 101,30 96,30
+                        M 85,15 C 89,26 73,34 67,24 C 62,16 72,10 77,16 C 81,21 74,25 72,20
+                        M 56,17 C 63,23 54,30 50,24 Q 49,22 52,21
+                        M 80,30 C 72,36 63,31 55,32 C 37,32 32,48 6,39
+                        M 35,39 C 53,24 64,47 87,36 C 76,49 54,36 45,40
+                        M 11,27 C 21,29 25,20 36,22">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#55FFDA82" Thickness="1.35" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <GeometryDrawing Geometry="
+                        M 129,16 C 144,18 148,9 158,13 C 163,3 178,5 179,15
+                        C 187,10 196,15 195,22 C 203,22 206,29 214,27
+                        C 205,34 192,23 184,29 C 178,33 168,29 169,23
+                        C 170,18 177,19 176,23 M 179,15 C 177,21 166,21 166,15 Q 166,12 170,13
+                        M 195,22 C 194,27 185,26 186,21
+                        M 129,16 C 142,27 154,13 164,21 M 143,25 C 158,19 162,32 170,33
+                        M 148,31 C 158,28 165,44 185,35">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#41FFDA82" Thickness="1.2" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#73FFE4A3" Geometry="M 23,6 Q 23,11 28,11 Q 23,11 23,16 Q 23,11 18,11 Q 23,11 23,6 Z
+                        M 136,35 Q 136,41 142,41 Q 136,41 136,47 Q 136,41 130,41 Q 136,41 136,35 Z
+                        M 113,10 l 2,2 -2,2 -2,-2 Z M 198,39 l 2,2 -2,2 -2,-2 Z" />
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+    </Window.Resources>
     <Window.TaskbarItemInfo>
         <TaskbarItemInfo ThumbnailClipMargin="{Binding Margin, ElementName=PanForm}" />
     </Window.TaskbarItemInfo>
@@ -48,16 +107,19 @@
                     <RectangleGeometry x:Name="RectForm" RadiusX="19" RadiusY="19" />
                 </Grid.Clip>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
+                    <!-- 固定标题栏行高，避免平铺以外的主题底图按宽度缩放时撑高整行。 -->
+                    <RowDefinition Height="52" />
                     <RowDefinition />
                 </Grid.RowDefinitions>
                 <Border x:Name="Backdrop" Grid.RowSpan="2" Background="{DynamicResource ColorBrush8}" IsHitTestVisible="False" />
                 <Canvas x:Name="ImgBack" IsHitTestVisible="False" Grid.Row="1" RenderOptions.BitmapScalingMode="LowQuality"
                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
-                <Border x:Name="TitleBackdrop" Grid.Row="0" Background="{DynamicResource ColorBrush8}" IsHitTestVisible="False" />
+                <Border x:Name="TitleBackdrop" Grid.Row="0" Background="{DynamicResource ColorBrush8}" IsHitTestVisible="False">
+                    <Border x:Name="TitlePattern" />
+                </Border>
                 <Border x:Name="TitleDivider" Grid.Row="0" VerticalAlignment="Bottom" Height="1" Background="{DynamicResource ColorBrushBorder}" IsHitTestVisible="False" />
                 <local:MyImage x:Name="ImgTitle" Grid.Row="0" IsHitTestVisible="False" Stretch="UniformToFill" IsEnabled="False" RenderOptions.BitmapScalingMode="LowQuality" />
-                <Grid x:Name="PanTitle" Height="52" Background="Transparent">
+                <Grid x:Name="PanTitle" Background="Transparent">
                     <local:MyIconButton x:Name="BtnTitleClose" HorizontalAlignment="Right" Height="30" VerticalAlignment="Center" Width="30" Margin="0,0,10,0" Theme="White" 
                                        LogoScale="0.72" Logo="F1 M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z" />
                     <local:MyIconButton x:Name="BtnTitleMin" HorizontalAlignment="Right" Height="30" VerticalAlignment="Center" Width="30" Margin="0,0,44,0" Theme="White" 
@@ -160,6 +222,15 @@
                                        Logo="M802.152 143.682c31.236 22.212 59.004 47.379 83.297 75.486 24.297 28.116 45.12 58.481 62.472 91.105 17.356 32.624 30.543 67.159 39.569 103.6 9.023 36.442 13.533 73.403 13.533 110.887 0 64.556-12.32 125.116-36.96 181.69-24.643 56.57-57.963 105.854-99.956 147.847-41.994 41.998-91.278 75.313-147.851 99.955-56.57 24.642-117.134 36.966-181.684 36.966-63.86 0-124.08-12.324-180.649-36.966-56.575-24.642-106.032-57.957-148.37-99.955-42.344-41.993-75.662-91.277-99.956-147.846C81.3 649.876 69.155 589.315 69.155 524.76c0-36.788 4.337-72.884 13.016-108.283 8.678-35.4 20.996-69.065 36.96-100.999 15.969-31.926 35.75-61.774 59.35-89.537 23.6-27.768 49.976-52.757 79.133-74.969 15.272-11.107 31.755-15.271 49.456-12.497 17.697 2.782 32.1 11.455 43.21 26.03 11.108 14.583 15.27 30.891 12.496 48.94-2.781 18.047-11.454 32.622-26.03 43.732-43.732 31.927-77.225 71.145-100.48 117.653-23.247 46.507-34.873 96.483-34.873 149.93 0 45.812 8.673 89.027 26.03 129.632 17.352 40.605 41.124 76.003 71.317 106.198 30.2 30.2 65.599 54.145 106.204 71.846 40.607 17.697 83.814 26.549 129.631 26.549 45.811 0 89.02-8.852 129.626-26.549 40.606-17.701 76.01-41.647 106.203-71.846 30.195-30.195 54.14-65.593 71.841-106.198 17.702-40.607 26.549-83.82 26.549-129.631 0-54.14-12.49-105.334-37.478-153.577-24.994-48.24-60.048-87.977-105.162-119.213-15.272-10.412-24.468-24.643-27.592-42.69-3.125-18.049 0.518-34.709 10.93-49.983 10.412-14.575 24.643-23.427 42.69-26.547 18.047-3.12 34.698 0.519 49.97 10.93zM534.57 527.888c-18.05 0-33.495-6.421-46.337-19.264-12.841-12.841-19.263-28.287-19.263-46.335V66.635c0-18.048 6.42-33.666 19.263-46.854C501.076 6.593 516.521 0 534.571 0c18.738 0 34.53 6.593 47.371 19.781 12.842 13.188 19.263 28.806 19.263 46.854v395.654c0 18.047-6.42 33.493-19.263 46.335-12.842 12.843-28.633 19.264-47.371 19.264z" />
                     <local:MyExtraButton x:Name="BtnExtraMusic" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" CanRightClick="True" />
                 </StackPanel>
+                <Button x:Name="AchievementToast" Grid.Row="1" Width="320" Height="64" Visibility="Collapsed"
+                        Cursor="Hand" Focusable="False" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        AutomationProperties.Name="查看成就" ContentTemplate="{StaticResource AchievementToastTemplate}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent"><ContentPresenter /></Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <Grid x:Name="PanMsg" Grid.RowSpan="2" Background="#00000000" Visibility="Collapsed" />
             </Grid>
         </Border>

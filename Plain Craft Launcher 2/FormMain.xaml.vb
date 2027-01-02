@@ -167,6 +167,11 @@ Public Class FormMain
                         EndProgram(False)
                 End Select
             End If
+            Try
+                DstAchievements.Initialize()
+            Catch ex As Exception
+                Logger.Warn(ex, "初始化启动成就失败")
+            End Try
             '启动加载器池
             Try
                 JavaInit() '延后到同意协议后再执行，避免在初次启动时进行进程操作
@@ -189,9 +194,9 @@ Public Class FormMain
             '上报
             Telemetry("启动")
             '首次启动的免责声明（本机确认过就不再弹）
-            Try
-                RunInUi(
-                Sub()
+            RunInUi(
+            Sub()
+                Try
                     '顺序：免责声明 → 教程引导 → 首次外观选择 → 版本公告
                     '外观选择要在公告之前，因为它会改 DstAppearance，
                     '而公告只关心版本内容，两者互不影响
@@ -199,10 +204,12 @@ Public Class FormMain
                     DstGuide.ShowIfNeeded()
                     DstAppearanceSetup.ShowIfNeeded()
                     DstAnnounce.ShowIfNeeded()
-                End Sub)
-            Catch ex As Exception
-                Logger.Warn(ex, "显示启动提示失败")
-            End Try
+                Catch ex As Exception
+                    Logger.Warn(ex, "显示启动提示失败")
+                Finally
+                    StartupPromptsFinished = True
+                End Try
+            End Sub)
 
             '每次启动检查一次启动器更新
             Try
@@ -226,6 +233,61 @@ Public Class FormMain
 
         Logger.Info($"第三阶段加载用时：{GetTimeMs() - ApplicationStartTick} ms")
     End Sub
+    Private StartupPromptsFinished As Boolean
+
+    '使用已有 UI 时钟串行展示，不在启动授权、引导或最小化时消耗通知。
+    Friend Sub AchievementTick()
+        If Not StartupPromptsFinished OrElse Not IsWindowLoadFinished OrElse
+           AchievementToast.Visibility = Visibility.Visible OrElse Not IsVisible OrElse
+           WindowState = WindowState.Minimized OrElse PanMsg.IsVisible OrElse Not WaitingMyMsgBox.IsEmpty Then Return
+        Dim Item As DstAchievements.Achievement = Nothing
+        If Not DstAchievements.TryTakeNotification(Item) Then Return
+        Try
+            AchievementToast.Content = Item
+            Dim Offset = AchievementToast.Width
+            AchievementToast.RenderTransform = New TranslateTransform(Offset, 0)
+            AchievementToast.Visibility = Visibility.Visible
+            AniStart({
+                AaTranslateX(AchievementToast, -Offset, 320, Ease:=New AniEaseOutFluent),
+                AaTranslateX(AchievementToast, Offset, 250, 320 + CInt(5000 * AniSpeed), New AniEaseInFluent),
+                AaCode(Sub() AchievementToast.Visibility = Visibility.Collapsed,, True)
+            }, "Achievement Toast")
+        Catch ex As Exception
+            AchievementToast.Visibility = Visibility.Collapsed
+            Logger.Warn(ex, "显示成就提示失败")
+        End Try
+    End Sub
+
+    Private Sub DismissAchievementToast()
+        AniStop("Achievement Toast")
+        AchievementToast.Visibility = Visibility.Collapsed
+    End Sub
+
+    Private Sub AchievementToast_Click(sender As Object, e As RoutedEventArgs) Handles AchievementToast.Click
+        e.Handled = True
+        Dim Target = TryCast(AchievementToast.Content, DstAchievements.Achievement)
+        DismissAchievementToast()
+        If Not PageMyLeft.OpenMyPage() Then
+            Hint("「我的」页面已被隐藏")
+            Return
+        End If
+        '用户可能取消了离开日志编辑器；已在成就页时也不重置画布。
+        If PageCurrent.Page = PageType.My AndAlso FrmMyLeft IsNot Nothing Then
+            If FrmMyLeft.PageID <> 4 Then FrmMyLeft.PageChange(4)
+            If Target IsNot Nothing Then FrmMy.ShowAchievements(Target.IsGtnh, Target)
+        End If
+    End Sub
+
+    Friend Sub ToggleAchievement(Item As DstAchievements.Achievement)
+        Try
+            If Not DstAchievements.ToggleForDebug(Item) Then Return
+            If AchievementToast.Content Is Item AndAlso AchievementToast.IsVisible Then DismissAchievementToast()
+            FrmMy?.RefreshAchievements()
+        Catch ex As Exception
+            Logger.Warn(ex, "修改成就失败", LogBehavior.Toast)
+        End Try
+    End Sub
+
     '根据打开次数触发的事件
     Private Sub RunCountSub()
         Settings.Set("SystemCount", Settings.Get(Of Integer)("SystemCount") + 1)
@@ -743,6 +805,23 @@ Public Class FormMain
 
 #Region "窗体事件"
 
+    Private Sub DebugCommandShortcut(sender As Object, e As KeyEventArgs) Handles Me.PreviewKeyDown
+        If e.Key <> Key.T OrElse Keyboard.Modifiers <> (ModifierKeys.Control Or ModifierKeys.Shift) Then Return
+        e.Handled = True
+        If e.IsRepeat OrElse PanMsg.Children.Count > 0 OrElse Not WaitingMyMsgBox.IsEmpty Then Return
+        Try
+            Dim Command = MyMsgBoxInput("调试命令",
+                $"/ad admin　切换成就调试（当前{If(DstAchievements.IsAdmin, "开启", "关闭")}）" & vbCrLf &
+                $"/bootcount [次数]　设置 Minecraft 启动次数（当前 {DstAchievements.BootCount} 次）",
+                HintText:="输入调试命令", Button1:="执行", CustomInputValidator:=AddressOf DstAchievements.DebugCommandError)
+            If Command Is Nothing Then Return
+            Hint(DstAchievements.ExecuteDebugCommand(Command), HintType.Green)
+            FrmMy?.RefreshAchievements()
+        Catch ex As Exception
+            Logger.Warn(ex, "执行调试命令失败", LogBehavior.Toast)
+        End Try
+    End Sub
+
     '按键事件
     Private Sub FormMain_KeyDown(sender As Object, e As KeyEventArgs) Handles Me.KeyDown
         If e.IsRepeat Then Return
@@ -1182,6 +1261,7 @@ Public Class FormMain
         ''' 资源包独立管理页。这是一个副页面。
         ''' </summary>
         InstanceResourcePackDetail = 17
+        InstanceLogDetail = 18
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1222,6 +1302,7 @@ Public Class FormMain
         InstanceFavorites = 9
         InstanceScreenshot = 10
         InstanceModpackVersion = 11
+        InstanceLogs = 12
     End Enum
     ''' <summary>
     ''' 获取次级页面的名称。若并非次级页面则返回空字符串，故可以以此判断是否为次级页面。
@@ -1247,6 +1328,8 @@ Public Class FormMain
                 Return "游戏悬浮窗设置"
             Case PageType.InstanceSaveDetail
                 Return "存档详情 - " & If(PageInstanceSaveDetail.TargetSave = "", "未知存档", PathUtils.GetLastPart(PageInstanceSaveDetail.TargetSave))
+            Case PageType.InstanceLogDetail
+                Return "日志管理 - " & DirectCast(Stack.Additional, DstGameLogs.LogEntry).Name
             Case PageType.InstanceResourcePackDetail
                 Dim PackName As String = PageInstanceResourcePackDetail.TargetPackName
                 If String.IsNullOrWhiteSpace(PackName) Then
@@ -1379,7 +1462,7 @@ Public Class FormMain
             Select Case Stack.Page
                 Case PageType.InstanceSetup
                     If FrmInstanceLeft Is Nothing Then FrmInstanceLeft = New PageInstanceLeft
-                    CType(FrmInstanceLeft.PanItem.Children(SubType), MyListItem).SetChecked(True, True, Stack = PageCurrent)
+                    FrmInstanceLeft.PanItem.Children.OfType(Of MyListItem).First(Function(item) CInt(item.Tag) = SubType).SetChecked(True, True, Stack = PageCurrent)
             End Select
             PageChangeActual(Stack, SubType)
         End If
@@ -1491,6 +1574,7 @@ Public Class FormMain
     ''' </summary>
     Private Sub PageChangeActual(Stack As PageStackData, Optional SubType As PageSubType = -1)
         If PageCurrent = Stack AndAlso (PageCurrentSub = SubType OrElse SubType = -1) Then Return
+        If TypeOf PageRight Is PageInstanceLogDetail AndAlso Not DirectCast(PageRight, PageInstanceLogDetail).CanDiscard() Then Return
         If Stack.Page = PageType.InstanceSetup AndAlso PageInstanceLeft.Instance IsNot Nothing AndAlso McInstanceLock.IsLocked(PageInstanceLeft.Instance) Then
             Hint("该版本正在被修改，暂时无法进入版本设置！", HintType.Red)
             Return
@@ -1596,6 +1680,8 @@ Public Class FormMain
                     If FrmInstanceSaveDetail Is Nothing Then FrmInstanceSaveDetail = New PageInstanceSaveDetail
                     FrmSaveDetailLeft.ResetSection()
                     PageChangeAnim(FrmSaveDetailLeft, FrmInstanceSaveDetail)
+                Case PageType.InstanceLogDetail
+                    PageChangeAnim(New MyPageLeft, New PageInstanceLogDetail(DirectCast(Stack.Additional, DstGameLogs.LogEntry)))
                 Case PageType.InstanceResourcePackDetail '资源包独立管理页
                     If FrmResourcePackDetailLeft Is Nothing Then FrmResourcePackDetailLeft = New PageResourcePackDetailLeft
                     If FrmInstanceResourcePackDetail Is Nothing Then FrmInstanceResourcePackDetail = New PageInstanceResourcePackDetail

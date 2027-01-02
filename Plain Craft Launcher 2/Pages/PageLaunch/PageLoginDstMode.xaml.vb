@@ -1,6 +1,3 @@
-Imports System.IO
-Imports System.Windows.Media.Imaging
-
 ''' <summary>
 ''' 启动页左侧的「QQ 登录」形态：沿用 QQ 形态的头像 + 名字，验证动作只占一个小按钮。
 ''' 绑定码放在提示行里，点按钮复制命令；验证成功后这里显示游戏名与有效期。
@@ -23,27 +20,29 @@ Public Class PageLoginDstMode
 
     ''' <summary>页面每次出现都按当前登录态重画一遍。</summary>
     Public Sub Reload(Optional KeepInput As Boolean = True)
-        '先用缓存占位，再向服务器要一次最新昵称与头像
+        '切页动画先调用 Reload，淡出后才挂载卡片。未挂载时由 Loaded 统一刷新。
+        If Not IsLoaded Then Return
         RefreshUi()
         If DstBot.IsQqBound Then DstBot.FetchUserInfo(AddressOf RefreshUi)
     End Sub
 
     Private Sub PageLoginDstMode_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
-        RefreshUi()
-        If DstBot.IsQqBound Then DstBot.FetchUserInfo(AddressOf RefreshUi)
+        Reload()
     End Sub
 
     ''' <summary>按当前登录态刷新界面；绑定线程每次状态变化都会调用它（已在 UI 线程）。</summary>
     Public Sub RefreshUi()
-        ApplyAvatar()
+        Dim Bound = DstBot.IsQqBound
+        ApplyAvatar(If(Bound, DstBot.SelfQq, ""))
+        Dim Cred = ModDstMode.Current
+        Dim Verified = Cred IsNot Nothing AndAlso Cred.IsUsable
         '皮肤上传要 accessToken，没登录时不给入口，免得点了只会收到 401
-        If PanSkin IsNot Nothing Then PanSkin.Visibility = If(ModDstMode.HasUsableCredential, Visibility.Visible, Visibility.Collapsed)
-        If ModDstMode.HasUsableCredential Then
-            Dim Cred As ModDstMode.DstModeCredential = ModDstMode.Current
+        If PanSkin IsNot Nothing Then PanSkin.Visibility = If(Verified, Visibility.Visible, Visibility.Collapsed)
+        UpdateSecondaryButton(Verified, Bound)
+        If Verified Then
             LabName.Text = Cred.Name
             LabHint.Text = "有效期至 " & Cred.ExpiresText
             BtnVerify.Text = "重新登录"
-            UpdateSecondaryButton()
             Return
         End If
         Dim ShowName As String = If(DstBot.UserInfoName <> "", DstBot.UserInfoName,
@@ -64,7 +63,7 @@ Public Class PageLoginDstMode
                 BtnVerify.Text = "重试"
             Case Else
                 LabName.Text = ShowName
-                If DstBot.IsQqBound Then
+                If Bound Then
                     LabHint.Text = "未验证"
                     BtnVerify.Text = "登录"
                 Else
@@ -74,22 +73,21 @@ Public Class PageLoginDstMode
                     BtnVerify.Text = "绑定"
                 End If
         End Select
-        UpdateSecondaryButton()
     End Sub
 
     ''' <summary>
     ''' 主按钮右边的叉号：等待确认时取消绑定，登录后退出登录，
     ''' 只绑了 QQ 没验证时解除绑定。具体是什么由 ToolTip 说明。
     ''' </summary>
-    Private Sub UpdateSecondaryButton()
+    Private Sub UpdateSecondaryButton(Verified As Boolean, Bound As Boolean)
         If BtnSecondary Is Nothing Then Return
         If ModDstMode.State = ModDstMode.BindState.Waiting Then
             BtnSecondary.ToolTip = "取消绑定"
             BtnSecondary.Visibility = Visibility.Visible
-        ElseIf ModDstMode.HasUsableCredential Then
+        ElseIf Verified Then
             BtnSecondary.ToolTip = "退出登录"
             BtnSecondary.Visibility = Visibility.Visible
-        ElseIf DstBot.IsQqBound Then
+        ElseIf Bound Then
             BtnSecondary.ToolTip = "解除 QQ 绑定"
             BtnSecondary.Visibility = Visibility.Visible
         Else
@@ -241,56 +239,33 @@ Public Class PageLoginDstMode
         If FrmLoginDstMode IsNot Nothing Then FrmLoginDstMode.RefreshUi()
     End Sub
 
-    ''' <summary>头像直接复用 QQ 形态那一套：命中缓存立即显示，否则后台抓取后回填。</summary>
-    Private Sub ApplyAvatar()
-        Dim Qq As String = If(DstBot.UserInfoQq <> "", DstBot.UserInfoQq, DstBot.QqNumber)
-        If Qq = "" Then
-            PanAvatar.Background = New SolidColorBrush(BackColorSub)
-            Return
-        End If
-        Try
-            Dim FilePath As String = DstBot.AvatarCacheFile(Qq)
-            If FilePath <> "" AndAlso File.Exists(FilePath) Then
-                Dim Cached As BitmapImage = LoadLocal(FilePath)
-                If Cached IsNot Nothing Then
-                    PanAvatar.Background = New ImageBrush(Cached) With {.Stretch = Stretch.UniformToFill}
-                    Return
-                End If
-            End If
-        Catch ex As Exception
-            Logger.Warn(ex, "读取 QQ 头像失败")
-        End Try
+    '正在加载或已显示的头像。刷新登录状态、倒计时和切回卡片时复用同一张图。
+    Private AvatarQq As String
+
+    Private Sub ApplyAvatar(Qq As String)
+        If Qq <> "" AndAlso AvatarQq = Qq Then Return
+        AvatarQq = Qq
+        PanAvatar.Background = New SolidColorBrush(BackColorSub)
+        If Qq = "" Then Return
         RunInThread(
         Sub()
+            Dim Avatar As ImageSource = Nothing
             Try
-                Dim Saved As String = DstBot.EnsureAvatarFile(Qq)
-                If Saved = "" Then Return
-                Dim Bmp As BitmapImage = LoadLocal(Saved)
-                If Bmp Is Nothing Then Return
-                RunInUi(
-                Sub()
-                    PanAvatar.Background = New ImageBrush(Bmp) With {.Stretch = Stretch.UniformToFill}
-                End Sub)
+                Avatar = UserAvatarLoadImage(DstBot.EnsureAvatarFile(Qq), 176)
             Catch ex As Exception
                 Logger.Info(ex, "加载 QQ 头像失败")
             End Try
+            RunInUi(
+            Sub()
+                If AvatarQq <> Qq Then Return
+                If Avatar Is Nothing OrElse Not DstBot.IsQqBound OrElse DstBot.SelfQq <> Qq Then
+                    AvatarQq = Nothing
+                    Return
+                End If
+                PanAvatar.Background = New ImageBrush(Avatar) With {.Stretch = Stretch.UniformToFill}
+            End Sub)
         End Sub)
     End Sub
-
-    Private Function LoadLocal(FilePath As String) As BitmapImage
-        Try
-            Dim Bmp As New BitmapImage()
-            Bmp.BeginInit()
-            Bmp.UriSource = New Uri(FilePath, UriKind.Absolute)
-            Bmp.CacheOption = BitmapCacheOption.OnLoad
-            Bmp.DecodePixelWidth = 176
-            Bmp.EndInit()
-            Bmp.Freeze()
-            Return Bmp
-        Catch ex As Exception
-            Return Nothing
-        End Try
-    End Function
 
     ''' <summary>获取当前页面的登录信息。</summary>
     Public Shared Function GetLoginData() As McLoginData

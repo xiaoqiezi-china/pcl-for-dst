@@ -322,6 +322,10 @@
   <Compile Include="Modules\DstNbt.vb" />
   <Compile Include="Modules\DstNbtPath.vb" />
   <Compile Include="Modules\DstAtomicFile.vb" />
+  <Compile Include="Controls\AchievementIconImage.vb" />
+  <Compile Include="Controls\AchievementViewport.vb" />
+  <Compile Include="Modules\DstAchievements.vb" />
+  <Compile Include="Modules\DstGameLogs.vb" />
   <Compile Include="Modules\DstDownloadFileAssembler.vb" />
   <Compile Include="Modules\DstNbtDocument.vb" />
   <Compile Include="Modules\DstIniText.vb" />
@@ -335,7 +339,6 @@
   <Compile Include="Pages\PageInstance\DstNbtViewer.vb" />
   <Compile Include="Pages\PageInstance\DstItemPanel.vb" />
   <Compile Include="Modules\DstDelete.vb" />
-  <Compile Include="Modules\DstNoKeys.vb" />
   <Compile Include="Modules\DstGameOverlay.vb" />
     <Compile Include="Modules\DstOverlayMetrics.vb" />
   <Compile Include="Modules\DstGameOverlayPalette.vb" />
@@ -471,6 +474,12 @@
     </Compile>
     <Compile Include="Pages\PageInstance\PageInstanceLeft.xaml.vb">
       <DependentUpon>PageInstanceLeft.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageInstance\PageInstanceLogs.xaml.vb">
+      <DependentUpon>PageInstanceLogs.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PageInstance\PageInstanceLogDetail.xaml.vb">
+      <DependentUpon>PageInstanceLogDetail.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\PageInstance\PageInstanceMod.xaml.vb">
       <DependentUpon>PageInstanceMod.xaml</DependentUpon>
@@ -863,6 +872,10 @@
     <Generator>MSBuild:Compile</Generator>
     <SubType>Designer</SubType>
   </Page>
+  <Page Include="Controls\Achievements.xaml">
+    <Generator>MSBuild:Compile</Generator>
+    <SubType>Designer</SubType>
+  </Page>
   <Page Include="Pages\PageOther\PageMy.xaml">
     <Generator>MSBuild:Compile</Generator>
     <SubType>Designer</SubType>
@@ -967,6 +980,14 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="Pages\PageInstance\PageInstanceLogs.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Pages\PageInstance\PageInstanceLogDetail.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Pages\PageInstance\PageInstanceMod.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -1063,10 +1084,13 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\icon.ico" />
+    <Resource Include="Images\Achievements\*.png" />
+    <Resource Include="Images\Achievements\*.gif" />
     <Resource Include="Images\SplashScreen.png" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Resources\Font.ttf" />
+    <Resource Include="Resources\AchievementFont\MinecraftAE.ttf" />
     <None Include="Resources\Help.zip" />
     <None Include="Resources\NAudio.dll" />
   </ItemGroup>
@@ -1193,6 +1217,8 @@
     <Resource Include="Images\Icons\Disabled.png" />
     <Resource Include="Images\Icons\Gtnh.png" />
     <Resource Include="Images\Icons\Blueprint.png" />
+    <Resource Include="Images\Icons\CrashReport.png" />
+    <Resource Include="Images\Icons\GameLog.png" />
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Images\Heads\MCBBS.png" />

@@ -202,23 +202,6 @@ Friend Module DstUpdate
         Return Settings.Get(Of Integer)("SystemSystemUpdate") = 1
     End Function
 
-    ''' <summary>
-    ''' 候选版以编译时的完整标签为准，包括手动下载、没有安装记录的情况。
-    ''' </summary>
-    Private Function CurrentInstalledReleaseVersion() As String
-        If VersionReleaseName <> VersionBaseName Then Return VersionReleaseName
-        Try
-            Dim Saved As String = Settings.Get(Of String)("SystemInstalledReleaseVersion").Trim().TrimStart("v"c, "V"c)
-            If Saved <> "" Then
-                Dim Tag As DstReleaseTagInfo = DstReleasePolicy.ParseTag(Saved)
-                If Tag.Valid AndAlso String.Equals(Tag.CoreVersion, VersionBaseName, StringComparison.Ordinal) Then Return Saved
-            End If
-        Catch ex As Exception
-            Logger.Warn(ex, "读取已安装更新版本失败")
-        End Try
-        Return VersionBaseName
-    End Function
-
     ''' <summary>按当前更新通道读取目标 Release，检查与下载必须使用同一通道。</summary>
     Private Function FetchLauncherUpdate() As ReleaseInfo
         Return ModUpdateSource.FetchLatest(IncludePreview:=LauncherUpdateIncludesPreview())
@@ -278,7 +261,8 @@ Friend Module DstUpdate
                 If Info.RemoteVersion = "" Then
                     If Info.Err = "" Then Info.Err = "没有获取到版本号"
                 Else
-                    Dim Cmp As Integer = CompareVersion(Info.RemoteVersion, CurrentInstalledReleaseVersion())
+                    '安装记录可能来自同机的 RC 或另一份启动器，始终以当前程序的完整版本号为准。
+                    Dim Cmp As Integer = CompareVersion(Info.RemoteVersion, VersionReleaseName)
                     Info.HasNew = Cmp > 0
                 End If
             Catch ex As Exception
@@ -399,7 +383,7 @@ Friend Module DstUpdate
                     RunInUi(Sub() Hint($"更新版本已从 {RemoteVersion} 变为 {Release.Version}，请重新检查更新后再确认", HintType.Blue))
                     Return
                 End If
-                Dim CurrentVersion As String = CurrentInstalledReleaseVersion()
+                Dim CurrentVersion As String = VersionReleaseName
                 If CompareVersion(Release.Version, CurrentVersion) <= 0 Then
                     FinishLauncherUpdateDownload()
                     RunInUi(Sub() Hint("当前已经是最新版本", HintType.Green, False))

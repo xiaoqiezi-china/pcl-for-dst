@@ -503,6 +503,7 @@ EndHint:
     Public FrmInstanceShaderPack As PageInstanceShaderPack
     Public FrmInstanceFavorites As PageInstanceFavorites
     Public FrmInstanceScreenshot As PageInstanceScreenshot
+    Public FrmInstanceLogs As PageInstanceLogs
     Public FrmDownloadModify As PageDownloadModify
 
     '资源信息分页声明
@@ -1118,6 +1119,7 @@ NextFile:
 #Region "每 50ms 执行一次的代码"
             HintTick()
             MyMsgBoxTick()
+            If DstAchievements.HasPendingNotification Then FrmMain.AchievementTick()
             FrmMain.DragTick()
             LoaderTaskbarProgressRefresh()
             If ThemeDontClick = 2 Then ThemeRefresh()

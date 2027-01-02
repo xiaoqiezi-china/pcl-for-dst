@@ -492,7 +492,7 @@ Refresh:
                 {6, RadioLauncherTheme6}, {7, RadioLauncherTheme7}, {8, RadioLauncherTheme8},
                 {9, RadioLauncherTheme9}, {10, RadioLauncherTheme10}, {11, RadioLauncherTheme11},
                 {12, RadioLauncherTheme12}, {13, RadioLauncherTheme13}, {14, RadioLauncherTheme14},
-                {15, RadioLauncherTheme15}, {16, RadioLauncherTheme16}
+                {15, RadioLauncherTheme15}, {16, RadioLauncherTheme16}, {ThemeNewYear, RadioLauncherTheme17}
             }
             AniControlEnabled += 1
             Try
@@ -708,6 +708,7 @@ Refresh:
                 FrmInstanceLeft.ItemShaderPack.Visibility = If(FeatureHidden("UiHiddenInstanceShaderPack"), Visibility.Collapsed, Visibility.Visible)
                 FrmInstanceLeft.ItemFavorites.Visibility = If(FeatureHidden("UiHiddenInstanceFavorites"), Visibility.Collapsed, Visibility.Visible)
                 FrmInstanceLeft.ItemScreenshot.Visibility = If(FeatureHidden("UiHiddenInstanceScreenshot"), Visibility.Collapsed, Visibility.Visible)
+                FrmInstanceLeft.ItemLogs.Visibility = If(FeatureHidden("UiHiddenInstanceLogs"), Visibility.Collapsed, Visibility.Visible)
             End If
             '设置子页面（联机与机器人是 DPCL 恢复/新增的可用入口）
             If FrmSetupLeft IsNot Nothing Then

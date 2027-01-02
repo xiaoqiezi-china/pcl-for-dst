@@ -327,9 +327,9 @@ PreFin:
 
 #Region "服务器"
 
-    '当第三方登录更改时，清空版本列表缓存以更新版本分类
-    'TODO: 这会不会导致拖拽改变第三方登录的时候版本列表缓存没有更新？
-    Public Shared Sub OnVersionServerLoginChanged(Type As Integer)
+    '只有统一通行证和 Authlib 会改变 McInstance.Info。普通登录方式互切无需重新加载版本和扫描 versions。
+    Public Shared Sub OnVersionServerLoginChanged(OldType As Integer, NewType As Integer)
+        If OldType <> 3 AndAlso OldType <> 4 AndAlso NewType <> 3 AndAlso NewType <> 4 Then Return
         If FrmInstanceSetup Is Nothing Then Return
         WriteIni(McFolderSelected & "PCL.ini", "InstanceCache", "")
         If PageInstanceLeft.Instance Is Nothing Then Return

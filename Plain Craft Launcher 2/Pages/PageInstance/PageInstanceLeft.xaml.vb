@@ -30,7 +30,7 @@ Public Class PageInstanceLeft
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemOverall.Check, ItemModpackVersion.Check, ItemMod.Check, ItemSaves.Check, ItemModDisabled.Check, ItemSetup.Check, ItemModify.Check, ItemExport.Check, ItemResourcePack.Check, ItemShaderPack.Check, ItemFavorites.Check, ItemScreenshot.Check
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemOverall.Check, ItemModpackVersion.Check, ItemMod.Check, ItemSaves.Check, ItemModDisabled.Check, ItemSetup.Check, ItemModify.Check, ItemExport.Check, ItemResourcePack.Check, ItemShaderPack.Check, ItemFavorites.Check, ItemScreenshot.Check, ItemLogs.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会导致切换到页面 0
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
@@ -75,6 +75,9 @@ Public Class PageInstanceLeft
             Case FormMain.PageSubType.InstanceScreenshot
                 If FrmInstanceScreenshot Is Nothing Then FrmInstanceScreenshot = New PageInstanceScreenshot
                 Return FrmInstanceScreenshot
+            Case FormMain.PageSubType.InstanceLogs
+                If FrmInstanceLogs Is Nothing Then FrmInstanceLogs = New PageInstanceLogs
+                Return FrmInstanceLogs
             Case Else
                 Throw New Exception("未知的版本设置子页面种类：" & ID)
         End Select
@@ -154,6 +157,9 @@ Public Class PageInstanceLeft
             Case FormMain.PageSubType.InstanceFavorites
                 FrmInstanceFavorites?.Refresh()
                 ItemFavorites.Checked = True
+            Case FormMain.PageSubType.InstanceLogs
+                If ItemLogs.Checked Then FrmInstanceLogs?.Refresh()
+                ItemLogs.Checked = True
             Case FormMain.PageSubType.InstanceModpackVersion
                 FrmInstanceModpackVersion?.RefreshAll()
                 ItemModpackVersion.Checked = True

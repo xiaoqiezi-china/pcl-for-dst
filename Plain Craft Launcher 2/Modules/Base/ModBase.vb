@@ -7,7 +7,7 @@ Public Module ModBase
 
     '下列版本信息由更新器自动修改
     Public Const VersionBaseName As String = "1.3.4"
-    Public Const VersionReleaseName As String = VersionBaseName & "-rc.1"
+    Public Const VersionReleaseName As String = VersionBaseName
     Public Const CommitHash As String = "" 'Commit Hash，由 GitHub Workflow 自动替换
     ''' <summary>配置迁移修订号；只有新增/修改迁移逻辑时才递增，与展示版本和更新比较版本无关。</summary>
     Public Const ConfigMigrationVersion As Integer = 1

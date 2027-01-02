@@ -19,6 +19,9 @@ public static class Configs {
     /// <summary>安装过 GTNH 后永久保留统计入口；作为普通启动器配置保存在 AppData 的 config.json。</summary>
     public static readonly ConfigEntry<bool> GtnhStatisticsActivated = new("GtnhStatisticsActivated", false);
 
+    // 启动器成就：稳定 ID → 首次解锁时间（Unix 秒），不随游戏版本、登录账号切换。
+    public static readonly ConfigEntry<Dictionary<string, long>> AchievementUnlocks = new("AchievementUnlocks", []);
+
     // 提示
 
     public static readonly ConfigEntry<bool> HintModifyInstanceWarning = new("HintModifyInstanceWarning", false);

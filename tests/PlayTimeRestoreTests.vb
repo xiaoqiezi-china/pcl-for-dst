@@ -23,6 +23,7 @@ Module PlayTimeRestoreTests
         Console.OutputEncoding = Encoding.UTF8
         Console.WriteLine("=== 云端时长恢复映射 ===")
         RunTest("覆盖前检查", AddressOf TestRestorePreconditions)
+        RunTest("含启动时间的云端快照落盘和回读", AddressOf TestRestoreRoundTrip)
         RunTest("稳定 ID 与未安装版本", AddressOf TestStableIdAndUninstalledFallback)
         RunTest("保留每日明细", AddressOf TestPreservesDailyDetailWithoutFakeDate)
         RunTest("同名不同 ID", AddressOf TestSameNameDifferentIdsDoNotOverwrite)
@@ -81,6 +82,32 @@ Module PlayTimeRestoreTests
               "本地统计不可读时拒绝覆盖")
         Check(DstPlayTimeCloudRestore.ValidateRestoreAllowed(False, True) = "",
               "无运行会话且本地可读时允许恢复")
+    End Sub
+
+    Private Sub TestRestoreRoundTrip()
+        Dim Root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "dpcl-restore-" & Guid.NewGuid().ToString("N")))
+        Try
+            Dim StatsPath = Path.Combine(Root.FullName, "PlayTimeStats.json")
+            Dim Key = "c:\mc\versions\Test"
+            Dim Stats = Existing(New JProperty(Key, Entry("Test", Key, New JObject())))
+            DstPlayTimeMigration.SaveStats(StatsPath, Stats)
+            Dim Cloud = Item(Key, "Test", 657)
+            Cloud.FirstLaunch = New Date(2027, 1, 1, 11, 59, 45, DateTimeKind.Local)
+            Cloud.LastLaunch = New Date(2027, 1, 1, 20, 43, 58, DateTimeKind.Local)
+            Dim Snapshot = BuildSnapshot(Cloud)
+            For i = 1 To 2
+                Stats("Versions") = DstPlayTimeCloudRestore.BuildRestoredVersions(Stats, Snapshot, Nothing)
+                DstPlayTimeMigration.SaveStats(StatsPath, Stats)
+                Dim Saved = DstPlayTimeMigration.LoadStats(StatsPath)
+                Check(JToken.DeepEquals(Stats, Saved), "恢复后总表逐字段一致")
+                Check(Saved("Versions")(Key)("AdjustmentSeconds").Value(Of Double)() = 657, "重复恢复时总时长保持不变")
+                Check(Saved("Versions")(Key)("FirstLaunchTime").Type = JTokenType.String AndAlso
+                      Saved("Versions")(Key)("LastLaunchTime").Type = JTokenType.String, "首次和最后启动时间保持字符串")
+                Stats = Saved
+            Next
+        Finally
+            Root.Delete(True)
+        End Try
     End Sub
 
     Private Sub TestStableIdAndUninstalledFallback()

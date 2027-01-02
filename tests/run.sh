@@ -138,6 +138,20 @@ run_tests() {
 }
 
 FAILED=0
+run_tests AchievementTests \
+    "$SRC/Modules/DstAchievements.vb" \
+    tests/AchievementTests.vb || FAILED=1
+
+run_tests GtnhQuestTests \
+    "$SRC/Modules/Minecraft/ModGtnhQuestProgress.vb" \
+    tests/GtnhQuestTests.vb \
+    /imports:System.Linq,System.Threading \
+    "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
+
+run_tests GameLogTests \
+    "$SRC/Modules/DstGameLogs.vb" \
+    tests/GameLogTests.vb || FAILED=1
+
 run_tests NbtTests \
     "$SRC/Modules/DstNbt.vb" \
     "$SRC/Modules/DstNbtPath.vb" \
@@ -238,6 +252,8 @@ run_tests PlayTimeMigrationTests \
     "/r:$SRC/Resources/Newtonsoft.Json.dll" || FAILED=1
 
 run_tests PlayTimeRestoreTests \
+    "$SRC/Modules/DstAtomicFile.vb" \
+    "$SRC/Modules/Minecraft/DstPlayTimeMigration.vb" \
     "$SRC/Modules/Minecraft/ModPlayTimeCloud.vb" \
     "$SRC/Modules/Minecraft/DstPlayTimeCloudRestore.vb" \
     tests/PlayTimeRestoreTests.vb \

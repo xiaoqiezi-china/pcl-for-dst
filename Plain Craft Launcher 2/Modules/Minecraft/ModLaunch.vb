@@ -2372,6 +2372,14 @@ IgnoreCustomSkin:
     Private Sub McLaunchEnd()
         McLaunchLog("开始启动结束处理")
 
+        '在可能关闭启动器前登记成功启动。成就配置异常不能让已启动的游戏被判为启动失败。
+        Try
+            DstAchievements.RecordBoot()
+            RunInUi(Sub() FrmMy?.RefreshAchievements())
+        Catch ex As Exception
+            Logger.Warn(ex, "记录 Minecraft 启动次数或成就失败")
+        End Try
+
         '暂停或开始音乐播放
         If Settings.Get(Of Boolean)("UiMusicStop") Then
             RunInUi(Sub() If MusicPause() Then Logger.Info("已根据设置，在启动后暂停音乐播放"))
@@ -2397,9 +2405,6 @@ IgnoreCustomSkin:
             Case 5
                 '啥都不干
         End Select
-
-        '启动计数
-        Settings.Set("SystemLaunchCount", Settings.Get(Of Integer)("SystemLaunchCount") + 1)
 
     End Sub
 

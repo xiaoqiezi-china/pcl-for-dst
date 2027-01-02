@@ -21,6 +21,7 @@ Friend Module ModTheme
     ''' </para>
     ''' </summary>
     Public Const ThemeCustom As Integer = 16
+    Public Const ThemeNewYear As Integer = 17
 
     ''' <summary>当前主题是不是定制主题。</summary>
     Public ReadOnly Property IsCustomTheme As Boolean
@@ -537,6 +538,14 @@ Friend Module ModTheme
                 BubbleMineText = New MyColor(255, 255, 255)
                 BubbleMetaText = New MyColor(166, 166, 166)
             End If
+            '朱红在浅底上用深一档，深底上用亮一档；气泡配白字，始终用深红。
+            If ThemeNow = ThemeNewYear Then
+                Dim OnDark = Dark OrElse Appearance = AppearanceStyle.Indra
+                Color2 = If(OnDark, New MyColor(255, 162, 136), New MyColor(161, 26, 29))
+                Color3 = If(OnDark, New MyColor(255, 127, 107), New MyColor(194, 38, 31))
+                Color4 = If(OnDark, New MyColor(255, 188, 159), New MyColor(223, 78, 55))
+                BubbleMineBack = New MyColor(194, 38, 31)
+            End If
             '离开高对比度后要恢复常规主题的白色，否则按钮文字会沿用上一轮的黑色。
             If Not IsHighContrast Then SetColorBrush("ColorBrushWhite", New MyColor(255, 255, 255))
             '定制主题的逐项颜色覆盖必须放在写资源之前；官方 0~14 不使用这个覆盖层。
@@ -576,6 +585,9 @@ Friend Module ModTheme
             If IsHighContrast Then
                 TabTextIdle = New MyColor(190, 255, 255, 255)
                 TabSelectedBack = New MyColor(60, 255, 255, 255)
+            ElseIf ThemeNow = ThemeNewYear Then
+                TabTextIdle = New MyColor(255, 248, 231)
+                TabSelectedBack = If(Dark OrElse Appearance = AppearanceStyle.Indra, New MyColor(52, 21, 24), New MyColor(255, 247, 225))
             ElseIf Appearance = AppearanceStyle.Indra OrElse Dark Then
                 TabTextIdle = New MyColor(190, 255, 255, 255)
                 TabSelectedBack = New MyColor(255, 35, 43, 54)
@@ -600,8 +612,11 @@ Friend Module ModTheme
             'Indra 外观恒为深色：它是一整套写死的外观，不跟随深浅设置
             Dim IsDarkMode As Boolean = Appearance = AppearanceStyle.Indra OrElse Settings.Get(Of Boolean)("DstDarkMode")
 
-            '顶部条背景：高对比度与 Indra 外观都用纯色，PCL 用内置渐变
-            If IsHighContrast Then
+            '纹样与底色共用标题栏的不透明度；切换回其他主题时清空矢量纹样。
+            FrmMain.TitlePattern.Background = If(ThemeNow = ThemeNewYear, DirectCast(FrmMain.FindResource("NewYearClouds"), DrawingBrush), Nothing)
+            If ThemeNow = ThemeNewYear Then
+                FrmMain.TitleBackdrop.Background = DirectCast(FrmMain.FindResource(If(IsDarkMode, "NewYearTitleDark", "NewYearTitleLight")), LinearGradientBrush)
+            ElseIf IsHighContrast Then
                 '高对比度要的是边界清楚，渐变会被看成模糊，直接用纯黑
                 FrmMain.TitleBackdrop.Background = New SolidColorBrush(New MyColor(0, 0, 0))
                 FrmMain.TitleBackdrop.Background.Freeze()
@@ -736,6 +751,8 @@ Friend Module ModTheme
             Case ThemeCustom
                 '定制主题的九个颜色由用户逐项指定，这里仅保留深色标题栏使用的基准。
                 ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
+            Case ThemeNewYear
+                ColorHue = 3 : ColorSat = 82 : ColorLightAdjust = 0 : ColorHueTopbarDelta = 0
             Case 42 '官方保留的旧版主题
                 ColorHue = 225 : ColorSat = 60 : ColorLightAdjust = -15 : ColorHueTopbarDelta = 0
             Case Else
@@ -895,8 +912,8 @@ Friend Module ModTheme
 
     ''' <summary>主题是否可用。全部开放，但仍然走这套判断，方便以后按需收紧。</summary>
     Friend Function ThemeCheckOne(Id As Integer) As Boolean
-        '0~14 是官方内置主题，15 是高对比度，16 是定制；42 是官方仍认可的旧版主题。
-        Return (Id >= 0 AndAlso Id <= ThemeCustom) OrElse Id = 42
+        '0~14 是官方内置主题，15~17 是 DPCL 主题；42 是官方仍认可的旧版主题。
+        Return (Id >= 0 AndAlso Id <= ThemeNewYear) OrElse Id = 42
     End Function
 
     ''' <summary>

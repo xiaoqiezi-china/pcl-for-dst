@@ -296,13 +296,13 @@ Public Class Settings
         New Setting("UiHiddenInstanceShaderPack", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenInstanceFavorites", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenInstanceScreenshot", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
+        New Setting("UiHiddenInstanceLogs", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenFunctionMy", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenLinkSettings", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenFunctionSaveDetail", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenToolDeepseek", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenToolMusic", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenToolDownloader", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
-        New Setting("UiHiddenToolNokeys", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenToolMemory", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenToolI18n", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
         New Setting("UiHiddenFunctionAutoHanhua", False, OnChanged:=AddressOf PageSetupUI.HiddenRefresh),
@@ -327,7 +327,7 @@ Public Class Settings
         New Setting("VersionArgumentJavaV2", 0, Source:=Sources.Instance),
         New Setting("VersionArgumentJavaRange", "", Source:=Sources.Instance),
         New Setting("VersionServerEnter", "", Source:=Sources.Instance),
-        New Setting("VersionServerLogin", 0, Source:=Sources.Instance, OnChanged:=AddressOf PageInstanceSetup.OnVersionServerLoginChanged),
+        New Setting("VersionServerLogin", 0, Source:=Sources.Instance) With {.OnTransition = AddressOf PageInstanceSetup.OnVersionServerLoginChanged},
         New Setting("VersionServerNide", "", Source:=Sources.Instance),
         New Setting("VersionServerAuthRegister", "", Source:=Sources.Instance),
         New Setting("VersionServerAuthName", "", Source:=Sources.Instance),
@@ -359,6 +359,13 @@ Public Class Settings
         ''' 当设置项的值实际被改变时触发，参数为新值。
         ''' </summary>
         Public OnChanged As Action(Of Object)
+        ''' <summary>仅在需要区分切换前后状态时使用，参数依次为旧值和新值。</summary>
+        Public OnTransition As Action(Of Object, Object)
+
+        Public Sub NotifyChanged(OldValue As Object, NewValue As Object)
+            OnChanged?.Invoke(NewValue)
+            OnTransition?.Invoke(OldValue, NewValue)
+        End Sub
         ''' <summary>
         ''' 该设置的值的实际类型。
         ''' </summary>
@@ -516,7 +523,7 @@ Public Class Settings
                 Return False
             End If
             '触发改变事件（必须在保存之后，以保证 VersionServerLogin 之类的在事件中读取到的是最新的值）
-            If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Value)
+            Entry.NotifyChanged(OldValue, Value)
             Return True
         Catch ex As Exception
             Logger.Error(ex, $"设置设置项时出错（{Key}, {Value}）")
@@ -617,7 +624,8 @@ Public Class Settings
         Try
             '判断是否一致
             If Entry.GetCache(Instance) Is Nothing Then [Get](Key, Instance)
-            If Entry.GetCache(Instance) = Entry.DefaultValue Then Return
+            Dim OldValue As Object = Entry.GetCache(Instance)
+            If OldValue = Entry.DefaultValue Then Return
             '先确认旧值确实能从持久化位置删除，再更新内存与事件。
             Dim Removed As Boolean
             Select Case Entry.Source
@@ -643,7 +651,7 @@ Public Class Settings
             End If
             Entry.Set(Entry.DefaultValue, Instance)
             '触发改变事件
-            If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Entry.DefaultValue)
+            Entry.NotifyChanged(OldValue, Entry.DefaultValue)
         Catch ex As Exception
             Logger.Error(ex, $"重置设置项时出错（{Key}）")
         End Try

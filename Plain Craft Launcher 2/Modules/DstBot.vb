@@ -5,12 +5,9 @@ Imports System.Threading
 Public Class DstServer
     Public Property InstanceId As String = ""
     Public Property Nickname As String = ""
-    ''' <summary>面板下发的地址，可能是玩家可见的域名/代理入口，未必能直连。</summary>
+    ''' <summary>面板下发的显示地址，供服务器列表和「复制 IP」使用。</summary>
     Public Property Ip As String = ""
-    ''' <summary>
-    ''' 面板下发的真实探测地址。与 <see cref="Ip"/> 不同时，只有它才解析得出、连得上，
-    ''' 延迟与人数都必须按它来测。<see cref="Ip"/> 为空时退回 Ip。
-    ''' </summary>
+    ''' <summary>面板下发的真实地址，优先用于探测延迟与人数。</summary>
     Public Property RealIp As String = ""
     ''' <summary>面板是否给出了在线状态。为 false 表示面板返回 null，只能靠本地探测判断。</summary>
     Public Property OnlineKnown As Boolean = False
@@ -26,14 +23,17 @@ Public Class DstServer
     ''' <summary>是否为用户自己添加的服务器（来自 DstCustomServer，不随机器人列表刷新）。</summary>
     Public Property IsCustom As Boolean = False
 
-    ''' <summary>
-    ''' 探测、显示、复制一律用这个地址：有 realIP 就用它，否则用 ip。
-    ''' 面板的 ip 可能是只在特定网络里才解析的入口域名，直接探测必然超时。
-    ''' </summary>
-    Public ReadOnly Property ConnectAddress As String
+    ''' <summary>列表与复制共用显示地址，面板未提供时才用真实地址。</summary>
+    Public ReadOnly Property DisplayAddress As String
         Get
-            If RealIp <> "" Then Return RealIp
-            Return Ip
+            Return If(String.IsNullOrWhiteSpace(Ip), RealIp, Ip)
+        End Get
+    End Property
+
+    ''' <summary>探测优先使用真实地址，缺失时使用显示地址。</summary>
+    Public ReadOnly Property ProbeAddress As String
+        Get
+            Return If(String.IsNullOrWhiteSpace(RealIp), Ip, RealIp)
         End Get
     End Property
 
@@ -1580,8 +1580,7 @@ Friend Module DstBot
                 Dim Parsed As New List(Of DstServer)
                 Dim Arr As JArray = JArray.Parse(Json)
                 For Each Item As JToken In Arr
-                    '面板只给"服务器开着没有"，人数与延迟全部交给本地 SLPing；
-                    'realIP 才是能直连的地址，ip 可能只是面板自己内网用的入口域名
+                    '面板只给在线状态，人数与延迟交给本地 SLPing。
                     Dim OnlineToken = Item("isOnline")
                     Dim S As New DstServer With {
                         .InstanceId = If(Item("instance_id"), "").ToString(),
@@ -1595,15 +1594,11 @@ Friend Module DstBot
                         S.OnlineKnown = True
                         S.IsOnline = OnlineToken.ToString().ToLower() = "true"
                     End If
-                    '没给 realIP 时退回 ip，避免界面与探测都要判空
-                    If S.RealIp = "" Then S.RealIp = S.Ip
-                    If S.Ip = "" Then S.Ip = S.RealIp
-                    If S.Nickname = "" Then S.Nickname = S.Ip
-                    '同一实例、同一连接地址 → 直接沿用旧对象，只把面板字段刷新上去。
-                    '地址变了说明指向换了台服，旧数据不再成立，必须丢掉重测。
+                    If String.IsNullOrWhiteSpace(S.Nickname) Then S.Nickname = If(S.DisplayAddress <> "", S.DisplayAddress, "未命名服务器")
+                    '只修改显示地址时保留探测结果；探测目标变化时才需要重测。
                     Dim Old As DstServer = Nothing
                     If S.InstanceId <> "" AndAlso Previous.TryGetValue(S.InstanceId, Old) AndAlso
-                       String.Equals(Old.ConnectAddress, S.ConnectAddress, StringComparison.OrdinalIgnoreCase) Then
+                       String.Equals(Old.ProbeAddress, S.ProbeAddress, StringComparison.OrdinalIgnoreCase) Then
                         Old.Nickname = S.Nickname
                         Old.Ip = S.Ip
                         Old.RealIp = S.RealIp

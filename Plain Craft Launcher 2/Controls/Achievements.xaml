@@ -1,0 +1,167 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:PCL">
+    <Style x:Key="AchievementIcon" TargetType="Image">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+    </Style>
+    <Style x:Key="AchievementText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="/Resources/AchievementFont/#Minecraft AE Pixel, Microsoft YaHei UI" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="Aliased" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <!-- 160 × 32，按两倍像素绘制。 -->
+    <DataTemplate x:Key="AchievementToastTemplate">
+        <Grid Width="320" Height="64" RenderOptions.BitmapScalingMode="NearestNeighbor" UseLayoutRounding="True">
+            <Image Source="/Images/Achievements/advancement.png" Stretch="Fill" />
+            <local:AchievementIconImage Style="{StaticResource AchievementIcon}" HorizontalAlignment="Left" Margin="16,0,0,0" />
+            <TextBlock x:Name="Announcement" Style="{StaticResource AchievementText}" Text="{Binding Announcement}"
+                       Foreground="Yellow" Margin="60,13,12,0" VerticalAlignment="Top" />
+            <Viewbox Margin="60,35,12,0" VerticalAlignment="Top" HorizontalAlignment="Left" StretchDirection="DownOnly">
+                <TextBlock Style="{StaticResource AchievementText}" Text="{Binding Title}" />
+            </Viewbox>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Kind}" Value="Challenge">
+                <Setter TargetName="Announcement" Property="Foreground" Value="#FF88FF" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate x:Key="AchievementNodeTemplate">
+        <Grid Width="52" Height="52" Focusable="True" Background="Transparent"
+              AutomationProperties.Name="{Binding Item.Title}" AutomationProperties.HelpText="{Binding Item.Description}">
+            <!-- 详情和暗幕不参与命中测试或节点布局，鼠标移出即收起。 -->
+            <local:AchievementDetail x:Name="Detail" Visibility="Collapsed" IsHitTestVisible="False">
+                <Rectangle Fill="#44000000" />
+                <Border BorderThickness="2" BorderBrush="Black"
+                        Background="#212121" CornerRadius="4">
+                    <Border BorderBrush="#555555" BorderThickness="2" Padding="6">
+                        <StackPanel>
+                            <TextBlock x:Name="Description" Style="{StaticResource AchievementText}" Foreground="#55FF55"
+                                       TextWrapping="Wrap" LineHeight="18" Text="{Binding Item.Description}" />
+                            <Viewbox x:Name="Time" HorizontalAlignment="Left" Margin="0,5,0,0" StretchDirection="DownOnly">
+                                <TextBlock Style="{StaticResource AchievementText}" Foreground="#BEBEBE"
+                                           Text="{Binding UnlockedAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}" />
+                            </Viewbox>
+                        </StackPanel>
+                    </Border>
+                </Border>
+                <Image x:Name="TitleStrip" Width="230" Height="52"
+                       Source="/Images/Achievements/box_obtained.png" Stretch="Fill" />
+                <Grid Width="158" Height="22">
+                    <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                        <TextBlock Style="{StaticResource AchievementText}" Text="{Binding Item.Title}" />
+                    </Viewbox>
+                </Grid>
+            </local:AchievementDetail>
+            <Image Source="{Binding Frame}" Stretch="Fill" />
+            <local:AchievementIconImage Style="{StaticResource AchievementIcon}" DataContext="{Binding Item}" />
+        </Grid>
+        <DataTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Detail" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="Detail" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsMouseCaptured, RelativeSource={RelativeSource AncestorType=local:AchievementViewport}}" Value="True">
+                <Setter TargetName="Detail" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsUnlocked}" Value="False">
+                <Setter TargetName="TitleStrip" Property="Source" Value="/Images/Achievements/box_unobtained.png" />
+                <Setter TargetName="Time" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Item.Kind}" Value="Challenge">
+                <Setter TargetName="Description" Property="Foreground" Value="#FF88FF" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <Style x:Key="AchievementTab" TargetType="Button">
+        <Setter Property="Width" Value="56" />
+        <Setter Property="Height" Value="64" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate x:Key="AchievementBoardTemplate">
+        <Viewbox Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor">
+            <Grid Width="504" Height="336">
+                <local:AchievementViewport x:Name="Viewport" Margin="18,92,18,18" ClipToBounds="True">
+                    <local:AchievementViewport.Style>
+                        <Style TargetType="local:AchievementViewport">
+                            <Setter Property="Cursor" Value="Arrow" />
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseCaptured" Value="True">
+                                    <Setter Property="Cursor" Value="SizeAll" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </local:AchievementViewport.Style>
+                    <Border.Background>
+                        <ImageBrush ImageSource="{Binding BackgroundUri}" Transform="{Binding PanTransform, ElementName=Viewport}" TileMode="Tile"
+                                    ViewportUnits="Absolute" Viewport="0,0,32,32" />
+                    </Border.Background>
+                        <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource AchievementNodeTemplate}"
+                                      RenderTransform="{Binding PanTransform, ElementName=Viewport}">
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DataContext.IsAdmin, RelativeSource={RelativeSource AncestorType=local:AchievementViewport}}" Value="True">
+                                            <Setter Property="Cursor" Value="Hand" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter Property="Panel.ZIndex" Value="1" />
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Panel.ZIndex" Value="2" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <local:AchievementTree />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                </local:AchievementViewport>
+                <!-- 原图 256 × 256，仅左上 252 × 140 为窗口；保留内侧的半透明投影。 -->
+                <Image Width="504" Height="280" VerticalAlignment="Bottom" Stretch="Fill" IsHitTestVisible="False">
+                    <Image.Source>
+                        <CroppedBitmap Source="/Images/Achievements/window.png" SourceRect="0,0,252,140" />
+                    </Image.Source>
+                </Image>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <Button Style="{StaticResource AchievementTab}" Tag="MC" ToolTip="启动器">
+                        <Grid>
+                            <Image Source="{Binding McTabUri}" />
+                            <Image Source="/Images/Achievements/paper.png" Width="32" Height="32" Margin="0,4,0,0" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource AchievementTab}" Tag="GTNH" ToolTip="GTNH" Margin="8,0,0,0">
+                        <Grid>
+                            <Image Source="{Binding GtnhTabUri}" />
+                            <Image Source="/Images/Icons/Gtnh.png" Width="32" Height="32" Margin="0,4,0,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+                <TextBlock Style="{StaticResource AchievementText}" Text="{Binding Heading}" Foreground="#404040"
+                           Margin="18,68,0,0" VerticalAlignment="Top" />
+                <TextBlock Style="{StaticResource AchievementText}" Text="{Binding Counter}" Foreground="#404040"
+                           Margin="0,68,18,0" HorizontalAlignment="Right" VerticalAlignment="Top" />
+            </Grid>
+        </Viewbox>
+    </DataTemplate>
+</ResourceDictionary>

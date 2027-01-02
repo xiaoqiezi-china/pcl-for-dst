@@ -12,6 +12,19 @@ Public Module DstPlayTimeMigration
     Public Const LegacyStatsFileName As String = "PlayTime.json"
     Private ReadOnly BackupLock As New Object()
     Private ReadOnly CorruptBackups As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+    '时间由业务层按 RoundtripKind 解析。自动转成 Date 会改变时区/精度，并使 DeepEquals 把原字符串判为不同。
+    Private ReadOnly TimeJsonSettings As New JsonSerializerSettings With {
+        .DateParseHandling = DateParseHandling.None, .CheckAdditionalContent = True}
+
+    Friend Function ParseTimeJson(Raw As String) As JToken
+        Return JsonConvert.DeserializeObject(Of JToken)(Raw, TimeJsonSettings)
+    End Function
+
+    Private Function ReadStatsObject(FilePath As String) As JObject
+        Dim Parsed = TryCast(ParseTimeJson(ReadSharedText(FilePath)), JObject)
+        If Parsed Is Nothing OrElse TryCast(Parsed("Versions"), JObject) Is Nothing Then Return Nothing
+        Return Parsed
+    End Function
 
     Public Function GetLegacyPath(VersionPath As String) As String
         If String.IsNullOrWhiteSpace(VersionPath) Then Return ""
@@ -35,7 +48,7 @@ Public Module DstPlayTimeMigration
 
         Dim Stats As JObject = Nothing
         Try
-            Stats = TryCast(JToken.Parse(Raw), JObject)
+            Stats = TryCast(ParseTimeJson(Raw), JObject)
         Catch ex As Exception
             Dim Backup = BackupCorruptStats(FilePath, Raw)
             Throw New InvalidDataException(
@@ -62,17 +75,13 @@ Public Module DstPlayTimeMigration
             Sub(TempPath As String)
                 File.WriteAllText(TempPath, Stats.ToString(Formatting.Indented), New UTF8Encoding(False))
             End Sub,
-            Function(TempPath As String) As Boolean
-                Dim Parsed As JObject = TryCast(JToken.Parse(ReadSharedText(TempPath)), JObject)
-                Return Parsed IsNot Nothing AndAlso TryCast(Parsed("Versions"), JObject) IsNot Nothing
-            End Function)
+            Function(TempPath) JToken.DeepEquals(ReadStatsObject(TempPath), Stats),
+            ValidateBackup:=Function(BackupPath) ReadStatsObject(BackupPath) IsNot Nothing)
         If Not Result.Success Then
             Throw New IOException($"写入游玩时长总表失败（{Result.Stage}）：{Result.ErrorMessage}")
         End If
 
-        Dim ReRead As JObject = TryCast(JToken.Parse(ReadSharedText(FilePath)), JObject)
-        If ReRead Is Nothing OrElse TryCast(ReRead("Versions"), JObject) Is Nothing OrElse
-           Not JToken.DeepEquals(ReRead, Stats) Then
+        If Not JToken.DeepEquals(ReadStatsObject(FilePath), Stats) Then
             Throw New IOException($"写入游玩时长总表后回读校验失败：{FilePath}")
         End If
     End Sub
@@ -84,7 +93,7 @@ Public Module DstPlayTimeMigration
         If Candidate = "" OrElse Not File.Exists(Candidate) Then Return Nothing
         Dim Old As JObject
         Try
-            Old = TryCast(JToken.Parse(ReadSharedText(Candidate)), JObject)
+            Old = TryCast(ParseTimeJson(ReadSharedText(Candidate)), JObject)
         Catch ex As Exception
             Throw New InvalidDataException($"旧游玩时长记录读取失败，已保留旧文件：{Candidate}", ex)
         End Try

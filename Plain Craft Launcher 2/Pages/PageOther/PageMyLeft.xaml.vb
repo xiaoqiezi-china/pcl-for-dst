@@ -1,9 +1,9 @@
 ''' <summary>
-''' 我的页面的左侧分类：账号、统计、衣柜，以及安装过 GTNH 后出现的独立 GTNH 页。
+''' 我的页面的左侧分类：账号、统计、成就、衣柜，以及安装过 GTNH 后出现的独立 GTNH 页。
 ''' </summary>
 Public Class PageMyLeft
 
-    ''' <summary>当前选中的分类：0 账号、1 统计、2 衣柜、3 GTNH。</summary>
+    ''' <summary>当前选中的分类：0 账号、1 统计、2 衣柜、3 GTNH、4 成就。</summary>
     Public PageID As Integer = 0
 
     ''' <summary>代码同步左侧勾选状态时，抑制单选框联动触发 PageChange。</summary>
@@ -27,7 +27,7 @@ Public Class PageMyLeft
         ItemGtnh.Visibility = If(GtnhStatisticsIsActivated(), Visibility.Visible, Visibility.Collapsed)
     End Sub
 
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemAccount.Check, ItemStatistics.Check, ItemWardrobe.Check, ItemGtnh.Check
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemAccount.Check, ItemStatistics.Check, ItemWardrobe.Check, ItemGtnh.Check, ItemAchievements.Check
         '尚未初始化控件属性时 sender.Tag 为 Nothing
         If sender.Tag Is Nothing Then Return
         If SyncingSelection Then Return
@@ -104,6 +104,7 @@ Public Class PageMyLeft
             If ItemStatistics IsNot Nothing Then ItemStatistics.Checked = Id = 1
             If ItemWardrobe IsNot Nothing Then ItemWardrobe.Checked = Id = 2
             If ItemGtnh IsNot Nothing Then ItemGtnh.Checked = Id = 3
+            If ItemAchievements IsNot Nothing Then ItemAchievements.Checked = Id = 4
         Finally
             SyncingSelection = False
         End Try

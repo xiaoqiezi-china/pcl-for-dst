@@ -23,6 +23,7 @@ Module PlayTimeMigrationTests
         Console.OutputEncoding = Encoding.UTF8
         Console.WriteLine("=== 游戏时长旧记录迁移 ===")
         RunTest("不存在总表", AddressOf TestMissingStats)
+        RunTest("启动和退出时间回读", AddressOf TestSessionTimes)
         RunTest("损坏总表保护", AddressOf TestCorruptStatsPreservesOriginalAndBackup)
         RunTest("Versions 类型错误", AddressOf TestWrongVersionsTypeIsCorrupt)
         RunTest("旧记录只读", AddressOf TestLegacyReadIsSideEffectFree)
@@ -98,6 +99,39 @@ Module PlayTimeMigrationTests
         End Try
     End Sub
 
+    Private Sub TestSessionTimes()
+        Dim Root = NewRoot()
+        Try
+            Dim StatsPath = Path.Combine(Root, "PlayTimeStats.json")
+            Dim Stats = DstPlayTimeMigration.LoadStats(StatsPath)
+            Dim Row As New JObject From {
+                {"FirstLaunchTime", "2027-01-01T11:59:45.0000000+08:00"},
+                {"LastLaunchTime", "2027-01-01T20:43:58.0817130+08:00"},
+                {"LaunchCount", 4}}
+            Stats("Versions")("test") = Row
+            DstPlayTimeMigration.SaveStats(StatsPath, Stats)
+            Dim Saved = DstPlayTimeMigration.LoadStats(StatsPath)
+            Check(JToken.DeepEquals(Stats, Saved), "启动时的时区与小数秒保持不变")
+            Saved("Versions")("test")("LastEndTime") = "2027-01-01T12:54:55.0817130Z"
+            Saved("Versions")("test")("LastSeconds") = 657
+            DstPlayTimeMigration.SaveStats(StatsPath, Saved)
+            Check(JToken.DeepEquals(Saved, DstPlayTimeMigration.LoadStats(StatsPath)), "退出时的 UTC 时间保持不变")
+            Check(JToken.DeepEquals(Stats, DstPlayTimeMigration.LoadStats(StatsPath & ".bak")), "保留上次已验证的总表")
+            Dim Running = DstPlayTimeMigration.ParseTimeJson("[{""Start"":""2027-01-01T20:43:58.0817130+08:00""}]")
+            Check(Running(0)("Start").Type = JTokenType.String AndAlso
+                  Running(0)("Start").ToString() = "2027-01-01T20:43:58.0817130+08:00", "接续会话保留原始时间和时区")
+            Dim Rejected As Boolean = False
+            Try
+                DstPlayTimeMigration.ParseTimeJson("{""Versions"":{}}{}")
+            Catch ex As Newtonsoft.Json.JsonException
+                Rejected = True
+            End Try
+            Check(Rejected, "拒绝总表后的多余 JSON")
+        Finally
+            Cleanup(Root)
+        End Try
+    End Sub
+
     Private Sub TestCorruptStatsPreservesOriginalAndBackup()
         Dim Root = NewRoot()
         Try
@@ -154,6 +188,7 @@ Module PlayTimeMigrationTests
             Check(File.Exists(LegacyPath), "读取旧记录不会删除原文件")
             Check(Entry.Value(Of Boolean)("LegacyMigrated"), "读取结果带迁移标记")
             Check(Entry.Value(Of Integer)("LaunchCount") = 7, "读取旧启动次数")
+            Check(Entry.Value(Of String)("LastEndTime") = "2026-01-02T03:04:05.0000000+08:00", "旧记录时间不被转成本地日期格式")
             Dim Days = CType(Entry("Days"), JObject)
             Check(Days.Count = 1 AndAlso
                   Math.Abs(Days.Properties()(0).Value.Value(Of Double)() - 1234.5) < 0.001, "读取旧总时长")

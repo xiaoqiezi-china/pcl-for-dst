@@ -177,6 +177,10 @@
                 </StackPanel>
             </Grid>
         </local:MyScrollViewer>
+        <Grid x:Name="PanAchievements" Visibility="Collapsed" Margin="25">
+            <ContentControl x:Name="AchievementBoard" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                            ContentTemplate="{StaticResource AchievementBoardTemplate}" />
+        </Grid>
 
         <local:MyCard x:Name="CardSelect" Visibility="Collapsed" Opacity="0"
                       HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="25,25,25,0" UseAnimation="False">

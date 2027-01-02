@@ -455,8 +455,9 @@ Public Class PageLaunchRight
             .Foreground = New SolidColorBrush(TextColorMain)
         }
         NameRow.Inlines.Add(New Run(Server.Nickname) With {.FontSize = 14, .FontWeight = FontWeights.Bold})
-        If Server.ConnectAddress <> "" Then
-            NameRow.Inlines.Add(New Run("  " & Server.ConnectAddress) With {
+        Dim Address = Server.DisplayAddress
+        If Address <> "" AndAlso Address <> Server.Nickname Then
+            NameRow.Inlines.Add(New Run("  " & Address) With {
                 .FontSize = 11.5, .FontWeight = FontWeights.Normal,
                 .Foreground = New SolidColorBrush(TextColorSub)
             })
@@ -752,7 +753,7 @@ Public Class PageLaunchRight
         Dim MInstall As New MyMenuItem With {.Header = "安装", .IsEnabled = CanDownload}
         Dim MUpdate As New MyMenuItem With {.Header = "覆盖更新", .IsEnabled = CanDownload}
         Dim MSaveAs As New MyMenuItem With {.Header = "另存为", .IsEnabled = CanDownload}
-        Dim MCopyIp As New MyMenuItem With {.Header = "复制 IP"}
+        Dim MCopyIp As New MyMenuItem With {.Header = "复制 IP", .IsEnabled = Server.DisplayAddress <> ""}
         Dim MRefresh As New MyMenuItem With {.Header = "刷新"}
         Dim MPing As New MyMenuItem With {
             .Header = If(Settings.Get(Of Boolean)("DstShowPing"), "隐藏延迟", "显示延迟")}
@@ -822,7 +823,7 @@ Public Class PageLaunchRight
 
     ''' <summary>复制服务器 IP 到剪贴板。</summary>
     Private Sub CopyServerIp(Server As DstServer)
-        Dim Address As String = Server.ConnectAddress
+        Dim Address As String = Server.DisplayAddress
         If Address = "" Then Return
         Try
             My.Computer.Clipboard.SetText(Address)
@@ -893,11 +894,10 @@ Public Class PageLaunchRight
     End Sub
 
     ''' <summary>
-    ''' 对一台服务器发起一次 SLP。地址一律取 <see cref="DstServer.ConnectAddress"/>，
-    ''' 即面板的 realIP：面板下发的 ip 可能只是它自己内网用的入口域名，直连必超时。
+    ''' 对一台服务器发起一次 SLP，优先使用面板下发的真实地址。
     ''' </summary>
     Private Function ProbeServerAsync(S As DstServer) As Task(Of DstPing.PingResult)
-        Dim Target = ParseHostPort(S.ConnectAddress)
+        Dim Target = ParseHostPort(S.ProbeAddress)
         If Target Is Nothing Then Return Task.FromResult(New DstPing.PingResult With {.Error = "地址无效"})
         Return DstPing.ProbeAsync(Target(0), CInt(Target(1)), 5000)
     End Function

@@ -71,7 +71,8 @@
                                 <local:MyComboBoxItem Content="全部" />
                             </local:MyComboBox>
                         </Grid>
-                        <Grid x:Name="PanLauncherTheme" Height="90" Margin="0,0,0,7">                            <Grid.ColumnDefinitions>
+                        <Grid x:Name="PanLauncherTheme" Height="90" Margin="0,0,0,7">
+                            <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Name1" />
                                 <ColumnDefinition />
                                 <ColumnDefinition />
@@ -114,14 +115,15 @@
                                               Grid.Column="3" Grid.Row="2" Text="跳票红" x:Name="RadioLauncherTheme10" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="11" 
                                               Grid.Column="4" Grid.Row="2" Text="极客蓝" x:Name="RadioLauncherTheme11" />
-                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="14" 
-                                              Grid.Column="5" Grid.Row="2" Text="自定义" x:Name="RadioLauncherTheme14" />
-                            <!-- 高对比度独占一行：它不是色相变体，和上面那些不是一类 -->
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="17"
+                                              Grid.Column="5" Grid.Row="2" Text="新年" x:Name="RadioLauncherTheme17" />
+                            <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="14"
+                                              Grid.Column="1" Grid.Row="3" Text="自定义" x:Name="RadioLauncherTheme14" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="15" 
-                                              Grid.Column="1" Grid.Row="3" Text="高对比度" x:Name="RadioLauncherTheme15"
+                                              Grid.Column="2" Grid.Row="3" Text="高对比度" x:Name="RadioLauncherTheme15"
                                               ToolTip="右键调整亮色" />
                             <local:MyRadioBox local:SettingService.Key="UiLauncherTheme" local:SettingService.Value="16" 
-                                              Grid.Column="2" Grid.Row="3" Text="定制" x:Name="RadioLauncherTheme16"
+                                              Grid.Column="3" Grid.Row="3" Text="定制" x:Name="RadioLauncherTheme16"
                                               ToolTip="自己指定 9 个主题色，不再按色相计算。" />
                         </Grid>
                         <!-- 定制主题的 9 个主题色。点色块打开调色板；右键恢复自动 -->
@@ -381,14 +383,14 @@
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="5" Text="光影包管理" x:Name="CheckHiddenInstanceShaderPack" local:SettingService.Key="UiHiddenInstanceShaderPack" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="5" Grid.Column="6" Text="收藏夹" x:Name="CheckHiddenInstanceFavorites" local:SettingService.Key="UiHiddenInstanceFavorites" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="6" Grid.Column="2" Text="截图管理" x:Name="CheckHiddenInstanceScreenshot" local:SettingService.Key="UiHiddenInstanceScreenshot" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="6" Grid.Column="3" Text="日志管理" x:Name="CheckHiddenInstanceLogs" local:SettingService.Key="UiHiddenInstanceLogs" />
                         <TextBlock Grid.Row="7" VerticalAlignment="Center" HorizontalAlignment="Left" Text="DPCL 工具" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="2" Text="Deepseek CE" x:Name="CheckHiddenToolDeepseek" local:SettingService.Key="UiHiddenToolDeepseek" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="3" Text="Music Time" x:Name="CheckHiddenToolMusic" local:SettingService.Key="UiHiddenToolMusic" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="4" Text="下载器" x:Name="CheckHiddenToolDownloader" local:SettingService.Key="UiHiddenToolDownloader" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="5" Text="nokeys" x:Name="CheckHiddenToolNokeys" local:SettingService.Key="UiHiddenToolNokeys" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="6" Text="内存优化" x:Name="CheckHiddenToolMemory" local:SettingService.Key="UiHiddenToolMemory" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="8" Grid.Column="2" Text="汉化工具" x:Name="CheckHiddenToolI18n" local:SettingService.Key="UiHiddenToolI18n" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="8" Grid.Column="3" Text="自动汉化" x:Name="CheckHiddenFunctionAutoHanhua" local:SettingService.Key="UiHiddenFunctionAutoHanhua" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="5" Text="内存优化" x:Name="CheckHiddenToolMemory" local:SettingService.Key="UiHiddenToolMemory" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="7" Grid.Column="6" Text="汉化工具" x:Name="CheckHiddenToolI18n" local:SettingService.Key="UiHiddenToolI18n" />
+                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="8" Grid.Column="2" Text="自动汉化" x:Name="CheckHiddenFunctionAutoHanhua" local:SettingService.Key="UiHiddenFunctionAutoHanhua" />
                         <TextBlock Grid.Row="9" VerticalAlignment="Center" HorizontalAlignment="Left" Text="新增副页面" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="9" Grid.Column="2" Text="我的" x:Name="CheckHiddenFunctionMy" local:SettingService.Key="UiHiddenFunctionMy" />
                         <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="9" Grid.Column="3" Text="联机设置" x:Name="CheckHiddenLinkSettings" local:SettingService.Key="UiHiddenLinkSettings" />

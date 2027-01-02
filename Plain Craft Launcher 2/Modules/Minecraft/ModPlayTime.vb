@@ -143,6 +143,7 @@ Public Module ModPlayTime
         Public Deleted As Boolean
         Public HasRunning As Boolean
         Public Running As TimeSpan
+        Public LongestRunning As TimeSpan
 
         ''' <summary>
         ''' 包含当前正在进行的这一局的总时长。
@@ -185,13 +186,21 @@ Public Module ModPlayTime
             Catch ex As Exception
                 Logger.Warn(ex, $"识别 GTNH 版本类型失败（{Instance.Name}）")
             End Try
-            PlayTimeRegisterLaunch(Session.VersionPath, Instance.Name, Instance.Logo, IsGtnh, Session.StartTime)
-            PlayTimeRequestCloudSync()
-            Logger.Info($"开始统计游玩时长：PID {Session.Pid}（{Instance.Name}）")
+            '总表暂时不可写时，也要保留会话并在进程退出时尝试结算。
+            Dim Registered As Boolean = False
+            Try
+                PlayTimeRegisterLaunch(Session.VersionPath, Instance.Name, Instance.Logo, IsGtnh, Session.StartTime)
+                Registered = True
+            Catch ex As Exception
+                Logger.Warn(ex, $"保存启动记录失败，继续统计本次游玩时长（PID {Session.Pid}）")
+            End Try
             PlayTimeSaveRunning()
-            PlayTimeEnsureHeartbeat()
             '单独等待这个进程退出，避免和启动器自身的生命周期绑死
             RunInNewThread(Sub() PlayTimeMonitor(Session, GameProcess), "PlayTime Monitor " & Session.Pid, ThreadPriority.BelowNormal)
+            PlayTimeEnsureHeartbeat()
+            Logger.Info($"开始统计游玩时长：PID {Session.Pid}（{Instance.Name}）")
+            If Registered AndAlso IsGtnh Then CheckPlayAchievements(Refresh:=True)
+            If Registered Then PlayTimeRequestCloudSync()
         Catch ex As Exception
             Logger.Warn(ex, "开始统计游玩时长失败")
         End Try
@@ -242,7 +251,8 @@ Public Module ModPlayTime
         End SyncLock
         If EndTime < Session.StartTime Then EndTime = Session.StartTime
         Try
-            PlayTimeAddSession(Session.VersionPath, Session.StartTime, EndTime)
+            '只有实际监测到游戏退出才查任务书；启动时补结算历史会话不扫描存档。
+            If PlayTimeAddSession(Session.VersionPath, Session.StartTime, EndTime) Then QueueGtnhQuestCheck()
             Logger.Info($"游玩时长已记录：PID {Session.Pid}（{PlayTimeFormat(EndTime - Session.StartTime)}）")
         Catch ex As Exception
             Logger.Warn(ex, $"保存游玩时长失败（{Session.VersionPath}）")
@@ -263,6 +273,7 @@ Public Module ModPlayTime
         PlayTimeImportAllLegacy()
         PlayTimeResolveLegacyGtnhTypes()
         PlayTimeRestoreRunningSessions()
+        CheckPlayAchievements(Refresh:=True)
         PlayTimeInitializeCloudScheduler()
     End Sub
 
@@ -271,7 +282,7 @@ Public Module ModPlayTime
         Try
             Dim FilePath As String = PlayTimeRunningPath()
             If Not FileUtils.Exists(FilePath) Then Return
-            Dim Arr As JArray = TryCast(FileUtils.ReadAsJson(FilePath), JArray)
+            Dim Arr As JArray = TryCast(DstPlayTimeMigration.ParseTimeJson(FileUtils.ReadAsString(FilePath)), JArray)
             If Arr Is Nothing Then
                 FileUtils.Delete(FilePath)
                 Return
@@ -342,6 +353,7 @@ Public Module ModPlayTime
     End Sub
 
     Private Sub PlayTimeHeartbeatLoop()
+        Dim LastQuestCheck As Date = Date.UtcNow
         Do
             Thread.Sleep(5000)
             Dim ShouldSave As Boolean = False
@@ -362,8 +374,31 @@ Public Module ModPlayTime
                 Return
             End If
             If ShouldSave Then PlayTimeSaveRunning()
+            If CheckPlayAchievements() AndAlso (Date.UtcNow - LastQuestCheck).TotalMinutes >= 1 Then
+                QueueGtnhQuestCheck(LastQuestCheck.AddSeconds(-5))
+                LastQuestCheck = Date.UtcNow
+            End If
         Loop
     End Sub
+
+    '仅在启动、结算或恢复数据后刷新磁盘快照。心跳复用统计页的缓存。
+    Private Function CheckPlayAchievements(Optional Refresh As Boolean = False) As Boolean
+        Try
+            If Refresh Then PlayTimeRefreshEntryCacheNow()
+            Dim Snapshot As New DstAchievements.PlaySnapshot
+            Dim RunningGtnh As Boolean = False
+            For Each Entry In PlayTimeGetAllCached()
+                Snapshot.AddVersion(Entry.IsGtnh, Entry.LaunchCount, Entry.TotalWithRunning.TotalSeconds,
+                                    Entry.Last.TotalSeconds, Entry.LongestRunning.TotalSeconds)
+                If Entry.IsGtnh AndAlso Entry.HasRunning Then RunningGtnh = True
+            Next
+            If Snapshot.Apply() Then RunInUi(Sub() FrmMy?.RefreshAchievements())
+            Return RunningGtnh
+        Catch ex As Exception
+            Logger.Warn(ex, "检查游玩时长成就失败")
+            Return False
+        End Try
+    End Function
 
     ''' <summary>
     ''' 游玩时长数据的存放目录（%AppData%\PCL\），以反斜杠结尾。
@@ -725,13 +760,16 @@ Public Module ModPlayTime
         End SyncLock
     End Sub
 
-    Private Sub PlayTimeAddSession(VersionPath As String, StartTime As Date, EndTime As Date)
+    ''' <summary>结算一次游玩，返回该版本是否为 GTNH。</summary>
+    Private Function PlayTimeAddSession(VersionPath As String, StartTime As Date, EndTime As Date) As Boolean
         Dim Seconds As Double = Math.Max(0, (EndTime - StartTime).TotalSeconds)
+        Dim IsGtnh As Boolean
         SyncLock StatsLock
             Dim Stats As JObject = PlayTimeLoadStats()
             Dim LegacyPath As String = ""
             Dim Entry As JObject = PlayTimeEnsureEntry(Stats, VersionPath, LegacyPath)
             PlayTimeAddToDays(Entry, StartTime, EndTime)
+            IsGtnh = PlayTimeGetBool(Entry("IsGtnh"), False)
             Entry("LastSeconds") = CLng(Math.Round(Seconds))
             Entry("LastEndTime") = PlayTimeToTimeString(EndTime)
             PlayTimeSaveStats(Stats)
@@ -739,7 +777,9 @@ Public Module ModPlayTime
                 LegacyMigrationDone = False
             End If
         End SyncLock
-    End Sub
+        CheckPlayAchievements(Refresh:=True)
+        Return IsGtnh
+    End Function
 
     ''' <summary>
     ''' 读取某个版本的游玩时长汇总。
@@ -875,7 +915,9 @@ Public Module ModPlayTime
                     Result.Add(Item)
                 End If
                 Item.HasRunning = True
-                Item.Running += Date.Now - Session.StartTime
+                Dim Elapsed = Date.Now - Session.StartTime
+                Item.Running += Elapsed
+                If Elapsed > Item.LongestRunning Then Item.LongestRunning = Elapsed
             Next
         End SyncLock
         Return Result
@@ -1428,6 +1470,7 @@ Public Module ModPlayTime
                 Return DstBot.FriendlyError(ex.Message)
             End Try
             PlayTimeSetCloudSuccess(Date.Now)
+            CheckPlayAchievements(Refresh:=True)
             Logger.Info($"已从云端同步游戏时长统计：{Snapshot.Versions.Count} 个版本，共 {Snapshot.TotalSeconds} 秒")
             Return Nothing
         End SyncLock
@@ -1504,7 +1547,7 @@ Public Module ModPlayTime
         Dim FilePath As String = PlayTimeStatsPathGlobal()
         If Not FileUtils.Exists(FilePath) Then Return True
         Try
-            Dim Root As JObject = TryCast(FileUtils.ReadAsJson(FilePath), JObject)
+            Dim Root As JObject = TryCast(DstPlayTimeMigration.ParseTimeJson(FileUtils.ReadAsString(FilePath)), JObject)
             If Root Is Nothing Then Return False
             Return TryCast(Root("Versions"), JObject) IsNot Nothing
         Catch ex As Exception

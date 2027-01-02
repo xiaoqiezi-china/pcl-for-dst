@@ -20,7 +20,7 @@ Public Class PageMy
     ''' 多选时保存被选中版本的稳定键。
     ''' </summary>
     Private ReadOnly SelectedVersionKeys As New HashSet(Of String)
-    'GTNH 任务书进度：后台读取一次，展开状态只存在本页实例内，指定玩家持久化到 Settings。
+    'GTNH 任务书进度：进入对应页时后台读取，展开状态只存在本页实例内，指定玩家持久化到 Settings。
     Private GtnhProgressData As GtnhProgressSnapshot = Nothing
     Private GtnhProgressLoading As Boolean = False
     Private GtnhProgressGeneration As Integer = 0
@@ -44,7 +44,7 @@ Public Class PageMy
     Private LayerMenuOpen As Boolean
 
     ''' <summary>
-    ''' 切换到指定分类：0 账号、1 统计、2 衣柜、3 GTNH。
+    ''' 切换到指定分类：0 账号、1 统计、2 衣柜、3 GTNH、4 成就。
     ''' </summary>
     Public Sub SetSection(Id As Integer)
         If PanAccount Is Nothing Then Return
@@ -55,12 +55,14 @@ Public Class PageMy
         PanStatistics.Visibility = If(Id = 1, Visibility.Visible, Visibility.Collapsed)
         PanWardrobe.Visibility = If(Id = 2, Visibility.Visible, Visibility.Collapsed)
         PanGtnh.Visibility = If(Id = 3, Visibility.Visible, Visibility.Collapsed)
+        PanAchievements.Visibility = If(Id = 4, Visibility.Visible, Visibility.Collapsed)
         '页面切换动画会把当时可见的卡片隐藏；这里还原显示状态，页面内切换时补上同样的进入动画
         Dim Target As Panel
         Select Case Id
             Case 0 : Target = PanAccount
             Case 1 : Target = PanStatistics
             Case 2 : Target = PanWardrobe
+            Case 4 : Target = PanAchievements
             Case Else : Target = PanGtnh
         End Select
         ShowSectionCards(Target, Animate)
@@ -80,7 +82,30 @@ Public Class PageMy
                 '离开统计页时结束多选
                 SelectedVersionKeys.Clear()
                 RefreshSelectBar()
+                If Id = 4 Then
+                    RefreshAchievements()
+                    If ShowingGtnhAchievements Then QueueGtnhQuestCheck()
+                End If
         End Select
+    End Sub
+
+    Private ShowingGtnhAchievements As Boolean
+
+    Friend Sub ShowAchievements(Gtnh As Boolean, Optional Target As Achievement = Nothing)
+        If ShowingGtnhAchievements = Gtnh AndAlso Target Is Nothing Then Return
+        ShowingGtnhAchievements = Gtnh
+        RefreshAchievements(Target)
+        If Gtnh Then QueueGtnhQuestCheck()
+    End Sub
+
+    Friend Sub RefreshAchievements(Optional Target As Achievement = Nothing)
+        If PanAchievements.Visibility <> Visibility.Visible Then Return
+        Try
+            AchievementBoard.Content = New AchievementView(ShowingGtnhAchievements, Target)
+        Catch ex As Exception
+            Logger.Warn(ex, "读取启动器成就失败")
+            Hint("无法读取成就记录", HintType.Red)
+        End Try
     End Sub
 
     ''' <summary>
@@ -103,8 +128,7 @@ Public Class PageMy
             Card.IsHitTestVisible = True
             Card.RenderTransform = Nothing
             'GTNH 任务树是容器而不是卡片；整棵动态树套透明动画会在重进时留下半透明残影。
-            '只给真正的 MyCard 播放入场动画，容器本身直接恢复为可见状态。
-            If Animate AndAlso TypeOf Card Is MyCard Then
+            If Animate AndAlso (TypeOf Card Is MyCard OrElse Card Is AchievementBoard) Then
                 Card.Opacity = 0
                 Card.RenderTransform = New TranslateTransform(0, -16)
                 AniList.Add(AaOpacity(Card, 1, 100, Delay, New AniEaseOutFluent(AniEasePower.Weak)))
@@ -120,6 +144,10 @@ Public Class PageMy
 
     Private Sub PageMy_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         PanBack.ScrollToHome()
+        If Not PageAnimGroups.Contains(AchievementBoard) Then
+            PageAnimGroups.Add(AchievementBoard)
+            AchievementBoard.AddHandler(Button.ClickEvent, New RoutedEventHandler(AddressOf AchievementTabClick))
+        End If
         '头像不再用于更换皮肤，关掉误导性的悬浮提示
         ToolTipService.SetIsEnabled(SkinMs, False)
         '多选条用 PCL 自带的图标
@@ -145,13 +173,20 @@ Public Class PageMy
         SetWardrobeAction(MySkin3D.PreviewAction.Idle)
         RefreshAccount()
         RefreshStatistics(Rebuild:=True)
-        RefreshGtnhStatistics(Rebuild:=True)
+        If Not GtnhStatisticsIsActivated() Then GtnhStatisticsActivateIfDetected()
         '统计信息实时刷新
         If PlayTimeTimer Is Nothing Then
             PlayTimeTimer = New DispatcherTimer With {.Interval = TimeSpan.FromSeconds(1)}
             AddHandler PlayTimeTimer.Tick, AddressOf PlayTimeTimer_Tick
         End If
         PlayTimeTimer.Start()
+    End Sub
+
+    Private Sub AchievementTabClick(sender As Object, e As RoutedEventArgs)
+        Dim Tab = TryCast(e.OriginalSource, Button)
+        If Tab Is Nothing Then Return
+        e.Handled = True
+        ShowAchievements(Tab.Tag?.ToString() = "GTNH")
     End Sub
 
     Private Sub PageMy_Unloaded(sender As Object, e As RoutedEventArgs) Handles Me.Unloaded
@@ -341,7 +376,7 @@ Public Class PageMy
 
     ''' <summary>进入 GTNH 页时只启动一次后台读取，不在每秒的时长刷新中重复扫描磁盘。</summary>
     Private Sub LoadGtnhQuestProgressOnce()
-        If GtnhProgressData IsNot Nothing OrElse GtnhProgressLoading Then Return
+        If GtnhProgressLoading Then Return
         GtnhProgressLoading = True
         GtnhProgressGeneration += 1
         Dim Generation As Integer = GtnhProgressGeneration
@@ -383,6 +418,7 @@ Public Class PageMy
     Private Sub RefreshGtnhQuestProgressUi()
         If GtnhProgressData Is Nothing Then Return
         Dim Filter As String = If(Settings.Get(Of String)("DstGtnhProgressPlayer"), "").Trim()
+        CheckGtnhQuestAchievements(GtnhProgressData)
         Dim Best As GtnhQuestPlayerProgress = GtnhProgressTopPlayer(GtnhProgressData, Filter)
         If Best Is Nothing Then
             PanGtnhBestData.Visibility = Visibility.Collapsed
